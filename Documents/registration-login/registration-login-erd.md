@@ -4,7 +4,7 @@
 
 This design covers Provider Portal SRS §§2.1–2.2 and the Identity side of §2.3. Registration assigns one permanent ID to the accommodation provider’s account. Identity stores it as `account_id`, and other features use the same value as `provider_id`. The partner contract calls it `providerId`. [Partner API contract](../api-contract.md)
 
-Start with one record at either end and read the marks beside the other entity. Two bars mean exactly one. A circle and a bar mean zero or one. A circle and a crow’s foot mean zero or more. A bar and a crow’s foot mean one or more. Solid lines connect records within a database. Dashed lines show logical references, including links across stores or services.
+Start with one record at either end and read the marks beside the other entity. Two bars mean exactly one. A circle and a bar mean zero or one. A circle and a crow’s foot mean zero or more. A bar and a crow’s foot mean one or more. Solid lines connect records within a database. Dashed lines show logical references, including links across stores or services. At a crossing, a small gap shows where two separate lines pass each other.
 
 ## Core relationships
 
@@ -17,6 +17,7 @@ The permanent account ID connects sign-in, placement and sessions. Profile, Room
 
 ```mermaid
 erDiagram
+    direction LR
     ACCOUNT_PLACEMENT ||--|{ LOGIN_DIRECTORY_ENTRY : claims
     ACCOUNT_PLACEMENT ||..o| PROVIDER_ACCOUNT : locates
     PROVIDER_ACCOUNT ||--o{ APP_SESSION : opens
@@ -171,6 +172,7 @@ Each shard stores its provider accounts, activation and delivery records, failed
 
 ```mermaid
 erDiagram
+    direction LR
     PROVIDER_ACCOUNT {
         id account_id PK
         enum role
