@@ -10,12 +10,26 @@ An accommodation provider has one account. The receptionist uses it to act for t
 
 Read the diagram from left to right. Registration creates the account and prepares email activation. Shared Provider Identity data records where to find the account. Login uses that location to check credentials and manage the session. Solid lines show database-enforced relationships. Dashed lines show references by ID. The separate Profile database uses the permanent provider ID for the public profile and logo.
 
+### Main records and how they connect
+
+A **shard** is a database partition that holds a subset of accounts.
+
+| Main tables or records | What they do | Which columns connect them |
+| --- | --- | --- |
+| `registration_attempt`, `shard_registration_outcome` | Track one signup and record whether it created an account. | Both use the same `attempt_id`. The saved placement also points to the signup through `account_placement.registration_attempt_id`, so a retry can find it again. |
+| `country`, `residence_shard_map`, `shard`, `account_placement`, `provider_account` | Use residence to choose where the account is stored and save that location for later sign-ins. | The residence map matches `country_code` to `country.country_code` and points to `shard.shard_id`. The chosen shard is saved in `account_placement.shard_id`. The same `account_id` identifies the placement and the provider account on that shard. |
+| `activation_challenge`, `activation_send`, `resend_request` | Store the activation link, track its delivery, and record requests to send it again. | The challenge belongs to the account through `account_id`. A send uses `account_id` and `version` to identify the link. A resend uses `account_id` and `send_id` to identify a send for the same account. |
+| `sso_identity` | Connects a verified Google user to their provider account. | `issuer` and `subject` together identify the Google user. `account_id` leads to the account's saved placement. |
+| `login_directory_entry`, `route_cache` | The directory makes identifiers unique and finds the account. Routing Redis keeps a quick copy of the route. | `identifier_type` says email or phone, and `identifier_value` holds the email or full international number. The directory links that pair to `account_placement.account_id`. The cache stores `account_id` and `shard_id` under the same pair. |
+| `failed_login`, `provider_account` | Count failed passwords across both sign-in identifiers and record when the block ends. | `failed_login.account_id` groups failures from either identifier. `failed_at` tells the portal which failures fall within the last minute. `provider_account.blocked_until` stores the end of the block. |
+| `app_session`, `revoked_session` | Track the signed-in session and flag it after logout. | `app_session.account_id` identifies the provider account. Dedicated revocation Redis uses the same `session_id` as `app_session`, so the portal can recognise a revoked session. |
+
 ## 2.1 Provider registration
 
 ### Sign up with email and password
 
 1. The receptionist enters email, phone, country of residence, company name, address, password, and password confirmation. The form gives immediate feedback. The backend repeats the checks before accepting the request, including requests sent directly to the backend.
-2. The shared directory reserves the email and the full international phone used for sign-in. An email already registered in the Provider Portal is rejected, even if its account is on a different shard. A **shard** is a database partition that holds a subset of accounts. The portal selects the shard from the country of residence and saves that location for future sign-ins. Residence, phone calling code, and property location are separate values.
+2. The shared directory reserves the email and the full international phone used for sign-in. An email already registered in the Provider Portal is rejected, even if its account is on a different shard. The portal selects the shard from the country of residence and saves that location for future sign-ins. Residence, phone calling code, and property location are separate values.
 3. The portal saves the account with a password hash and queues the activation email. Password confirmation is discarded once it has been checked. A valid, unexpired link activates the account once. If the link expires, the receptionist can request a replacement. Password sign-in becomes available after activation.
 
 If registration is interrupted, the saved attempt and shard outcome allow the portal to resume the same signup. This protects the identifier reservations until the system knows whether it created the account.
