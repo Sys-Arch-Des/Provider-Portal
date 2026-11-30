@@ -6,7 +6,7 @@
 
 ![Final Provider Portal ERD excerpt showing registration, shared Identity data, and login and sessions, with Profile in its own database.](./registration-login-final.png)
 
-[Open the full-size excerpt](./registration-login-final.png) · [Editable full ERD (.drawio)](./pp-erd-full.drawio)
+[Open the full-size excerpt](./registration-login-final.png)
 
 - **Registration** tracks the signup attempt, activation link, and delivery records.
 - **Shared Provider Identity** stores the account, its saved shard, and the directory linking sign-in identifiers to the permanent account ID.

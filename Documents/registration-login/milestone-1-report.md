@@ -6,7 +6,7 @@ An accommodation provider has one account. The receptionist uses it to act for t
 
 ![Final Provider Portal ERD excerpt. Registration records are on the left, shared account and routing data are in the centre, and login sessions and two separate Redis stores are on the right. Profile has its own database.](./registration-login-final.png)
 
-[Open the full-size excerpt](./registration-login-final.png) · [Editable full ERD (.drawio)](./pp-erd-full.drawio)
+[Open the full-size excerpt](./registration-login-final.png)
 
 Read the diagram from left to right. Registration creates the account and prepares email activation. Shared Provider Identity data records where to find the account. Login uses that location to check credentials and manage the session. Solid lines show database-enforced relationships. Dashed lines show references by ID. The separate Profile database uses the permanent provider ID for the public profile and logo.
 
