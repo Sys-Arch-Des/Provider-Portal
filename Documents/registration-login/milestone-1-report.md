@@ -59,7 +59,7 @@ For a returning Google user, Identity verifies the same Google identity linked d
 
 ### How the routing cache speeds up login
 
-- **Cached route.** `route_cache` uses the identifier type and the same format used at registration. An email such as `Linh@Example.com` uses the key `(EMAIL, linh@example.com)` because email lookup ignores capital letters. A phone with calling code `+61` and number `412345678` uses `(PHONE, +61412345678)`. Redis returns the `account_id` and `shard_id` for that key, so Identity can go straight to one shard and skip the shared directory lookup.
+- **Cached route.** `route_cache` stores a `(key, value)` pair. The key is `(identifier_type, identifier_value)`. The identifier value follows the same format as registration, with a lowercase email or the full international phone number including its calling code. The value is `(account_id, shard_id)`, which lets Identity go straight to the saved shard and skip the shared directory lookup.
 - **Empty cache.** `login_directory_entry` finds the account ID and `account_placement` supplies the saved shard. Identity rebuilds the route for later sign-ins.
 - **Changed details.** An identifier edit clears the affected keys. An account move clears both the email and phone routes. If an old route is still present, Identity checks the current identifier on the shard and re-resolves the route when needed. A retired number cannot sign in or add a failed-password count to its old account.
 
