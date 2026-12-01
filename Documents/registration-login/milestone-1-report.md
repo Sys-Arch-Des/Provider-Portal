@@ -32,7 +32,9 @@ A **shard** is a database partition that holds a subset of accounts. The ERD sho
 2. The shared directory reserves the email and the full international phone used for sign-in. An email already registered in the Provider Portal is rejected, even if its account is on a different shard. The portal selects the shard from the country of residence and saves that location for future sign-ins. Residence, phone calling code, and property location are separate values.
 3. The portal saves the account with a password hash and queues the activation email. Password confirmation is discarded once it has been checked. A valid, unexpired link activates the account once. If the link expires, the receptionist can request a replacement. Password sign-in becomes available after activation.
 
-If registration is interrupted, the saved attempt and shard outcome allow the portal to resume the same signup. This protects the identifier reservations until the system knows whether it created the account.
+If registration is interrupted, the portal uses the saved attempt to find the chosen shard. A `CREATED` outcome confirms that the original account was saved, so the portal can finish that signup. If the shard cannot confirm the outcome, the portal keeps the email and phone reserved and checks again.
+
+Two simultaneous clicks on the same link still activate the account once. The portal marks the link used and activates the account in the same database transaction. If a resend request is retried with the same request ID, the portal returns the original acknowledgement without scheduling another email.
 
 | What is validated | What the portal checks |
 | --- | --- |
@@ -49,20 +51,34 @@ The portal verifies the Google identity, asks for any missing required non-passw
 
 ### Find the account and verify the sign-in
 
-The receptionist of an activated local account can enter either the registered email or the full international phone and the same password. Both lead to the same permanent account ID. The routing cache in Redis can supply the saved location. If the cache is empty, the portal looks up the identifier in the shared directory and follows the saved placement to one shard. Identity checks that the identifier is still current, that the account can sign in, and that the password matches.
+The receptionist of an activated local account can enter either the registered email or the full international phone and the same password. Both lead to the same permanent account ID. On the selected shard, Identity confirms that the identifier is still registered to the account, the account is active and accepts password login, the lockout has ended or no block applies, and the password matches.
 
-Failures through email and phone count toward one account-level limit. Five incorrect passwords in 60 seconds block both sign-in methods for five minutes. Attempts during the block leave the deadline fixed. After the deadline, the receptionist can try again. An unavailable login service is reported separately and adds no password failure.
+Failures through email and phone count toward one account-level limit. Five incorrect passwords in 60 seconds block both sign-in methods for five minutes. Attempts during the block leave the deadline fixed. After the deadline, the receptionist can try again.
 
 For a returning Google user, Identity verifies the same Google identity linked during registration and finds the existing account. Successful local and Google sign-ins both create a RoomScanner application session.
+
+### How the routing cache speeds up login
+
+- **Cached route.** `route_cache` uses the identifier type and its standard form, such as the full international phone number. It returns the account ID and shard ID so Identity can go straight to one shard and skip the shared directory lookup.
+- **Empty cache.** `login_directory_entry` finds the account ID and `account_placement` supplies the saved shard. Identity rebuilds the route for later sign-ins.
+- **Changed details.** An identifier edit clears the affected keys. An account move clears both the email and phone routes. If an old route is still present, Identity checks the current identifier on the shard and re-resolves the route when needed. A retired number cannot sign in or add a failed-password count to its old account.
+
+This saves a shared database lookup on repeat logins. The trade-off is keeping cached routes in step with account changes. Every sign-in still requires the credential checks on the account shard.
 
 ### Validate, renew, and end access
 
 1. **Sign in.** At Simplex, the portal returns a signed token (JWS) with the application account ID and role. Medium and Ultimo use an encrypted access token (JWE). The Ultimo Google token also includes the verified Google identity. The role identifies the receptionist acting for this provider.
-2. **Use a protected feature.** For a request such as approving a booking, the gateway asks Identity to check the access token, its expiry, the dedicated revocation Redis, and the saved session. Identity returns the verified account and role. Booking then checks whether that provider owns the booking and whether approval is allowed.
-3. **Renew access.** At Ultimo, a valid, longer-lived refresh credential lets either type of account get a new access token without signing in again. Identity replaces the refresh credential each time it is used. The design uses a 15-minute access token and a seven-day absolute refresh deadline.
-4. **Log out.** Identity records revocation in the application session and writes a marker to the dedicated Redis instance. The old access token and the refresh credential for that session are rejected. The marker remains until the last access token issued for that session expires. The routing cache and the revocation store serve different purposes.
+2. **Use a protected feature.** For a request such as approving a booking, the gateway asks Identity to check the access token, its expiry, the dedicated revocation Redis, and the saved session. Booking receives the verified account and role only after those checks pass. Booking then checks provider ownership and whether approval is allowed. If Identity cannot complete validation because revocation Redis is unavailable, the gateway returns **503 Temporary Unavailability** before the request reaches Booking.
+3. **Renew access.** At Ultimo, Identity checks the refresh credential against the saved hash, deadline, and logout status. A successful refresh returns a new access token and a replacement refresh credential. Identity saves the new refresh hash and reuses the session ID. The design uses a 15-minute access token and a seven-day absolute refresh deadline.
+4. **Log out.** Identity saves `app_session.revoked_at` first, then writes a Redis marker under the same `session_id`. The saved logout still blocks reuse if the marker write is interrupted. All access tokens for that session share the ID, so the marker stays through `latest_access_expires_at`, the expiry of the last access token issued. Sessions on other devices have their own IDs.
 
-If a login destination is unavailable, the gateway’s circuit breaker temporarily skips it and checks for recovery. The gateway can use a healthy destination where available and report temporary unavailability when none can respond.
+### What happens when a login instance is unavailable
+
+The gateway keeps a **circuit breaker** for each Identity login instance. Repeated timeouts or other availability failures open that instance’s circuit, so the gateway skips it and sends new logins to a healthy instance. After a short wait, the gateway makes a test request. A successful probe returns the instance to regular traffic.
+
+If every login instance is unavailable, the gateway returns **503 Temporary Unavailability**. A wrong password is a separate result. A service timeout leaves `failed_login` unchanged because Identity did not verify the password.
+
+This keeps one unhealthy instance from delaying every login. A recovered instance may wait until the next probe before it receives traffic again. For the demo, the proposed settings are three consecutive availability failures to open a circuit and a first probe after ten seconds.
 
 ### Connection to Profile (§2.3)
 
@@ -76,11 +92,13 @@ These are planned checks for the design.
 | --- | --- |
 | Invalid signup through the form and directly to the backend, then a duplicate email | Both entry points reject invalid values. The shared directory rejects the duplicate. |
 | Interrupt signup after the account is created, then retry | The original signup resumes and creates one account for the attempt. |
-| Sign in before and after email activation, then use both identifiers | Sign-in is blocked before activation. Both identifiers reach the same active account afterward, including with an empty routing cache. |
+| Sign in before and after email activation, then use both identifiers | Sign-in is blocked before activation. Both identifiers reach the same active account afterward. |
+| Try a cached route, clear the cache, then retry with an outdated phone route | A cache hit skips the directory lookup. A miss rebuilds the route from the saved placement. An old phone number cannot sign in to the original account. |
 | Start Google signup with missing details, then return to sign in | Signup prompts for the missing information. Google sign-in reaches the same account and returns an application token with the Google identity, account ID, and role. Password sign-in is refused for that account. |
 | Enter three wrong passwords by email and two by phone within one minute | Both identifiers are blocked after the fifth failure. Normal password checks resume after five minutes. |
-| Renew and then log out a local session and a Google session | A valid refresh credential renews access. Requests using expired access tokens or credentials from a logged-out session are refused. |
-| Make a login destination unavailable and restore it | The gateway fast-fails unavailable destinations, reports temporary unavailability when needed, and resumes routing after recovery. |
+| Renew and then log out a local session and a Google session | A valid refresh credential renews access. After logout, both still-unexpired access tokens for that session and its refresh credential are refused. |
+| Interrupt the logout marker write, then separately take revocation Redis offline | The saved session still records logout if the marker write is interrupted. If validation cannot use Redis, the gateway stops the protected request with 503. |
+| Make one login instance unavailable, then all instances, then restore one | The gateway can use a healthy instance, returns 503 with no healthy instance, and resumes routing after a successful probe. An outage adds no password failure. |
 
 ## Design choices and trade-offs
 
