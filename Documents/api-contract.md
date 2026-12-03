@@ -1017,7 +1017,7 @@ Request contains `customerId: string`. Response data contains `customerId: strin
 | D8 | Booking states and local time rules for review eligibility and CP's booking groupings. |
 | D9 | Event trigger ownership and topics, two-month cutoff, scheduling updates, recipient recheck, and ranking, availability, and empty-result rules. |
 | D10 | Rating aggregation, stable feedback options, comment access, and missing-data behavior. |
-| D11 | Link the cross-squad PMS contract when both squads agree on shared identifiers, authorized operations, entitlement checks, data scope, and implementation ownership (`PP-PMS-S01/S02`). |
+| D11 | Dropped (3 Dec 2026): the team removed the cross-squad PMS (`PP-PMS-S01/S02`) from scope, so there is no PMS contract. |
 
 ## 8. Change log
 
