@@ -122,48 +122,50 @@ Registration uses the same request path for signup, activation and resend. When 
 
 This design keeps form feedback and submit behavior consistent while letting the registration and sign-in screens look different. It also gives both features one place to configure API addresses and one helper to send requests. The trade-off is that changes to the shared form or HTTP helper can affect both flows, so both should be checked after a shared change. In the demonstration, submit each form, check its own validation feedback, and trace a valid request through URL Configs and HTTP Utils to the gateway.
 
-## Evidence to show in the demonstration
+## How registration and sign-in work in practice
 
-Use the ERD to point to records, the frontend diagram to follow a form submission, and the Identity diagram to follow a decision. The values below are fictional rehearsal data. Each result describes what the design should do. For a live demonstration, capture the form response, request trace or saved record alongside the expected result.
+The examples follow Linh, a receptionist registering her business and using the portal. They describe the expected behaviour of the design. The account numbers, session IDs and times are examples.
 
 ### 2.1 · From signup to an active account
 
-| Feature | What to show the lecturer | Expected result |
+| Feature | What happens | Expected result |
 | --- | --- | --- |
-| Required fields and country · PP-REG-S01, S04 | Enter company name, address, residence, email, international phone, password and confirmation. Leave one required field empty, then try a mismatched confirmation. Finally select a listed residence different from the phone calling-code country. | The first two submissions identify the field to correct. The accepted signup keeps the selected residence. It determines where the account is saved. |
-| Local validation · PP-REG-M01, M02, M03 | Run each boundary in the table below through the form and as a direct request to Identity. Change one value at a time. | Both entry points explain invalid input. A rejected signup creates no provider account. |
-| Global uniqueness and placement · PP-REG-S02, U03 | Submit the same email for two different mapped residences. Follow the accepted attempt from the directory claim to the saved placement and the account on that shard. Retry that attempt after the shard records creation. | Only one signup owns the email. Its retry finds the same account. The residence gives predictable routing, though a popular residence can concentrate load. |
-| Email activation · PP-REG-S03 | Try password login before activation. Resend the activation email, retry that same resend request, then follow the current link twice. | Login opens after the first valid click. The second click produces no further activation. The retried resend points to the same delivery through the pair shown on the ERD. |
-| Google registration · PP-REG-U01, U02 | Start signup with Google and omit the address. Return through the same verified Google identity and complete it. Point to the issuer and subject in the binding and the empty local password hash. | One persistent account is created. Google signup skips the local email-format rule and still checks shared email uniqueness. A local password cannot sign this account in. |
+| Required fields and country · PP-REG-S01, S04 | Linh enters the company name, address, country of residence, email, international phone number, password and password confirmation. Her phone’s calling code can belong to a different country from her residence. | If a field is missing or the passwords differ, the form identifies what to correct. The selected residence determines where the portal saves the account. |
+| Form and server checks · PP-REG-M01, M02, M03 | Linh submits a value outside one of the limits below. The same value could also reach the server through a request that bypasses the form. | Both the form and the server explain the error. The portal only creates an account once the details pass validation. |
+| One account per email · PP-REG-S02, U03 | Two signups use the same email but select residences assigned to different account databases. The portal checks the shared directory before saving either account. | Only one signup can reserve that email. The portal records which database holds the account. If the accepted signup is interrupted, a retry finds the original account there. |
+| Email activation · PP-REG-S03 | Linh tries to sign in before opening her activation email. She requests another email, then clicks the current link twice. | Password sign-in becomes available after the first valid click. Clicking again has no further effect. If the same resend request reaches the portal twice, it refers to the original delivery. |
+| Google registration · PP-REG-U01, U02 | Linh starts with Google, leaves before entering her address and returns with the same Google identity. | She can complete the missing details and keep one account. The portal keeps Google’s stable user ID and issuer so it can recognise her again. This path skips the portal’s local email-format check, still checks for a duplicate email and gives the account Google-only sign-in. |
 
-**Validation examples.** Use a fresh email when testing an accepted case so a duplicate does not hide the result.
+**Which inputs pass validation?** These rules apply both in the registration form and when a request goes directly to the server. Each example changes one condition at a time.
 
-| Field | Valid control | Change just this input and repeat at both entry points |
+| Field | Accepted example | Examples rejected and why |
 | --- | --- | --- |
-| Password | `Abcdef1!` has eight characters. | Try `Abcde1!` (seven), `abcdef1!` (no uppercase), `Abcdefg!` (no digit) and `Abcdef12` (no special character). Each fails. Keep confirmation equal to the test password. |
-| Email | A 254-character address meeting the course format passes. To construct one, use 63 letters before the @, then three labels of 63, 63 and 62 letters, separated by two dots. | Extend the last label by one character to reach 255. Separately try two @ signs, a domain with no dot, an empty domain label, and a plus sign in the local part. Each fails the course rule. |
-| Phone | A valid calling code such as +84 followed by twelve digits passes the course length rule. | Append a thirteenth digit. Separately try an unassigned calling code or a letter in the digits. Each fails. Use the saved international form again for phone login. |
+| Password | `Abcdef1!` has eight characters, an uppercase letter, a digit and a special character. | `Abcde1!` is too short. `abcdef1!` lacks an uppercase letter, `Abcdefg!` lacks a digit and `Abcdef12` lacks a special character. |
+| Email | An otherwise valid address of 254 characters passes. One example uses 63 letters before the @ and three domain parts of 63, 63 and 62 letters, separated by dots. | Adding one letter makes the address 255 characters, which is too long. The course rules also reject two @ signs, a domain with no dot, an empty domain part, or a plus sign before the @. |
+| Phone | A valid calling code such as +84 followed by 12 digits passes the length check. | A thirteenth digit after the code exceeds the limit. An unassigned calling code or a letter among the digits also fails. |
 
 ### 2.2 · From sign-in to the end of a session
 
-| Feature | What to show the lecturer | Expected result |
+| Feature | What happens | Expected result |
 | --- | --- | --- |
-| Email and phone routing · PP-LOGIN-S01, U03, U04 | Start with an active local account. Run the three lookups in the routing trace below. Then try a wrong password on a hit and an old phone after a number change. | Both current identifiers reach the same account. A hit saves a directory lookup. The shard still checks the current identifier and password. |
-| Local and Google tokens · PP-LOGIN-S02, M01, U01 | Identify the signed JWS required at Simplex, then show the encrypted JWE used at Medium and Ultimo. Follow one local and one Google sign-in back to the frontend. Compare their illustrative decrypted contents below. | Identity issues the portal token in both cases. Both identify the application account and role. The Google token also carries the verified external identity. |
-| Shared lockout · PP-LOGIN-M02 | Use the wrong password three times by email and twice by phone inside 60 seconds. Show the five timestamps under one account ID. Try the correct password during the block and again at its deadline. | The fifth failure sets one five-minute block. Switching identifier cannot bypass or extend it. Password verification resumes at the deadline. |
-| Access expiry and refresh · PP-LOGIN-M03, U02 | Start at 10:00. At 10:15, use the expired access token on a protected action **without logging out**. Then use the valid refresh credential. Repeat for Google. | Access is refused at expiry while the session is still active. Refresh returns a new access token and rotates the refresh credential under the same session ID. The old access token stays expired. A spent refresh or one past its seven-day deadline is refused. |
-| Logout and dedicated Redis · PP-LOGIN-M03, M04, U02 | In a fresh session, refresh early so two access tokens are still in date. Log out and retry both tokens and the current refresh credential. Repeat for local and Google. Point to the saved logout time and Redis marker. | All three are refused. Dedicated revocation Redis uses the session ID as its key and retains the marker through the latest access expiry. A missed marker write still leaves the saved logout. If revocation Redis cannot be read, the protected operation stops with 503. |
-| Login availability · PP-LOGIN-U06 | Mark one Identity instance unavailable, route another login, then mark all unavailable. Restore one and show the gateway's recovery probe. Compare the outage with a wrong password. | A healthy instance can still sign the user in. With none available the gateway returns 503 and issues no token. A successful probe restores routing. A service timeout adds no password failure. |
+| Sign in by email or phone · PP-LOGIN-S01, U03, U04 | Linh can enter either her registered email or her full international phone number with the same password. | Both lead to the same account. Even with a saved location, the portal refuses a wrong password or a phone number that no longer belongs to that account. The example below follows three sign-ins. |
+| Proof of sign-in · PP-LOGIN-S02, M01, U01 | After a successful sign-in, the portal gives the browser an access token. Simplex specifies a signed token (JWS). Medium and Ultimo use an encrypted token (JWE). | Both password and Google sign-in return the application account ID and role inside the token. Google sign-in also includes the identity verified by Google. |
+| Temporary lockout · PP-LOGIN-M02 | Within 60 seconds, Linh enters the wrong password three times by email and twice by phone. All five attempts belong to one account. | The fifth failure blocks both ways of signing in for five minutes. Even the correct password is refused during that period. Password checks resume when it ends. |
+| Access expires · PP-LOGIN-M03, U02 | Linh signs in at 10:00. At 10:15 her access token expires while she is still signed in. Her browser requests a replacement using its refresh credential. | The expired token can no longer open a protected feature. A valid refresh gives the browser a new access token and a replacement refresh credential for the same session. A previously used refresh credential or one past its seven-day deadline is refused. The same rules apply after Google sign-in. |
+| Logout · PP-LOGIN-M03, M04, U02 | Linh renews access early, then signs out while both access tokens are still within their lifetimes. The portal records the logout in the session database and marks that session ID in a dedicated Redis store. | Both access tokens and the current refresh credential stop working. The marker lasts until the last access token expires. The saved logout still applies if the marker write fails. If the portal cannot check that Redis store, it pauses the protected operation and returns 503 (temporarily unavailable). |
+| Login service outage · PP-LOGIN-U06 | One running copy of the login service stops responding. The gateway temporarily skips that copy and periodically checks whether it has recovered. | Another healthy copy can handle Linh’s sign-in. If all copies are down, she receives a temporary-unavailability response (503). A recovered copy can serve requests again. A timeout does not count as a wrong password. |
 
-**Routing trace.** Assume the directory links both identifiers to account A17 and placement assigns A17 to shard B. “Cold” means that identifier has no saved Redis entry. Each row represents one login.
+**How does the portal find Linh’s account?** Suppose her account number is A17 and her account is stored in database partition B. A partition is also called a *shard*. The shared directory tells the portal which account owns an email or phone number. The account’s saved location tells it which partition to visit. Redis remembers this information separately for each email and phone number.
 
-| Input | Shared directory lookup | Account shards queried | Expected route and check |
-| --- | --- | --- | --- |
-| Cold email | Yes | B only · 1 | Read the email claim and placement, cache (A17, B), verify the account on B. |
-| Cold phone for A17 | Yes | B only · 1 | The phone has its own key even after email login. Read its claim and placement, cache the route, verify on B. |
-| Warm email | Skipped | B only · 1 | Read the cached (A17, B), then verify the identifier and password on B. |
+| How Linh signs in | How the portal finds her account |
+| --- | --- |
+| She uses her email. Redis has no saved location for it yet. | The portal looks up her email in the shared directory, finds account A17, and reads its saved location, partition B. Redis remembers that location under her email. |
+| She uses her phone. Redis has a location for her email only. | Her phone number has its own entry. The portal looks up the number, finds the same A17 account in partition B, and saves that location under her phone number too. |
+| She uses her email again while its saved location is available. | Redis already links her email to A17 in partition B. The portal can go straight there and skip the shared directory lookup. |
 
-**Token comparison.** Show the encrypted token reaching the browser, then a presenter-side view of its decrypted claims. These are illustrative field meanings and values. The browser uses the encrypted token as received.
+All three sign-ins visit just **one account partition**, B. Each time, the portal checks there that the email or phone still belongs to Linh’s account and that her password is correct. Remembering the location saves a lookup on repeat visits.
+
+**What information does the sign-in token carry?** The browser receives an encrypted token and sends it with requests that require sign-in. The table illustrates what the portal can read after decrypting a local or Google token.
 
 | After sign-in | Application account | Application role | Session | Additional verified identity |
 | --- | --- | --- | --- | --- |
