@@ -90,6 +90,59 @@ The receptionist chooses a package for a room at `/api/discounts/rooms/{id}/poli
 
 All service-to-service messages use Kafka (BE-U02). REST is used only for requests from the browser through the gateway. Each Kafka message carries the shared envelope from the API contract: `messageId`, `correlationId`, `type`, `timestamp` and `attempt`.
 
+## C4 component diagrams
+
+A **C4 component diagram** (level 3) zooms into one container and shows the parts inside it, what each part does, and how it talks to other containers. Blue boxes are the components of the service. Grey boxes are other services or the partner system, shown only where they connect.
+
+### Rating Service (2.7)
+
+![C4 component diagram of the Rating Service. The API Gateway sends REST requests to the RatingController. The RatingService uses the RatingRepository for the Rating DB and the CpRatingKafkaClient to talk to the Customer Portal over Kafka. A RetryScheduler resends unanswered requests.](./c4_backend_Rating_NguyenMinhQuan.drawio.png)
+
+[Open the full-size diagram](./c4_backend_Rating_NguyenMinhQuan.drawio.png)
+
+| Component | What it does | Talks to |
+| --- | --- | --- |
+| `RatingController` (Spring REST controller) | Receives `GET /api/ratings/stats` and `GET /api/ratings/reviews` from the gateway. | API Gateway, `RatingService` |
+| `RatingService` (Spring service) | Returns cached statistics when they are recent, otherwise asks CP. Fetches review pages live. | `RatingRepository`, `CpRatingKafkaClient` |
+| `CpRatingKafkaClient` (Kafka producer and consumer) | Publishes `rs.cp.rating.request` and reads `rs.cp.rating.response`, matching replies by correlation ID. | Kafka, Customer Portal |
+| `RetryScheduler` (Spring scheduled job) | Resends requests with no reply after 5 seconds, up to 3 times, then marks them failed. | `RatingService`, `RatingRepository` |
+| `RatingRepository` (Spring Data JPA) | Reads and writes `provider_rating_cache` and `rating_request`. | Rating DB (PostgreSQL) |
+
+### Discount Service (2.8)
+
+![C4 component diagram of the Discount Service. The API Gateway sends REST requests to the DiscountController. The DiscountKafkaHandler answers the Booking Service over Kafka. The DiscountService checks the rules, uses the RoomKafkaClient to ask the Room Service who owns a room, and saves data through the DiscountRepository.](./c4_backend_Discount_NguyenMinhQuan.drawio.png)
+
+[Open the full-size diagram](./c4_backend_Discount_NguyenMinhQuan.drawio.png)
+
+| Component | What it does | Talks to |
+| --- | --- | --- |
+| `DiscountController` (Spring REST controller) | Receives `/api/discounts/packages` and `/api/discounts/rooms/{id}/policy` from the gateway. | API Gateway, `DiscountService` |
+| `DiscountKafkaHandler` (Kafka consumer and producer) | Answers Booking's request for a room's active discount on `pp.discount.request` and `pp.discount.response`. | Kafka, Booking Service |
+| `DiscountService` (Spring service) | Checks that the percentage is above 0 and at most 100, that each room has one package, and that the room and package belong to the provider. Cancels by status. | `DiscountRepository`, `RoomKafkaClient` |
+| `RoomKafkaClient` (Kafka producer and consumer) | Asks the Room Service who owns a room on `pp.room.request` and `pp.room.response`. | Kafka, Room Service |
+| `DiscountRepository` (Spring Data JPA) | Reads and writes `discount_package` and `room_policy`. | Discount DB (PostgreSQL) |
+
+Services talk to each other only through Kafka (BE-U02). REST is used only for requests that come from the browser through the gateway.
+
+### Frontend: ratings and discounts screens
+
+![C4 component diagram of the frontend, Modularized. The rating and discount feature packages each have a page, a hook and a service. A common package holds a reusable Table and Button. All requests go through a shared httpClient to the API Gateway.](./frontend-component-modularized-NguyenMinhQuan.drawio.png)
+
+[Open the full-size diagram](./frontend-component-modularized-NguyenMinhQuan.drawio.png)
+
+The frontend uses the **Modularized** architecture. Each feature has its own package (`rating/`, `discount/`) with three layers: the **page** draws the screen, the **hook** holds data, loading and errors, and the **service** calls the API. The `common/` package holds reusable components. The shared `httpClient` sends every request with the JWE sign-in token, and only to the gateway.
+
+| Element | Kind | Responsibility |
+| --- | --- | --- |
+| `RatingPage` | Page | Shows rating statistics with feedback options and the paged review list. No business rules. |
+| `useRatings` | Hook | Holds rating data, loading and error state, and the cursor for the next review page. |
+| `ratingService` | API service | Calls `/api/ratings/stats` and `/api/ratings/reviews` and maps the replies for the page. |
+| `DiscountPage` | Page | Shows the package list, the create, edit and cancel form, and the package choice for each room. |
+| `useDiscounts` | Hook | Holds packages and room policies, loading and error state, and refreshes after each change. |
+| `discountService` | API service | Calls `/api/discounts/packages` and `/api/discounts/rooms/{id}/policy`. |
+| `Table`, `Button` | Reusable components | Shared table and button used by both features. |
+| `httpClient` | Shared REST helper | Sends GET, POST, PUT, PATCH and DELETE requests, adds the JWE token, and handles common errors. |
+
 ## Evidence to show in the demonstration
 
 These are planned checks for the design.
