@@ -38,7 +38,7 @@ A **shard** is one database partition that holds a subset of provider accounts. 
 
 If registration is interrupted, the portal uses the saved attempt to find the chosen shard. The shard saves the account and the `CREATED` outcome together. `CREATED` tells the retry it can finish the original signup with the same account. If the shard cannot confirm the outcome, the portal keeps the email and phone reserved and checks again.
 
-Two simultaneous clicks on the same link still activate the account once. The portal marks the link used and activates the account in one **transaction**, a database operation that saves both changes together. The pair `(account_id, request_id)` identifies a resend request. If it is retried, the portal returns the result recorded for that request without scheduling another email.
+Two simultaneous clicks on the same link still activate the account once. The portal marks the link used and activates the account in one **transaction**, a database operation that saves both changes together. The pair `(account_id, request_id)` identifies a resend request. If it is retried, the portal returns the result recorded for that request without scheduling another email. The database checks both columns of the resend reference together. One account can have many sends, and each resend request must point to a send belonging to that account.
 
 | What is validated | What the portal checks |
 | --- | --- |
@@ -88,6 +88,12 @@ This keeps one unhealthy instance from delaying every login. A recovered instanc
 
 If a residence edit changes the assigned shard, Identity copies the account and its login and session records to the new shard. Once that copy is ready, Identity updates the saved location so later sign-ins go there. The business keeps its permanent provider ID. The public profile and logo remain in Profile’s own database.
 
+## Where registration and login run
+
+Follow the receptionist from the web app through the gateway to **Provider Identity**. Identity owns registration, activation, login and sessions. Its routing Redis answers “where is this account?” Its dedicated revocation Redis answers “has this session ended?” The separate **Provider Profile** service owns the public profile and logo in its own database. Both services refer to the same business by its permanent provider ID.
+
+[Team container diagram](./pp-c4-l2-system.png) · [Editable container diagram](./pp-c4-l2-system.drawio) · [Inside Provider Identity](./pp-c4-provider-identity-component.png) · [Editable Identity component diagram](./pp-c4-provider-identity-component.drawio)
+
 ## Frontend C4 design for registration and sign-in
 
 ### Provider access component
@@ -118,19 +124,51 @@ This design keeps form feedback and submit behavior consistent while letting the
 
 ## Evidence to show in the demonstration
 
-These are planned checks for the design.
+Use the ERD to point to records, the frontend diagram to follow a form submission, and the Identity diagram to follow a decision. The values below are fictional rehearsal data. Each result describes what the design should do. For a live demonstration, capture the form response, request trace or saved record alongside the expected result.
 
-| Demonstrate | Expected result |
-| --- | --- |
-| Invalid signup through the form and directly to the backend, then a duplicate email | Both entry points reject invalid values. The shared directory rejects the duplicate. |
-| Interrupt signup after the account is created, then retry | The original signup resumes and creates one account for the attempt. |
-| Sign in before and after email activation, then use both identifiers | Sign-in is blocked before activation. Both identifiers reach the same active account afterward. |
-| Sign in with a saved route, clear it, then try an old phone route | A hit skips the directory. A miss rebuilds the route. The old number cannot sign in to the original account. |
-| Start Google signup with missing details, then return to sign in | Signup prompts for the missing information. Google sign-in reaches the same account and returns an application token with the Google identity, account ID, and role. Password sign-in is refused for that account. |
-| Enter three wrong passwords by email and two by phone within one minute | Both identifiers are blocked after the fifth failure. Normal password checks resume after five minutes. |
-| Renew and then log out a local session and a Google session | A valid refresh credential renews access. After logout, both still-unexpired access tokens for that session and its refresh credential are refused. |
-| Interrupt the logout marker write, then separately take revocation Redis offline | The saved session still records logout if the marker write is interrupted. If validation cannot use Redis, the gateway stops the protected request with 503. |
-| Make one login instance unavailable, then all instances, then restore one | The gateway can use a healthy instance, returns 503 with no healthy instance, and resumes routing after a successful probe. An outage adds no password failure. |
+### 2.1 · From signup to an active account
+
+| Feature | What to show the lecturer | Expected result |
+| --- | --- | --- |
+| Required fields and country · PP-REG-S01, S04 | Enter company name, address, residence, email, international phone, password and confirmation. Leave one required field empty, then try a mismatched confirmation. Finally select a listed residence different from the phone calling-code country. | The first two submissions identify the field to correct. The accepted signup keeps the selected residence. It determines where the account is saved. |
+| Local validation · PP-REG-M01, M02, M03 | Run each boundary in the table below through the form and as a direct request to Identity. Change one value at a time. | Both entry points explain invalid input. A rejected signup creates no provider account. |
+| Global uniqueness and placement · PP-REG-S02, U03 | Submit the same email for two different mapped residences. Follow the accepted attempt from the directory claim to the saved placement and the account on that shard. Retry that attempt after the shard records creation. | Only one signup owns the email. Its retry finds the same account. The residence gives predictable routing, though a popular residence can concentrate load. |
+| Email activation · PP-REG-S03 | Try password login before activation. Resend the activation email, retry that same resend request, then follow the current link twice. | Login opens after the first valid click. The second click produces no further activation. The retried resend points to the same delivery through the pair shown on the ERD. |
+| Google registration · PP-REG-U01, U02 | Start signup with Google and omit the address. Return through the same verified Google identity and complete it. Point to the issuer and subject in the binding and the empty local password hash. | One persistent account is created. Google signup skips the local email-format rule and still checks shared email uniqueness. A local password cannot sign this account in. |
+
+**Validation examples.** Use a fresh email when testing an accepted case so a duplicate does not hide the result.
+
+| Field | Valid control | Change just this input and repeat at both entry points |
+| --- | --- | --- |
+| Password | `Abcdef1!` has eight characters. | Try `Abcde1!` (seven), `abcdef1!` (no uppercase), `Abcdefg!` (no digit) and `Abcdef12` (no special character). Each fails. Keep confirmation equal to the test password. |
+| Email | A 254-character address meeting the course format passes. To construct one, use 63 letters before the @, then three labels of 63, 63 and 62 letters, separated by two dots. | Extend the last label by one character to reach 255. Separately try two @ signs, a domain with no dot, an empty domain label, and a plus sign in the local part. Each fails the course rule. |
+| Phone | A valid calling code such as +84 followed by twelve digits passes the course length rule. | Append a thirteenth digit. Separately try an unassigned calling code or a letter in the digits. Each fails. Use the saved international form again for phone login. |
+
+### 2.2 · From sign-in to the end of a session
+
+| Feature | What to show the lecturer | Expected result |
+| --- | --- | --- |
+| Email and phone routing · PP-LOGIN-S01, U03, U04 | Start with an active local account. Run the three lookups in the routing trace below. Then try a wrong password on a hit and an old phone after a number change. | Both current identifiers reach the same account. A hit saves a directory lookup. The shard still checks the current identifier and password. |
+| Local and Google tokens · PP-LOGIN-S02, M01, U01 | Identify the signed JWS required at Simplex, then show the encrypted JWE used at Medium and Ultimo. Follow one local and one Google sign-in back to the frontend. Compare their illustrative decrypted contents below. | Identity issues the portal token in both cases. Both identify the application account and role. The Google token also carries the verified external identity. |
+| Shared lockout · PP-LOGIN-M02 | Use the wrong password three times by email and twice by phone inside 60 seconds. Show the five timestamps under one account ID. Try the correct password during the block and again at its deadline. | The fifth failure sets one five-minute block. Switching identifier cannot bypass or extend it. Password verification resumes at the deadline. |
+| Access expiry and refresh · PP-LOGIN-M03, U02 | Start at 10:00. At 10:15, use the expired access token on a protected action **without logging out**. Then use the valid refresh credential. Repeat for Google. | Access is refused at expiry while the session is still active. Refresh returns a new access token and rotates the refresh credential under the same session ID. The old access token stays expired. A spent refresh or one past its seven-day deadline is refused. |
+| Logout and dedicated Redis · PP-LOGIN-M03, M04, U02 | In a fresh session, refresh early so two access tokens are still in date. Log out and retry both tokens and the current refresh credential. Repeat for local and Google. Point to the saved logout time and Redis marker. | All three are refused. Dedicated revocation Redis uses the session ID as its key and retains the marker through the latest access expiry. A missed marker write still leaves the saved logout. If revocation Redis cannot be read, the protected operation stops with 503. |
+| Login availability · PP-LOGIN-U06 | Mark one Identity instance unavailable, route another login, then mark all unavailable. Restore one and show the gateway's recovery probe. Compare the outage with a wrong password. | A healthy instance can still sign the user in. With none available the gateway returns 503 and issues no token. A successful probe restores routing. A service timeout adds no password failure. |
+
+**Routing trace.** Assume the directory links both identifiers to account A17 and placement assigns A17 to shard B. “Cold” means that identifier has no saved Redis entry. Each row represents one login.
+
+| Input | Shared directory lookup | Account shards queried | Expected route and check |
+| --- | --- | --- | --- |
+| Cold email | Yes | B only · 1 | Read the email claim and placement, cache (A17, B), verify the account on B. |
+| Cold phone for A17 | Yes | B only · 1 | The phone has its own key even after email login. Read its claim and placement, cache the route, verify on B. |
+| Warm email | Skipped | B only · 1 | Read the cached (A17, B), then verify the identifier and password on B. |
+
+**Token comparison.** Show the encrypted token reaching the browser, then a presenter-side view of its decrypted claims. These are illustrative field meanings and values. The browser uses the encrypted token as received.
+
+| After sign-in | Application account | Application role | Session | Additional verified identity |
+| --- | --- | --- | --- | --- |
+| Local password | A17 | receptionist | S41 | Local account |
+| Google | A28 | receptionist | S52 | Google issuer `https://accounts.google.com` and subject `demo-user-28` |
 
 ## Design choices and trade-offs
 

@@ -13,6 +13,8 @@
 - **Login and sessions** shows failed-login records, application sessions, and separate Redis stores for routing and revocation.
 - **Profile** uses the same provider ID and owns the public profile and logo in a separate database.
 
+For activation email, `activation_send` has one unique pair `(account_id, send_id)`. The matching pair in `resend_request` must point to the same account’s delivery. One account can receive several sends. A retry with the same `(account_id, request_id)` reuses its original send.
+
 Solid lines show enforced foreign keys. Dashed lines show references by ID. The marks at each end show how many records can be related.
 
 [Provider Portal SRS v1.3](https://rmit.instructure.com/courses/181252/files/57646823?wrap=1) · [Partner API contract](../api-contract.md)
