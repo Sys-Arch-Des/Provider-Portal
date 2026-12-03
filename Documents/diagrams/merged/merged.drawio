@@ -3489,7 +3489,7 @@
         </mxGraphModel>
     </diagram>
     <diagram id="pp-c4-l2-system" name="Provider Portal — all containers">
-        <mxGraphModel dx="1828" dy="1265" grid="1" gridSize="4" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1980" pageHeight="1370" background="#f5f5f5" math="0" shadow="0">
+        <mxGraphModel grid="1" page="1" gridSize="4" guides="1" tooltips="1" connect="1" arrows="1" fold="1" pageScale="1" pageWidth="1980" pageHeight="1370" background="#f5f5f5" math="0" shadow="0">
             <root>
                 <mxCell id="0"/>
                 <mxCell id="1" parent="0"/>
@@ -3532,7 +3532,7 @@
                 <mxCell id="c14" parent="c13" style="rounded=1;absoluteArcSize=1;arcSize=4;html=1;fillColor=none;strokeColor=#bf4520;opacity=60;strokeWidth=0.8;fontSize=7;fontFamily=Geist Mono;fontColor=#bf4520;textOpacity=100;movable=0;resizable=0;connectable=0;" value="2.4" vertex="1">
                     <mxGeometry height="12" width="28" x="8" y="6" as="geometry"/>
                 </mxCell>
-                <mxCell id="c15" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#f1e7e4;strokeColor=#bf4520;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="Search Service | Spring Boot | lazy paging · FTS bonus" vertex="1">
+                <mxCell id="c15" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#f1e7e4;strokeColor=#bf4520;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="&lt;b style=&quot;font-size:12px&quot;&gt;Search Service&lt;/b&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;Spring Boot&lt;/font&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;FTS · lazy paging&lt;/font&gt;" vertex="1">
                     <mxGeometry height="80" width="240" x="700" y="360" as="geometry"/>
                 </mxCell>
                 <mxCell id="c16" parent="c15" style="rounded=1;absoluteArcSize=1;arcSize=4;html=1;fillColor=none;strokeColor=#bf4520;opacity=60;strokeWidth=0.8;fontSize=7;fontFamily=Geist Mono;fontColor=#bf4520;textOpacity=100;movable=0;resizable=0;connectable=0;" value="2.5" vertex="1">
@@ -3556,7 +3556,7 @@
                 <mxCell id="c22" parent="c21" style="rounded=1;absoluteArcSize=1;arcSize=4;html=1;fillColor=none;strokeColor=#bf4520;opacity=60;strokeWidth=0.8;fontSize=7;fontFamily=Geist Mono;fontColor=#bf4520;textOpacity=100;movable=0;resizable=0;connectable=0;" value="2.1 – 2.3" vertex="1">
                     <mxGeometry height="12" width="56" x="8" y="6" as="geometry"/>
                 </mxCell>
-                <mxCell id="c23" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#f1e7e4;strokeColor=#bf4520;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="Booking Service | Spring Boot × 2 instances | reservations and payment mirrors" vertex="1">
+                <mxCell id="c23" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#f1e7e4;strokeColor=#bf4520;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="&lt;b style=&quot;font-size:12px&quot;&gt;Booking Service&lt;/b&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;Spring Boot × 2 instances&lt;/font&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;reservations · payment mirrors&lt;/font&gt;" vertex="1">
                     <mxGeometry height="80" width="240" x="700" y="670" as="geometry"/>
                 </mxCell>
                 <mxCell id="c24" parent="c23" style="rounded=1;absoluteArcSize=1;arcSize=4;html=1;fillColor=none;strokeColor=#bf4520;opacity=60;strokeWidth=0.8;fontSize=7;fontFamily=Geist Mono;fontColor=#bf4520;textOpacity=100;movable=0;resizable=0;connectable=0;" value="2.6" vertex="1">
@@ -3604,13 +3604,13 @@
                 <mxCell id="c40" parent="c39" style="rounded=1;absoluteArcSize=1;arcSize=4;html=1;fillColor=none;strokeColor=#4f5d75;opacity=60;strokeWidth=0.8;fontSize=7;fontFamily=Geist Mono;fontColor=#4f5d75;textOpacity=100;movable=0;resizable=0;connectable=0;" value="DB" vertex="1">
                     <mxGeometry height="12" width="28" x="8" y="6" as="geometry"/>
                 </mxCell>
-                <mxCell id="c41" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#ebebec;strokeColor=#4f5d75;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="Redis | account routing cache" vertex="1">
+                <mxCell id="c41" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#ebebec;strokeColor=#4f5d75;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="&lt;b style=&quot;font-size:12px&quot;&gt;Redis&lt;/b&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;account routing cache&lt;/font&gt;" vertex="1">
                     <mxGeometry height="72" width="115" x="485" y="820" as="geometry"/>
                 </mxCell>
                 <mxCell id="c42" parent="c41" style="rounded=1;absoluteArcSize=1;arcSize=4;html=1;fillColor=none;strokeColor=#4f5d75;opacity=60;strokeWidth=0.8;fontSize=7;fontFamily=Geist Mono;fontColor=#4f5d75;textOpacity=100;movable=0;resizable=0;connectable=0;" value="CACHE" vertex="1">
                     <mxGeometry height="12" width="36" x="8" y="6" as="geometry"/>
                 </mxCell>
-                <mxCell id="c43" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#ebebec;strokeColor=#4f5d75;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="Booking DB | branch_id shards + standby | Booking Directory DB" vertex="1">
+                <mxCell id="c43" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#ebebec;strokeColor=#4f5d75;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="&lt;b style=&quot;font-size:12px&quot;&gt;Booking DB&lt;/b&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;PostgreSQL × N · by branch_id&lt;/font&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;+ standby · Booking Directory DB&lt;/font&gt;" vertex="1">
                     <mxGeometry height="72" width="240" x="700" y="820" as="geometry"/>
                 </mxCell>
                 <mxCell id="c44" parent="c43" style="rounded=1;absoluteArcSize=1;arcSize=4;html=1;fillColor=none;strokeColor=#4f5d75;opacity=60;strokeWidth=0.8;fontSize=7;fontFamily=Geist Mono;fontColor=#4f5d75;textOpacity=100;movable=0;resizable=0;connectable=0;" value="DB" vertex="1">
@@ -3634,7 +3634,7 @@
                 <mxCell id="c52" parent="c51" style="rounded=1;absoluteArcSize=1;arcSize=4;html=1;fillColor=none;strokeColor=#4f5d75;opacity=60;strokeWidth=0.8;fontSize=7;fontFamily=Geist Mono;fontColor=#4f5d75;textOpacity=100;movable=0;resizable=0;connectable=0;" value="PARTNER" vertex="1">
                     <mxGeometry height="12" width="44" x="8" y="6" as="geometry"/>
                 </mxCell>
-                <mxCell id="c55" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#efeff0;strokeColor=#b9babf;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="SSO Provider | Google (OIDC)" vertex="1">
+                <mxCell id="c55" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#efeff0;strokeColor=#b9babf;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="&lt;b style=&quot;font-size:12px&quot;&gt;SSO Provider&lt;/b&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;Google (OIDC)&lt;/font&gt;" vertex="1">
                     <mxGeometry height="72" width="200" x="40" y="980" as="geometry"/>
                 </mxCell>
                 <mxCell id="c56" parent="c55" style="rounded=1;absoluteArcSize=1;arcSize=4;html=1;fillColor=none;strokeColor=#4f5d75;opacity=60;strokeWidth=0.8;fontSize=7;fontFamily=Geist Mono;fontColor=#4f5d75;textOpacity=100;movable=0;resizable=0;connectable=0;" value="EXTERNAL" vertex="1">
@@ -3810,20 +3810,20 @@
         </mxGraphModel>
     </diagram>
     <diagram id="pp-service-map" name="Who owns which data">
-        <mxGraphModel grid="1" page="1" gridSize="4" guides="1" tooltips="1" connect="1" arrows="1" fold="1" pageScale="1" pageWidth="1520" pageHeight="760" background="#f5f5f5" math="0" shadow="0">
+        <mxGraphModel dx="1828" dy="1265" grid="1" gridSize="4" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1520" pageHeight="760" background="#f5f5f5" math="0" shadow="0">
             <root>
                 <mxCell id="0"/>
                 <mxCell id="1" parent="0"/>
-                <mxCell id="c2" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#2d3142;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="Account Service | accounts and routing | directory DB + shards; Profile owns public data" vertex="1">
+                <mxCell id="c2" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#f1e7e4;strokeColor=#bf4520;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="&lt;b style=&quot;font-size:12px&quot;&gt;Account Service&lt;/b&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;provider_account · account_placement&lt;/font&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;directory DB + account shards&lt;/font&gt;" vertex="1">
                     <mxGeometry height="96" width="240" x="40" y="100" as="geometry"/>
                 </mxCell>
-                <mxCell id="c3" parent="c2" style="rounded=1;absoluteArcSize=1;arcSize=4;html=1;fillColor=none;strokeColor=#4f5d75;opacity=60;strokeWidth=0.8;fontSize=7;fontFamily=Geist Mono;fontColor=#4f5d75;textOpacity=100;movable=0;resizable=0;connectable=0;" value="2.1–2.3" vertex="1">
+                <mxCell id="c3" parent="c2" style="rounded=1;absoluteArcSize=1;arcSize=4;html=1;fillColor=none;strokeColor=#bf4520;opacity=60;strokeWidth=0.8;fontSize=7;fontFamily=Geist Mono;fontColor=#bf4520;textOpacity=100;movable=0;resizable=0;connectable=0;" value="2.1–2.3" vertex="1">
                     <mxGeometry height="12" width="44" x="8" y="6" as="geometry"/>
                 </mxCell>
-                <mxCell id="c4" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#2d3142;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="&lt;b style=&quot;font-size:12px&quot;&gt;Room Service&lt;/b&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;branch · room · room_image&lt;/font&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;sharded by branch country&lt;/font&gt;" vertex="1">
+                <mxCell id="c4" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#f1e7e4;strokeColor=#bf4520;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="&lt;b style=&quot;font-size:12px&quot;&gt;Room Service&lt;/b&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;branch · room · room_image&lt;/font&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;sharded by branch country&lt;/font&gt;" vertex="1">
                     <mxGeometry height="96" width="240" x="420" y="100" as="geometry"/>
                 </mxCell>
-                <mxCell id="c5" parent="c4" style="rounded=1;absoluteArcSize=1;arcSize=4;html=1;fillColor=none;strokeColor=#4f5d75;opacity=60;strokeWidth=0.8;fontSize=7;fontFamily=Geist Mono;fontColor=#4f5d75;textOpacity=100;movable=0;resizable=0;connectable=0;" value="2.4" vertex="1">
+                <mxCell id="c5" parent="c4" style="rounded=1;absoluteArcSize=1;arcSize=4;html=1;fillColor=none;strokeColor=#bf4520;opacity=60;strokeWidth=0.8;fontSize=7;fontFamily=Geist Mono;fontColor=#bf4520;textOpacity=100;movable=0;resizable=0;connectable=0;" value="2.4" vertex="1">
                     <mxGeometry height="12" width="28" x="8" y="6" as="geometry"/>
                 </mxCell>
                 <mxCell id="c6" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#f1e7e4;strokeColor=#bf4520;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="&lt;b style=&quot;font-size:12px&quot;&gt;Search Service&lt;/b&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;search_listing · availability&lt;/font&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;read model, country shards&lt;/font&gt;" vertex="1">
@@ -3832,25 +3832,25 @@
                 <mxCell id="c7" parent="c6" style="rounded=1;absoluteArcSize=1;arcSize=4;html=1;fillColor=none;strokeColor=#bf4520;opacity=60;strokeWidth=0.8;fontSize=7;fontFamily=Geist Mono;fontColor=#bf4520;textOpacity=100;movable=0;resizable=0;connectable=0;" value="2.5" vertex="1">
                     <mxGeometry height="12" width="28" x="8" y="6" as="geometry"/>
                 </mxCell>
-                <mxCell id="c8" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#2d3142;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="&lt;b style=&quot;font-size:12px&quot;&gt;Rating Service&lt;/b&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;provider_rating_cache&lt;/font&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;rating_request&lt;/font&gt;" vertex="1">
+                <mxCell id="c8" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#f1e7e4;strokeColor=#bf4520;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="&lt;b style=&quot;font-size:12px&quot;&gt;Rating Service&lt;/b&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;provider_rating_cache&lt;/font&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;rating_request&lt;/font&gt;" vertex="1">
                     <mxGeometry height="96" width="240" x="1180" y="100" as="geometry"/>
                 </mxCell>
-                <mxCell id="c9" parent="c8" style="rounded=1;absoluteArcSize=1;arcSize=4;html=1;fillColor=none;strokeColor=#4f5d75;opacity=60;strokeWidth=0.8;fontSize=7;fontFamily=Geist Mono;fontColor=#4f5d75;textOpacity=100;movable=0;resizable=0;connectable=0;" value="2.7" vertex="1">
+                <mxCell id="c9" parent="c8" style="rounded=1;absoluteArcSize=1;arcSize=4;html=1;fillColor=none;strokeColor=#bf4520;opacity=60;strokeWidth=0.8;fontSize=7;fontFamily=Geist Mono;fontColor=#bf4520;textOpacity=100;movable=0;resizable=0;connectable=0;" value="2.7" vertex="1">
                     <mxGeometry height="12" width="28" x="8" y="6" as="geometry"/>
                 </mxCell>
-                <mxCell id="c10" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#2d3142;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="&lt;b style=&quot;font-size:12px&quot;&gt;Event Service&lt;/b&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;event_request · event_message&lt;/font&gt;" vertex="1">
+                <mxCell id="c10" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#f1e7e4;strokeColor=#bf4520;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="&lt;b style=&quot;font-size:12px&quot;&gt;Event Service&lt;/b&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;event_request · event_message&lt;/font&gt;" vertex="1">
                     <mxGeometry height="96" width="240" x="1180" y="316" as="geometry"/>
                 </mxCell>
-                <mxCell id="c11" parent="c10" style="rounded=1;absoluteArcSize=1;arcSize=4;html=1;fillColor=none;strokeColor=#4f5d75;opacity=60;strokeWidth=0.8;fontSize=7;fontFamily=Geist Mono;fontColor=#4f5d75;textOpacity=100;movable=0;resizable=0;connectable=0;" value="2.10" vertex="1">
+                <mxCell id="c11" parent="c10" style="rounded=1;absoluteArcSize=1;arcSize=4;html=1;fillColor=none;strokeColor=#bf4520;opacity=60;strokeWidth=0.8;fontSize=7;fontFamily=Geist Mono;fontColor=#bf4520;textOpacity=100;movable=0;resizable=0;connectable=0;" value="2.10" vertex="1">
                     <mxGeometry height="12" width="32" x="8" y="6" as="geometry"/>
                 </mxCell>
-                <mxCell id="c14" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#2d3142;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="&lt;b style=&quot;font-size:12px&quot;&gt;Discount Service&lt;/b&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;discount_package · room_policy&lt;/font&gt;" vertex="1">
+                <mxCell id="c14" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#f1e7e4;strokeColor=#bf4520;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="&lt;b style=&quot;font-size:12px&quot;&gt;Discount Service&lt;/b&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;discount_package · room_policy&lt;/font&gt;" vertex="1">
                     <mxGeometry height="96" width="240" x="420" y="532" as="geometry"/>
                 </mxCell>
-                <mxCell id="c15" parent="c14" style="rounded=1;absoluteArcSize=1;arcSize=4;html=1;fillColor=none;strokeColor=#4f5d75;opacity=60;strokeWidth=0.8;fontSize=7;fontFamily=Geist Mono;fontColor=#4f5d75;textOpacity=100;movable=0;resizable=0;connectable=0;" value="2.8" vertex="1">
+                <mxCell id="c15" parent="c14" style="rounded=1;absoluteArcSize=1;arcSize=4;html=1;fillColor=none;strokeColor=#bf4520;opacity=60;strokeWidth=0.8;fontSize=7;fontFamily=Geist Mono;fontColor=#bf4520;textOpacity=100;movable=0;resizable=0;connectable=0;" value="2.8" vertex="1">
                     <mxGeometry height="12" width="28" x="8" y="6" as="geometry"/>
                 </mxCell>
-                <mxCell id="c16" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#f1e7e4;strokeColor=#bf4520;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="Booking Service | branch_id shards | Booking Directory DB routes writes" vertex="1">
+                <mxCell id="c16" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#f1e7e4;strokeColor=#bf4520;fontFamily=Geist;fontColor=#2d3142;verticalAlign=middle;spacingTop=10;container=1;collapsible=0;" value="&lt;b style=&quot;font-size:12px&quot;&gt;Booking Service&lt;/b&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;booking · booking_quote · payment&lt;/font&gt;&lt;br&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;branch_id shards + directory DB&lt;/font&gt;" vertex="1">
                     <mxGeometry height="96" width="240" x="800" y="532" as="geometry"/>
                 </mxCell>
                 <mxCell id="c17" parent="c16" style="rounded=1;absoluteArcSize=1;arcSize=4;html=1;fillColor=none;strokeColor=#bf4520;opacity=60;strokeWidth=0.8;fontSize=7;fontFamily=Geist Mono;fontColor=#bf4520;textOpacity=100;movable=0;resizable=0;connectable=0;" value="2.6" vertex="1">
