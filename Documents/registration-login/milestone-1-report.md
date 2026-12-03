@@ -88,6 +88,34 @@ This keeps one unhealthy instance from delaying every login. A recovered instanc
 
 If a residence edit changes the assigned shard, Identity copies the account and its login and session records to the new shard. Once that copy is ready, Identity updates the saved location so later sign-ins go there. The business keeps its permanent provider ID. The public profile and logo remain in Profile’s own database.
 
+## Frontend C4 design for registration and sign-in
+
+### Provider access component
+
+![Provider access component diagram showing the receptionist, React UI, hooks, Identity API service, URL Configs, HTTP Utils, and API Gateway.](./pp-c4-frontend-provider-access.png)
+
+[Open the two editable Draw.io pages](./pp-c4-provider-frontend-headless.drawio)
+
+The receptionist uses the Provider Web App to register the business, activate an account, sign in, and manage the current session. The **UI** shows the fields and feedback. A **hook** is React code that manages the state of an interaction and decides what to do next. The registration and sign-in hooks use the **Identity API service** whenever they need the backend.
+
+| Part | What it does |
+| --- | --- |
+| **Identity API service** | Turns a feature action into a request. It gets the address from URL Configs, passes the request to HTTP Utils, and interprets the returned result for the hook. |
+| **URL Configs** | Stores the gateway's base URL and the path for each Identity operation. A path entry is a `(key, value)` pair. The key names the operation, such as `signIn`, and the value is its configured path. The service combines that path with the base URL. |
+| **HTTP Utils** | Sends the request to the API Gateway over HTTPS. It handles shared details such as headers, reading JSON response data, and returning the response status. |
+
+**Password sign-in walkthrough.** The receptionist enters an email or phone and a password. The sign-in hook checks the form and asks the Identity API service to send it. The service reads URL Configs and passes the address and request to HTTP Utils. The gateway routes the request to Provider Identity, which finds the account's shard and verifies the credentials. A successful response goes back through the same frontend components. The session hook updates the shared sign-in state, and the UI shows the result. A wrong password or temporary service outage produces different feedback.
+
+Registration uses the same request path for signup, activation and resend. When the receptionist chooses Google, the app starts the flow through the gateway and the browser opens Google. The browser then returns through the configured backend address. An incomplete account goes to the registration form to collect missing details. Successful password or Google sign-in reaches the same session hook. The session controls use that hook for logout, and the hook uses the Identity API service for refresh and logout.
+
+### Headless Auth Form component
+
+![Headless Auth Form component diagram showing registration and sign-in supplying their own fields, layout, validation and actions to a shared form, field and submit button.](./pp-c4-frontend-headless-auth-form.png)
+
+**Headless** means the form shares behavior while each feature chooses what the user sees. Registration supplies its own fields, layout, validation and signup action. Sign-in supplies its own identifier and password fields, layout and sign-in action. Both use **Headless Field** for input and error behavior, and **Headless Submit Button** for the submit action and pending state. The form calls the action it was given. The feature hook and Identity API service then handle any server request.
+
+This design keeps form feedback and submit behavior consistent while letting the registration and sign-in screens look different. It also gives both features one place to configure API addresses and one helper to send requests. The trade-off is that changes to the shared form or HTTP helper can affect both flows, so both should be checked after a shared change. In the demonstration, submit each form, check its own validation feedback, and trace a valid request through URL Configs and HTTP Utils to the gateway.
+
 ## Evidence to show in the demonstration
 
 These are planned checks for the design.
