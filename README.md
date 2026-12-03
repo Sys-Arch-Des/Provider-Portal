@@ -1,1 +1,34 @@
 # Provider-Portal
+
+Design repository for the **RoomScanner Provider Portal (PP)**, Squad 7. The Provider Portal lets accommodation providers register, manage their profile, branches and rooms, take bookings, answer ratings, run discounts and publish regional events. It talks to the Customer Portal (CP) through Kafka.
+
+## Team
+
+| Full name | GitHub | Features |
+|---|---|---|
+| Tran Quang Minh | [MilkySin](https://github.com/MilkySin) | 2.3 Profile, 2.4 Rooms; overall integration |
+| Khuu Thien Quang | [khuuthienquang123](https://github.com/khuuthienquang123) | 2.1 Registration, 2.2 Login and session |
+| Dang Cuu Dang Khoa | [dangkhoa0203](https://github.com/dangkhoa0203) | 2.5 Search, 2.6 Booking |
+| Nguyen Minh Quan | [Quanoscar09](https://github.com/Quanoscar09) | 2.7 Ratings, 2.8 Discounts |
+| Tran Kiem Phuc | [Tkphuc](https://github.com/Tkphuc) | 2.9 PMS, 2.10 Regional events |
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `Documents/API Contract provider portal.md` | PP API contract v0.5, the counterpart of the CP contract v0.5 |
+| `Documents/diagrams/merged/merged.drawio` | Final squad model: shared identifiers, CP data models, PP containers (C4 Level 2), data ownership, the full PP data model and the PP frontend containers |
+| `Documents/diagrams/all-in-one/` | The same final model plus the combined backend and frontend draw.io files |
+| `Documents/search-and-booking/` | Design notes and diagrams for 2.5 Search and 2.6 Booking |
+| `Documents/meeting-minutes/` | Meeting minutes (later minutes are kept on the project board under Documentation) |
+
+Open `.drawio` files with [draw.io](https://app.diagrams.net) or the draw.io extension for VS Code.
+
+## Scope notes
+
+- The grand ERD and the C4 diagrams in `merged.drawio` do not include the PMS integration (2.9); PMS design is owned separately.
+- Bookings are sharded by `branch_id`; payments run in the Customer Portal (PP decides, CP executes).
+
+## Working process
+
+Tasks are tracked on the [Provider-Portal project board](https://github.com/orgs/Sys-Arch-Des/projects/2). Each member works on their own branch and merges into `main`.
