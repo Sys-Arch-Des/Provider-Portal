@@ -1,0 +1,42 @@
+<mxfile host="app.diagrams.net"><diagram id="pp-c4-l2-frontend" name="PP · Frontend containers"><mxGraphModel dx="1356" dy="939" grid="1" gridSize="4" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1380" pageHeight="800" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="heading" parent="1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=28;fontStyle=1;fontColor=#162D49;" value="Provider Portal Frontend Containers" vertex="1">
+                    <mxGeometry height="52" width="1300" x="40" y="20" as="geometry"/>
+                </mxCell>
+                <mxCell id="sub" parent="1" style="rounded=1;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacing=12;strokeColor=#C1CFDE;fillColor=#F5F8FC;fontSize=14;fontColor=#20334C;" value="C4 Level 2 · React SPA on Machine 3 · PP API Gateway on Machine 4" vertex="1">
+                    <mxGeometry height="47" width="1300" x="40" y="77" as="geometry"/>
+                </mxCell>
+                <mxCell id="person" parent="1" style="rounded=1;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacing=12;strokeColor=#C1CFDE;fillColor=#F5F8FC;fontSize=14;fontColor=#20334C;" value="&lt;b&gt;Receptionist&lt;/b&gt;&lt;br&gt;Uses the accommodation provider account to manage rooms and reservations." vertex="1">
+                    <mxGeometry height="115" width="254" x="45" y="290" as="geometry"/>
+                </mxCell>
+                <mxCell id="spa" parent="1" style="rounded=1;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacing=12;strokeColor=#C1CFDE;fillColor=#E7F1FE;fontSize=14;fontColor=#20334C;" value="&lt;b&gt;Provider Web App · React SPA&lt;/b&gt;&lt;br&gt;Browser application. Route guards, feature modules, UI/hooks/services and state share the SPA boundary. Common controls reuse headless behavior." vertex="1">
+                    <mxGeometry height="160" width="330" x="360" y="265" as="geometry"/>
+                </mxCell>
+                <mxCell id="gateway" parent="1" style="rounded=1;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacing=12;strokeColor=#C1CFDE;fillColor=#E9F5ED;fontSize=14;fontColor=#20334C;" value="&lt;b&gt;PP API Gateway&lt;/b&gt;&lt;br&gt;Receives authenticated API calls and routes them to discovered PP services." vertex="1">
+                    <mxGeometry height="130" width="245" x="795" y="280" as="geometry"/>
+                </mxCell>
+                <mxCell id="backend" parent="1" style="rounded=1;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacing=12;strokeColor=#C1CFDE;fillColor=#E9F5ED;fontSize=14;fontColor=#20334C;" value="&lt;b&gt;PP backend services&lt;/b&gt;&lt;br&gt;Own business rules and persistence. See the backend C4 page for service boundaries." vertex="1">
+                    <mxGeometry height="140" width="245" x="1090" y="275" as="geometry"/>
+                </mxCell>
+                <mxCell id="oidc" parent="1" style="rounded=1;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacing=12;strokeColor=#C1CFDE;fillColor=#F5F8FC;fontSize=14;fontColor=#20334C;" value="&lt;b&gt;Google Sign-In&lt;/b&gt;&lt;br&gt;OIDC authorization UI. The browser redirects to the provider sign-in page." vertex="1">
+                    <mxGeometry height="89" width="260" x="425" y="145" as="geometry"/>
+                </mxCell>
+                <mxCell id="a" edge="1" parent="1" source="person" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeColor=#526B85;fontSize=12;labelBackgroundColor=#ffffff;" target="spa" value="HTTPS">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="b" edge="1" parent="1" source="spa" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeColor=#526B85;fontSize=12;labelBackgroundColor=#ffffff;" target="gateway" value="HTTPS + JWE">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="c" edge="1" parent="1" source="gateway" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeColor=#526B85;fontSize=12;labelBackgroundColor=#ffffff;" target="backend" value="REST">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="d" edge="1" parent="1" source="spa" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeColor=#526B85;fontSize=12;labelBackgroundColor=#ffffff;" target="oidc" value="OIDC redirect">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="fe-note" parent="1" style="rounded=1;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacing=12;strokeColor=#C1CFDE;fillColor=#F5F8FC;fontSize=14;fontColor=#20334C;" value="Component internals belong in the related Level 3 views. PP backend handles partner Kafka exchanges. Optional external paths are dashed." vertex="1">
+                    <mxGeometry height="56" width="1290" x="45" y="687" as="geometry"/>
+                </mxCell>
+            </root>
+        </mxGraphModel></diagram></mxfile>

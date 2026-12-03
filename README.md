@@ -16,6 +16,7 @@ Design repository for the **RoomScanner Provider Portal (PP)**, Squad 7. The Pro
 
 | Path | Contents |
 |---|---|
+| `Milestone1/` | Milestone 1 submission set: data model, the exact C4 diagram set (CamelCase names), design report, charter, API contract and minutes; its README lists what is still missing |
 | `Documents/API Contract provider portal.md` | PP API contract v0.5, the counterpart of the CP contract v0.5 |
 | `Documents/diagrams/merged/merged.drawio` | Final squad model: shared identifiers, CP data models, PP containers (C4 Level 2), data ownership, the full PP data model and the PP frontend containers |
 | `Documents/diagrams/all-in-one/` | The same final model plus the combined backend and frontend draw.io files |
