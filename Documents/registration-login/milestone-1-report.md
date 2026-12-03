@@ -4,9 +4,9 @@ An accommodation provider has one account. The receptionist uses it to act for t
 
 ## Reading the final ERD
 
-![Final Provider Portal ERD excerpt. Registration records are on the left, shared account and routing data are in the centre, and login sessions and two separate Redis stores are on the right. Profile has its own database.](./registration-login-final.png)
+![Final Provider Portal ERD excerpt. Registration records are on the left, shared account and routing data are in the centre, and login sessions and two separate Redis stores are on the right. Profile has its own database.](./diagrams/registration-login-final.png)
 
-[Open the full-size excerpt](./registration-login-final.png)
+[Open the full-size excerpt](./diagrams/registration-login-final.png)
 
 An **entity–relationship diagram (ERD)** shows what we store and how the records connect. Read this one from left to right. Registration creates the account and prepares email activation. The Provider Identity service keeps the account’s saved location and uses it to check sign-in details. A **session** is the saved record of a sign-in. The separate Profile database uses the permanent provider ID for the public profile and logo.
 
@@ -38,7 +38,7 @@ A **shard** is one database partition that holds a subset of provider accounts. 
 
 If registration is interrupted, the portal uses the saved attempt to find the chosen shard. The shard saves the account and the `CREATED` outcome together. `CREATED` tells the retry it can finish the original signup with the same account. If the shard cannot confirm the outcome, the portal keeps the email and phone reserved and checks again.
 
-Two simultaneous clicks on the same link still activate the account once. The portal marks the link used and activates the account in one **transaction**, a database operation that saves both changes together. The pair `(account_id, request_id)` identifies a resend request. If it is retried, the portal returns the result recorded for that request without scheduling another email. The database checks both columns of the resend reference together. One account can have many sends, and each resend request must point to a send belonging to that account.
+Two simultaneous clicks on the same link still activate the account once. The portal marks the link used and activates the account in one **transaction**, a database operation that saves both changes together. The pair `(account_id, request_id)` identifies a resend request. If it is retried, the portal returns the result recorded for that request without scheduling another email. The database checks both columns together against the unique pair `(account_id, send_id)` in `activation_send`. One account can have many sends, and each resend request must point to a send belonging to that account.
 
 | What is validated | What the portal checks |
 | --- | --- |
@@ -92,15 +92,15 @@ If a residence edit changes the assigned shard, Identity copies the account and 
 
 Follow the receptionist from the web app through the gateway to **Provider Identity**. Identity owns registration, activation, login and sessions. Its routing Redis answers “where is this account?” Its dedicated revocation Redis answers “has this session ended?” The separate **Provider Profile** service owns the public profile and logo in its own database. Both services refer to the same business by its permanent provider ID.
 
-[Team container diagram](./pp-c4-l2-system.png) · [Editable container diagram](./pp-c4-l2-system.drawio) · [Inside Provider Identity](./pp-c4-provider-identity-component.png) · [Editable Identity component diagram](./pp-c4-provider-identity-component.drawio)
+[Team container diagram](./diagrams/pp-c4-l2-system.png) · [Editable container diagram](./diagrams/pp-c4-l2-system.drawio) · [Inside Provider Identity](./diagrams/pp-c4-provider-identity-component.png) · [Editable Identity component diagram](./diagrams/pp-c4-provider-identity-component.drawio)
 
 ## Frontend C4 design for registration and sign-in
 
 ### Provider access component
 
-![Provider access component diagram showing the receptionist, React UI, hooks, Identity API service, URL Configs, HTTP Utils, and API Gateway.](./pp-c4-frontend-provider-access.png)
+![Provider access component diagram showing the receptionist, React UI, hooks, Identity API service, URL Configs, HTTP Utils, and API Gateway.](./diagrams/pp-c4-frontend-provider-access.png)
 
-[Open the two editable Draw.io pages](./pp-c4-provider-frontend-headless.drawio)
+[Open the two editable Draw.io pages](./diagrams/pp-c4-provider-frontend-headless.drawio)
 
 The receptionist uses the Provider Web App to register the business, activate an account, sign in, and manage the current session. The **UI** shows the fields and feedback. A **hook** is React code that manages the state of an interaction and decides what to do next. The registration and sign-in hooks use the **Identity API service** whenever they need the backend.
 
@@ -116,7 +116,7 @@ Registration uses the same request path for signup, activation and resend. When 
 
 ### Headless Auth Form component
 
-![Headless Auth Form component diagram showing registration and sign-in supplying their own fields, layout, validation and actions to a shared form, field and submit button.](./pp-c4-frontend-headless-auth-form.png)
+![Headless Auth Form component diagram showing registration and sign-in supplying their own fields, layout, validation and actions to a shared form, field and submit button.](./diagrams/pp-c4-frontend-headless-auth-form.png)
 
 **Headless** means the form shares behavior while each feature chooses what the user sees. Registration supplies its own fields, layout, validation and signup action. Sign-in supplies its own identifier and password fields, layout and sign-in action. Both use **Headless Field** for input and error behavior, and **Headless Submit Button** for the submit action and pending state. The form calls the action it was given. The feature hook and Identity API service then handle any server request.
 
@@ -174,4 +174,4 @@ The shared directory and account shards use **PostgreSQL**, the database that ke
 | Security (protecting access) | Local passwords are stored as one-way check values. Email and phone share one lockout. | Resending activation emails requires protecting the key used to read the stored email. Pending signup temporarily holds a password hash. |
 | Performance (how quickly requests are handled) | A cache hit saves a directory lookup. An index makes recent password failures easier to find. | A cache miss adds a directory lookup. Protected requests check both Redis and the saved session. |
 
-[Milestone 1 rubric](https://rmit.instructure.com/courses/181252/assignments/1300956) · [Provider Portal Software Requirements Specification (SRS v1.3)](https://rmit.instructure.com/courses/181252/files/57646823?wrap=1) · [Common Requirements v1.1](https://rmit.instructure.com/courses/181252/files/57580408?wrap=1)
+[Milestone 1 rubric](https://rmit.instructure.com/courses/181252/assignments/1300956) · [Provider Portal Software Requirements Specification (SRS v1.3)](https://rmit.instructure.com/courses/181252/files/57646823?wrap=1) · [Common Requirements v1.1](https://rmit.instructure.com/courses/181252/files/57580408?wrap=1) · [Partner API contract](../api-contract.md)
