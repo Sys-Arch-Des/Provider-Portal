@@ -1,0 +1,327 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<mxfile host="app.diagrams.net" type="device" compressed="false">
+  <diagram id="pp-frontend-access" name="Provider access · Business component">
+    <mxGraphModel dx="1800" dy="1017" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1800" pageHeight="1067" background="#ffffff" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="&lt;b&gt;[Component] Provider Portal – Provider Access (2.1, 2.2)&lt;/b&gt; · Khuu Thien Quang" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontFamily=Arial;fontSize=22;fontColor=#222222;fontStyle=0;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="35" y="18" width="1740" height="44" as="geometry" />
+        </mxCell>
+        <object id="portal" label="&lt;font style=&quot;font-size:15px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt; &lt;font style=&quot;font-size:12px&quot;&gt;[%c4Application%: %c4Technology%]&lt;/font&gt;" placeholders="1" c4Name="Provider Web App" c4Type="ContainerScopeBoundary" c4Technology="React" c4Description="" c4Application="Container">
+          <mxCell style="rounded=1;fontSize=12;whiteSpace=wrap;html=1;dashed=1;arcSize=20;fillColor=none;strokeColor=#666666;fontColor=#333333;labelBackgroundColor=none;align=left;verticalAlign=top;labelBorderColor=none;spacingTop=0;spacing=12;dashPattern=8 4;metaEdit=1;rotatable=0;perimeter=rectanglePerimeter;noLabel=0;labelPadding=0;allowArrows=0;connectable=0;expand=0;recursiveResize=0;editable=1;pointerEvents=0;absoluteArcSize=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;" vertex="1" parent="1">
+            <mxGeometry x="220" y="99" width="1280" height="873" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="person" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%]&lt;/font&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Receptionist" c4Type="Person" c4Technology="" c4Description="acts for the provider">
+          <mxCell style="html=1;fontSize=13;dashed=0;whiteSpace=wrap;fillColor=#083F75;strokeColor=#06315C;fontColor=#ffffff;shape=mxgraph.c4.person2;align=center;metaEdit=1;points=[[0.5,0,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0]];resizable=1;fontFamily=Arial;spacing=8;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="20" y="155" width="174" height="128" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="pages" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Identity pages" c4Type="Component" c4Technology="UI · React" c4Description="Opens signup, email activation and sign-in. Shows progress, form feedback and session status.">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="258" y="166" width="242" height="114" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="registration" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Registration UI" c4Type="Component" c4Technology="UI · React" c4Description="Supplies signup fields and layout. Shows activation or resend status and collects missing Google signup details.">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="617" y="150" width="303" height="122" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="registration-hook" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Registration hook" c4Type="Component" c4Technology="Hook · React" c4Description="Checks required fields, coordinates signup and retry, and handles activation and resend responses.">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="1030" y="150" width="306" height="122" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="shared-form" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Headless Auth Form" c4Type="Component" c4Technology="Reusable component · React" c4Description="Shares field, validation and submit behavior. Receives layout and actions from the feature.">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="617" y="345" width="303" height="103" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="signin" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Sign-in UI" c4Type="Component" c4Technology="UI · React" c4Description="Renders email or phone and password fields, plus Continue with Google. Shows a failed or blocked sign-in.">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="617" y="523" width="303" height="120" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="signin-hook" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Sign-in hook" c4Type="Component" c4Technology="Hook · React" c4Description="Submits credentials or starts Google sign-in. Passes successful sign-in to the session hook.">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="1030" y="523" width="306" height="120" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="session-ui" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Session controls" c4Type="Component" c4Technology="UI · React" c4Description="Shows sign-in status and sends the receptionist’s logout action.">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="258" y="706" width="242" height="105" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="sessions" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Session hook" c4Type="Component" c4Technology="Hook · React" c4Description="Shares sign-in state with the app. Restores or refreshes a session and handles logout.">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="617" y="700" width="303" height="106" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="state" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Session state" c4Type="Component" c4Technology="Shared state · React" c4Description="Keeps the access token in memory and shares sign-in status.">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="258" y="852" width="242" height="96" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="api" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Identity API service" c4Type="Component" c4Technology="Service · React app" c4Description="Owns request and response handling for registration, activation, sign-in, refresh and logout.">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="1030" y="700" width="306" height="106" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="urls" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="URL Configs" c4Type="Component" c4Technology="Shared configuration" c4Description="Defines the gateway base URL and Identity endpoint paths.">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="617" y="852" width="303" height="96" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="http" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="HTTP Utils" c4Type="Component" c4Technology="Shared transport · Fetch" c4Description="Sends the configured HTTPS request and handles headers, JSON and response status.">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="1030" y="852" width="306" height="96" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="google" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Google Identity" c4Type="External System" c4Technology="OpenID Connect" c4Description="Signs the user in. The browser returns through the configured callback.">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#8C8496;fontColor=#ffffff;align=center;arcSize=10;strokeColor=#736782;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="1524" y="530" width="252" height="107" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="gateway" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="API Gateway" c4Type="Container" c4Technology="Spring Cloud Gateway" c4Description="Routes requests to Identity and returns the result to the browser.">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;labelBackgroundColor=none;fillColor=#23A2D9;fontColor=#ffffff;align=center;arcSize=10;strokeColor=#0E7DAD;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="1524" y="843" width="252" height="114" as="geometry" />
+          </mxCell>
+        </object>
+        <mxCell id="person-pages" value="Uses" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.5312;exitPerimeter=0;entryX=0;entryY=0.5;entryPerimeter=0;" edge="1" parent="1" source="person" target="pages">
+          <mxGeometry x="0" relative="1" as="geometry">
+            <mxPoint x="0" y="-10" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="pages-registration" value="Signup / activation" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.32;exitPerimeter=0;entryX=0;entryY=0.44;entryPerimeter=0;" edge="1" parent="1" source="pages" target="registration">
+          <mxGeometry x="0" relative="1" as="geometry">
+            <mxPoint x="0" y="-11" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="pages-signin" value="Sign-in" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.78;exitPerimeter=0;entryX=0;entryY=0.51;entryPerimeter=0;" edge="1" parent="1" source="pages" target="signin">
+          <mxGeometry x="-0.14" relative="1" as="geometry">
+            <mxPoint x="-30" y="0" as="offset" />
+            <Array as="points">
+              <mxPoint x="548" y="255" />
+              <mxPoint x="548" y="584" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="pages-session" value="Shows sign-in status" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;" edge="1" parent="1" source="pages" target="session-ui">
+          <mxGeometry x="0" relative="1" as="geometry">
+            <mxPoint x="0" y="-1" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="registration-hook-link" value="Uses feature actions" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.5;exitPerimeter=0;entryX=0;entryY=0.5;entryPerimeter=0;" edge="1" parent="1" source="registration" target="registration-hook">
+          <mxGeometry x="0" relative="1" as="geometry">
+            <mxPoint x="0" y="-11" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sign-in-hook-link" value="Uses feature actions" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.5;exitPerimeter=0;entryX=0;entryY=0.5;entryPerimeter=0;" edge="1" parent="1" source="signin" target="signin-hook">
+          <mxGeometry x="0" relative="1" as="geometry">
+            <mxPoint x="0" y="-11" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="registration-form" value="Registration fields, layout&lt;br&gt;and submit action" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;" edge="1" parent="1" source="registration" target="shared-form">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="signin-form" value="Sign-in fields, layout&lt;br&gt;and submit action" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=0;exitPerimeter=0;entryX=0.5;entryY=1;entryPerimeter=0;" edge="1" parent="1" source="signin" target="shared-form">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="registration-api" value="Signup, activation&lt;br&gt;and resend" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.8;exitPerimeter=0;entryX=1;entryY=0.33;entryPerimeter=0;" edge="1" parent="1" source="registration-hook" target="api">
+          <mxGeometry x="-0.28" relative="1" as="geometry">
+            <mxPoint x="-5" y="0" as="offset" />
+            <Array as="points">
+              <mxPoint x="1388" y="248" />
+              <mxPoint x="1388" y="735" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="signin-api" value="Password sign-in&lt;br&gt;or Google start" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;" edge="1" parent="1" source="signin-hook" target="api">
+          <mxGeometry x="0" relative="1" as="geometry">
+            <mxPoint x="43" y="0" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="signin-session" value="Uses issued session" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0;exitY=0.83;exitPerimeter=0;entryX=1;entryY=0.28;entryPerimeter=0;" edge="1" parent="1" source="signin-hook" target="sessions">
+          <mxGeometry x="0.02" relative="1" as="geometry">
+            <mxPoint x="-54" y="0" as="offset" />
+            <Array as="points">
+              <mxPoint x="969" y="623" />
+              <mxPoint x="969" y="730" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="session-ui-hook" value="Reads status&lt;br&gt;or logs out" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.5;exitPerimeter=0;entryX=0;entryY=0.5;entryPerimeter=0;" edge="1" parent="1" source="session-ui" target="sessions">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="session-state" value="Reads and updates" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.15;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;" edge="1" parent="1" source="sessions" target="state">
+          <mxGeometry x="0" relative="1" as="geometry">
+            <mxPoint x="0" y="-3" as="offset" />
+            <Array as="points">
+              <mxPoint x="662.45" y="824" />
+              <mxPoint x="379" y="824" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sessions-api" value="Refresh / logout" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.5;exitPerimeter=0;entryX=0;entryY=0.5;entryPerimeter=0;" edge="1" parent="1" source="sessions" target="api">
+          <mxGeometry x="0" relative="1" as="geometry">
+            <mxPoint x="0" y="-10" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="service-urls" value="Reads base URL and paths" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.12;exitY=1;exitPerimeter=0;entryX=0.65;entryY=0;entryPerimeter=0;" edge="1" parent="1" source="api" target="urls">
+          <mxGeometry x="0" relative="1" as="geometry">
+            <mxPoint x="0" y="-8" as="offset" />
+            <Array as="points">
+              <mxPoint x="1066.72" y="827" />
+              <mxPoint x="813.95" y="827" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="service-http" value="Passes URL and request" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.55;exitY=1;exitPerimeter=0;entryX=0.6;entryY=0;entryPerimeter=0;" edge="1" parent="1" source="api" target="http">
+          <mxGeometry x="0" relative="1" as="geometry">
+            <mxPoint x="19" y="0" as="offset" />
+            <Array as="points">
+              <mxPoint x="1198" y="825" />
+              <mxPoint x="1214" y="825" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="http-gateway" value="REST / HTTPS" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#1465ad;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.5;exitPerimeter=0;entryX=0;entryY=0.5;entryPerimeter=0;" edge="1" parent="1" source="http" target="gateway">
+          <mxGeometry x="0" relative="1" as="geometry">
+            <mxPoint x="0" y="-10" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="signin-google" value="Browser opens Google after start" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.13;exitPerimeter=0;entryX=0;entryY=0.5;entryPerimeter=0;" edge="1" parent="1" source="signin" target="google">
+          <mxGeometry x="-0.01" relative="1" as="geometry">
+            <mxPoint x="0" y="-10" as="offset" />
+            <Array as="points">
+              <mxPoint x="962" y="538.6" />
+              <mxPoint x="962" y="481" />
+              <mxPoint x="1496" y="481" />
+              <mxPoint x="1496" y="583.5" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="google-callback" value="Browser returns via&lt;br&gt;backend callback" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;" edge="1" parent="1" source="google" target="gateway">
+          <mxGeometry x="0" relative="1" as="geometry">
+            <mxPoint x="0" y="35" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="legend" parent="1" vertex="1" value="&lt;b&gt;Legend&lt;/b&gt; &amp;nbsp;&amp;nbsp; &lt;font color=&quot;#63BEF2&quot;&gt;■&lt;/font&gt;&amp;nbsp; Component &amp;nbsp; &lt;font color=&quot;#23A2D9&quot;&gt;■&lt;/font&gt;&amp;nbsp; Container or data store &amp;nbsp; &lt;font color=&quot;#8C8496&quot;&gt;■&lt;/font&gt;&amp;nbsp; External system &amp;nbsp; &lt;b&gt;→&lt;/b&gt;&amp;nbsp; Call &amp;nbsp; &lt;font color=&quot;#1465ad&quot;&gt;&lt;b&gt;→&lt;/b&gt;&lt;/font&gt;&amp;nbsp; HTTPS&lt;br&gt;Headless form inputs are provided by the feature. Sign-in, activation and session decisions are made by the backend." style="rounded=0;html=1;whiteSpace=wrap;fillColor=#FAFAFA;strokeColor=#aaa;strokeWidth=1;align=left;verticalAlign=middle;spacingLeft=14;fontSize=14;fontFamily=Arial;fontColor=#222222;connectable=0;">
+          <mxGeometry x="38" y="985" width="1724" height="63" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="pp-frontend-headless" name="Headless Auth Form · Reusable component">
+    <mxGraphModel dx="1660" dy="885" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1660" pageHeight="921" background="#ffffff" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="&lt;b&gt;[Component] Provider Portal – Headless Auth Form (2.1, 2.2)&lt;/b&gt; · Khuu Thien Quang" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontFamily=Arial;fontSize=22;fontColor=#222222;fontStyle=0;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="35" y="18" width="1580" height="44" as="geometry" />
+        </mxCell>
+        <object id="portal" label="&lt;font style=&quot;font-size:15px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt; &lt;font style=&quot;font-size:12px&quot;&gt;[%c4Application%: %c4Technology%]&lt;/font&gt;" placeholders="1" c4Name="Provider Web App" c4Type="ContainerScopeBoundary" c4Technology="React" c4Description="" c4Application="Container">
+          <mxCell style="rounded=1;fontSize=12;whiteSpace=wrap;html=1;dashed=1;arcSize=20;fillColor=none;strokeColor=#666666;fontColor=#333333;labelBackgroundColor=none;align=left;verticalAlign=bottom;labelBorderColor=none;spacingTop=0;spacing=12;dashPattern=8 4;metaEdit=1;rotatable=0;perimeter=rectanglePerimeter;noLabel=0;labelPadding=0;allowArrows=0;connectable=0;expand=0;recursiveResize=0;editable=1;pointerEvents=0;absoluteArcSize=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;" vertex="1" parent="1">
+            <mxGeometry x="33" y="87" width="1593" height="741" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="headless" label="&lt;font style=&quot;font-size:15px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt; &lt;font style=&quot;font-size:12px&quot;&gt;[%c4Application%: %c4Technology%]&lt;/font&gt;" placeholders="1" c4Name="Headless Auth Form" c4Type="ContainerScopeBoundary" c4Technology="React" c4Description="" c4Application="Component">
+          <mxCell style="rounded=1;fontSize=12;whiteSpace=wrap;html=1;dashed=1;arcSize=20;fillColor=none;strokeColor=#666666;fontColor=#333333;labelBackgroundColor=none;align=left;verticalAlign=top;labelBorderColor=none;spacingTop=0;spacing=12;dashPattern=8 4;metaEdit=1;rotatable=0;perimeter=rectanglePerimeter;noLabel=0;labelPadding=0;allowArrows=0;connectable=0;expand=0;recursiveResize=0;editable=1;pointerEvents=0;absoluteArcSize=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;" vertex="1" parent="1">
+            <mxGeometry x="510" y="151" width="1065" height="462" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="registration" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Registration UI" c4Type="Component" c4Technology="Business component · React" c4Description="Supplies registration fields and layout for a local signup or missing Google signup details.">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="66" y="194" width="294" height="106" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="signin" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Sign-in UI" c4Type="Component" c4Technology="Business component · React" c4Description="Supplies identifier and password fields, sign-in copy and form layout.">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="66" y="391" width="294" height="106" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="form" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Auth Form UI" c4Type="Component" c4Technology="UI · React" c4Description="Renders the supplied layout with field values, errors and submit state from the hook.">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="551" y="223" width="334" height="119" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="hook" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Headless form hook" c4Type="Component" c4Technology="Hook · React" c4Description="Tracks input, errors and pending state. Runs the supplied validation and submit functions.">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="1081" y="223" width="390" height="119" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="field" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Headless Field" c4Type="Component" c4Technology="Reusable UI element · React" c4Description="Passes field value, input events and label/error associations to the supplied input rendering.">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="551" y="448" width="334" height="118" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="button" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Headless Submit Button" c4Type="Component" c4Technology="Reusable UI element · React" c4Description="Passes click and pending behavior to the supplied button rendering. Blocks repeat submits while pending.">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="1081" y="448" width="390" height="118" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="register-actions" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Registration hook" c4Type="Component" c4Technology="Business hook · React" c4Description="Supplies registration field rules and the action that submits signup through the Identity API service.">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="551" y="686" width="334" height="101" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="login-actions" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Sign-in hook" c4Type="Component" c4Technology="Business hook · React" c4Description="Supplies sign-in checks and the action that sends credentials through the Identity API service.">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1" parent="1">
+            <mxGeometry x="1081" y="686" width="390" height="101" as="geometry" />
+          </mxCell>
+        </object>
+        <mxCell id="register-form" value="Registration fields,&lt;br&gt;layout and actions" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.52;exitPerimeter=0;entryX=0;entryY=0.22;entryPerimeter=0;" edge="1" parent="1" source="registration" target="form">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="signin-form" value="Sign-in fields,&lt;br&gt;layout and actions" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.46;exitPerimeter=0;entryX=0;entryY=0.77;entryPerimeter=0;" edge="1" parent="1" source="signin" target="form">
+          <mxGeometry x="-0.4" relative="1" as="geometry">
+            <mxPoint x="3" y="19" as="offset" />
+            <Array as="points">
+              <mxPoint x="486" y="440" />
+              <mxPoint x="486" y="315" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="form-hook" value="Uses values, errors&lt;br&gt;and submit behavior" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.5;exitPerimeter=0;entryX=0;entryY=0.5;entryPerimeter=0;" edge="1" parent="1" source="form" target="hook">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="form-field" value="Supplies field props" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;" edge="1" parent="1" source="form" target="field">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="form-button" value="Button props and submit" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.81;exitPerimeter=0;entryX=0;entryY=0.37;entryPerimeter=0;" edge="1" parent="1" source="form" target="button">
+          <mxGeometry x="0.22" relative="1" as="geometry">
+            <mxPoint x="62" y="-13" as="offset" />
+            <Array as="points">
+              <mxPoint x="942" y="319" />
+              <mxPoint x="942" y="491.7" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="headless-register-callback" value="Calls supplied registration action" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;dashed=1;dashPattern=5 3;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.83;exitPerimeter=0;entryX=0.74;entryY=0;entryPerimeter=0;" edge="1" parent="1" source="hook" target="register-actions">
+          <mxGeometry x="0.66" relative="1" as="geometry">
+            <mxPoint x="0" y="-10" as="offset" />
+            <Array as="points">
+              <mxPoint x="1525" y="322" />
+              <mxPoint x="1525" y="645" />
+              <mxPoint x="798" y="645" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="headless-signin-callback" value="Calls supplied sign-in action" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=11;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;dashed=1;dashPattern=5 3;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.61;exitPerimeter=0;entryX=0.64;entryY=0;entryPerimeter=0;" edge="1" parent="1" source="hook" target="login-actions">
+          <mxGeometry x="0.62" relative="1" as="geometry">
+            <mxPoint x="0" y="8" as="offset" />
+            <Array as="points">
+              <mxPoint x="1548" y="295.6" />
+              <mxPoint x="1548" y="664" />
+              <mxPoint x="1331" y="664" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="legend" parent="1" vertex="1" value="&lt;b&gt;Legend&lt;/b&gt; &amp;nbsp;&amp;nbsp; &lt;font color=&quot;#63BEF2&quot;&gt;■&lt;/font&gt;&amp;nbsp; Component &amp;nbsp; &lt;b&gt;→&lt;/b&gt;&amp;nbsp; Call &amp;nbsp; &lt;b&gt;⇢&lt;/b&gt;&amp;nbsp; Feature callback&lt;br&gt;The feature owns the rules and server requests. The shared form owns input and submit behavior." style="rounded=0;html=1;whiteSpace=wrap;fillColor=#FAFAFA;strokeColor=#aaa;strokeWidth=1;align=left;verticalAlign=middle;spacingLeft=14;fontSize=14;fontFamily=Arial;fontColor=#222222;connectable=0;">
+          <mxGeometry x="38" y="839" width="1584" height="63" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

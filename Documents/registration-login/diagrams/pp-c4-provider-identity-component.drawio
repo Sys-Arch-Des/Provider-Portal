@@ -1,0 +1,248 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<mxfile host="app.diagrams.net" compressed="false">
+  <diagram id="pp-l3-identity-refined" name="Provider Identity · Component diagram">
+    <mxGraphModel dx="1963" dy="1169" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1910" pageHeight="1230" background="#ffffff" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=22;fontColor=#222222;whiteSpace=nowrap;fontStyle=0;" value="&lt;b&gt;[Component] Provider Portal – Provider Identity (2.1, 2.2)&lt;/b&gt; · Khuu Thien Quang" vertex="1">
+          <mxGeometry height="46" width="1750" x="38" y="18" as="geometry" />
+        </mxCell>
+        <object id="person" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%]&lt;/font&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Receptionist" c4Type="Person" c4Technology="" c4Description="acts for the provider">
+          <mxCell parent="1" style="html=1;fontSize=13;dashed=0;whiteSpace=wrap;fillColor=#083F75;strokeColor=#06315C;fontColor=#ffffff;shape=mxgraph.c4.person2;align=center;metaEdit=1;points=[[0.5,0,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0]];resizable=1;fontFamily=Arial;spacing=8;verticalAlign=middle;strokeWidth=1.2;" vertex="1">
+            <mxGeometry height="134" width="196" x="44" y="63" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="web" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Provider Web App" c4Type="Container" c4Technology="React" c4Description="Checks form input and sends signup, sign-in and session requests.">
+          <mxCell parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;labelBackgroundColor=none;fillColor=#23A2D9;fontColor=#ffffff;align=center;arcSize=10;strokeColor=#0E7DAD;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;verticalAlign=middle;strokeWidth=1.2;" vertex="1">
+            <mxGeometry height="110" width="276" x="326" y="75" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="gateway" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="API Gateway" c4Type="Container" c4Technology="Spring Cloud Gateway" c4Description="Routes requests. Skips unhealthy login instances, probes recovery, and returns 503 (temporarily unavailable) if none can serve login.">
+          <mxCell parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;labelBackgroundColor=none;fillColor=#23A2D9;fontColor=#ffffff;align=center;arcSize=10;strokeColor=#0E7DAD;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;verticalAlign=middle;strokeWidth=1.2;" vertex="1">
+            <mxGeometry height="110" width="426" x="751" y="75" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="identity" label="&lt;font style=&quot;font-size:15px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt; &lt;font style=&quot;font-size:12px&quot;&gt;[%c4Application%: %c4Technology%]&lt;/font&gt;" placeholders="1" c4Name="Provider Identity" c4Type="ContainerScopeBoundary" c4Technology="Spring Boot" c4Description="" c4Application="Container">
+          <mxCell parent="1" style="rounded=1;fontSize=12;whiteSpace=wrap;html=1;dashed=1;arcSize=20;fillColor=none;strokeColor=#666666;fontColor=#333333;labelBackgroundColor=none;align=left;verticalAlign=bottom;labelBorderColor=none;spacingTop=0;spacing=12;dashPattern=8 4;metaEdit=1;rotatable=0;perimeter=rectanglePerimeter;noLabel=0;labelPadding=0;allowArrows=0;connectable=0;expand=0;recursiveResize=0;editable=1;pointerEvents=0;absoluteArcSize=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;" vertex="1">
+            <mxGeometry height="689" width="1359" x="245" y="310" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="registration" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Account registration" c4Type="Component" c4Technology="Spring Boot" c4Description="Validates signup and reserves a unique email and residence-based placement. Resumes the same attempt after interruption.">
+          <mxCell parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1">
+            <mxGeometry height="118" width="316" x="292" y="376" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="activation" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Email activation" c4Type="Component" c4Technology="Spring Boot" c4Description="Sends after placement is confirmed. A current, unexpired link activates once. Saves resend requests so retries reuse the same result.">
+          <mxCell parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1">
+            <mxGeometry height="123" width="316" x="292" y="588" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="password" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Password sign-in" c4Type="Component" c4Technology="Spring Boot" c4Description="Checks the current identifier and password on an active local account. Five failures in 60 seconds across email and phone block the account.">
+          <mxCell parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1">
+            <mxGeometry height="118" width="316" x="712" y="376" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="routing" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Account routing" c4Type="Component" c4Technology="Spring Boot" c4Description="Uses a cached route or looks up the saved placement. Returns the one shard Password sign-in should query.">
+          <mxCell parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1">
+            <mxGeometry height="111" width="316" x="712" y="570" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="google-signin" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Google sign-in" c4Type="Component" c4Technology="Spring Boot" c4Description="Verifies Google and finds the account by (issuer, subject), the sign-in provider and its stable user ID. Passes the verified identity when starting a session.">
+          <mxCell parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1">
+            <mxGeometry height="116" width="316" x="712" y="754" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="sessions" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Session lifecycle" c4Type="Component" c4Technology="Spring Boot" c4Description="Issues a short-lived encrypted access token (JWE) with account ID and role, plus a refresh credential. Checks, renews and ends sessions.">
+          <mxCell parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1">
+            <mxGeometry height="137" width="320" x="1206" y="376" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="records" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt; &lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:4px&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Identity data access" c4Type="Component" c4Technology="Spring Boot" c4Description="Reads and saves records in the shared directory or on the selected account shard.">
+          <mxCell parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#63BEF2;fontColor=#ffffff;align=center;arcSize=6;strokeColor=#2086C9;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1">
+            <mxGeometry height="56" width="1235" x="291" y="908" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="email" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Email delivery" c4Type="External System" c4Technology="mail provider" c4Description="Delivers the activation link to the receptionist.">
+          <mxCell parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#8C8496;fontColor=#ffffff;align=center;arcSize=10;strokeColor=#736782;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1">
+            <mxGeometry height="121" width="178" x="20" y="590" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="revocations" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Revocation Redis" c4Type="Container" c4Technology="dedicated Redis" c4Description="Session ID → logout marker. Kept through expiry of that session’s last access token.">
+          <mxCell parent="1" style="shape=cylinder3;size=15;whiteSpace=wrap;html=1;boundedLbl=1;rounded=0;labelBackgroundColor=none;fillColor=#23A2D9;fontSize=13;fontColor=#ffffff;align=center;strokeColor=#0E7DAD;metaEdit=1;points=[[0.5,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.5,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];resizable=1;fontFamily=Arial;spacing=8;verticalAlign=middle;strokeWidth=1.2;" vertex="1">
+            <mxGeometry height="134" width="229" x="1653" y="389" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="cache" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Routing Redis" c4Type="Container" c4Technology="Redis" c4Description="Key (identifier type, lowercase email or full international phone). Value (account ID, shard ID).">
+          <mxCell parent="1" style="shape=cylinder3;size=15;whiteSpace=wrap;html=1;boundedLbl=1;rounded=0;labelBackgroundColor=none;fillColor=#23A2D9;fontSize=13;fontColor=#ffffff;align=center;strokeColor=#0E7DAD;metaEdit=1;points=[[0.5,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.5,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];resizable=1;fontFamily=Arial;spacing=8;verticalAlign=middle;strokeWidth=1.2;" vertex="1">
+            <mxGeometry height="124" width="229" x="1653" y="570" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="google" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Google Identity" c4Type="External System" c4Technology="OpenID Connect" c4Description="Verifies the user signing in with Google.">
+          <mxCell parent="1" style="rounded=1;whiteSpace=wrap;html=1;labelBackgroundColor=none;fillColor=#8C8496;fontColor=#ffffff;align=center;arcSize=10;strokeColor=#736782;metaEdit=1;resizable=1;roundedPerimeter=1;points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];fontFamily=Arial;spacing=8;fontSize=13;verticalAlign=middle;strokeWidth=1.2;" vertex="1">
+            <mxGeometry height="93" width="229" x="1653" y="780" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="directory" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Shared Identity database" c4Type="Container" c4Technology="PostgreSQL" c4Description="Signup attempts, identifier claims, Google links, countries and saved account placements.">
+          <mxCell parent="1" style="shape=cylinder3;size=15;whiteSpace=wrap;html=1;boundedLbl=1;rounded=0;labelBackgroundColor=none;fillColor=#23A2D9;fontSize=13;fontColor=#ffffff;align=center;strokeColor=#0E7DAD;metaEdit=1;points=[[0.5,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.5,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];resizable=1;fontFamily=Arial;spacing=8;verticalAlign=middle;strokeWidth=1.2;" vertex="1">
+            <mxGeometry height="104" width="544" x="324" y="1032" as="geometry" />
+          </mxCell>
+        </object>
+        <object id="shards" label="&lt;font style=&quot;font-size:16px&quot;&gt;&lt;b&gt;%c4Name%&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;[%c4Type%: %c4Technology%]&lt;/font&gt;&lt;div style=&quot;margin-top:6px;line-height:1.2&quot;&gt;&lt;font style=&quot;font-size:13px&quot;&gt;%c4Description%&lt;/font&gt;&lt;/div&gt;" placeholders="1" c4Name="Account shards" c4Type="Container" c4Technology="PostgreSQL × N" c4Description="Account and creation outcome, activation links and sends, password failures and application sessions.">
+          <mxCell parent="1" style="shape=cylinder3;size=15;whiteSpace=wrap;html=1;boundedLbl=1;rounded=0;labelBackgroundColor=none;fillColor=#23A2D9;fontSize=13;fontColor=#ffffff;align=center;strokeColor=#0E7DAD;metaEdit=1;points=[[0.5,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.5,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];resizable=1;fontFamily=Arial;spacing=8;verticalAlign=middle;strokeWidth=1.2;" vertex="1">
+            <mxGeometry height="104" width="545" x="947" y="1032" as="geometry" />
+          </mxCell>
+        </object>
+        <mxCell id="person-web" edge="1" parent="1" source="person" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.5;exitPerimeter=0;entryX=0;entryY=0.5;entryPerimeter=0;" target="web" value="Uses">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint y="-10" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="web-api" edge="1" parent="1" source="web" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#1465ad;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.5;exitPerimeter=0;entryX=0;entryY=0.5;entryPerimeter=0;" target="gateway" value="REST / HTTPS">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint y="-10" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="gw-registration" edge="1" parent="1" source="gateway" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.132;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;" target="registration" value="Signup / activate / resend">
+          <mxGeometry relative="1" x="-0.09" as="geometry">
+            <mxPoint y="-9" as="offset" />
+            <Array as="points">
+              <mxPoint x="807" y="211" />
+              <mxPoint x="450" y="211" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="gw-password" edge="1" parent="1" source="gateway" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.313;exitY=1;exitPerimeter=0;entryX=0.52;entryY=0;entryPerimeter=0;" target="password" value="Email or phone + password">
+          <mxGeometry relative="1" x="-0.15" as="geometry">
+            <mxPoint x="78" y="32" as="offset" />
+            <Array as="points">
+              <mxPoint x="884" y="338" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="gw-google" edge="1" parent="1" source="gateway" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.2136;exitY=1;exitPerimeter=0;entryX=0;entryY=0.26;entryPerimeter=0;" target="google-signin" value="Google callback">
+          <mxGeometry relative="1" x="-0.73" as="geometry">
+            <mxPoint x="19" y="-11" as="offset" />
+            <Array as="points">
+              <mxPoint x="842" y="258" />
+              <mxPoint x="684" y="258" />
+              <mxPoint x="684" y="784" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="gw-session" edge="1" parent="1" source="gateway" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.866;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;" target="sessions" value="Validate / refresh / logout">
+          <mxGeometry relative="1" x="-0.27" as="geometry">
+            <mxPoint y="-9" as="offset" />
+            <Array as="points">
+              <mxPoint x="1120" y="211" />
+              <mxPoint x="1366" y="211" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="registration-activation" edge="1" parent="1" source="registration" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;" target="activation" value="Local activation&lt;br&gt;and resend">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="activation-email" edge="1" parent="1" source="activation" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0;exitY=0.52;exitPerimeter=0;entryX=1;entryY=0.51;entryPerimeter=0;" target="email" value="Send link">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint y="-10" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="registration-records" edge="1" parent="1" source="registration" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0;exitY=0.72;exitPerimeter=0;entryX=0.035;entryY=0;entryPerimeter=0;" target="records" value="Save attempt and placement;&lt;br&gt;create or recover account">
+          <mxGeometry relative="1" x="0.43" as="geometry">
+            <mxPoint x="46" y="-12" as="offset" />
+            <Array as="points">
+              <mxPoint x="264" y="461" />
+              <mxPoint x="264" y="822" />
+              <mxPoint x="335" y="822" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="activation-records" edge="1" parent="1" source="activation" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1;exitPerimeter=0;entryX=0.129;entryY=0;entryPerimeter=0;" target="records" value="Read link and resend state;&lt;br&gt;activate account once">
+          <mxGeometry relative="1" x="0.27" as="geometry">
+            <mxPoint x="-27" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="password-route" edge="1" parent="1" source="password" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;" target="routing" value="Find account and shard">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="routing-cache" edge="1" parent="1" source="routing" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.5;exitPerimeter=0;entryX=0;entryY=0.44;entryPerimeter=0;" target="cache" value="Look up or cache route · Redis">
+          <mxGeometry relative="1" x="0.29" as="geometry">
+            <mxPoint x="-122" y="-11" as="offset" />
+            <Array as="points">
+              <mxPoint x="1588" y="625.5" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="routing-records" edge="1" parent="1" source="routing" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.88;exitPerimeter=0;entryX=0.631;entryY=0;entryPerimeter=0;" target="records" value="On cache miss, read directory and saved placement">
+          <mxGeometry relative="1" x="-0.54" as="geometry">
+            <mxPoint x="217" y="22" as="offset" />
+            <Array as="points">
+              <mxPoint x="1070" y="667.7" />
+              <mxPoint x="1070" y="908" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="password-records" edge="1" parent="1" source="password" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0;exitY=0.83;exitPerimeter=0;entryX=0.26316;entryY=0;entryPerimeter=0;" target="records" value="Read account and&lt;br&gt;record failures">
+          <mxGeometry relative="1" x="0.5297" as="geometry">
+            <mxPoint x="-38" as="offset" />
+            <Array as="points">
+              <mxPoint x="616" y="474" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="password-session" edge="1" parent="1" source="password" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.4;exitPerimeter=0;entryX=0;entryY=0.345;entryPerimeter=0;" target="sessions" value="Valid password">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint y="-9" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="google-verify" edge="1" parent="1" source="google-signin" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.63;exitPerimeter=0;entryX=0;entryY=0.505;entryPerimeter=0;" target="google" value="Verify Google identity · HTTPS">
+          <mxGeometry relative="1" x="0.6" as="geometry">
+            <mxPoint x="1" y="-12" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="google-registration" edge="1" parent="1" source="google-signin" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0;exitY=0.68;exitPerimeter=0;entryX=1;entryY=0.59;entryPerimeter=0;" target="registration" value="Collect missing signup details">
+          <mxGeometry relative="1" x="0.32" as="geometry">
+            <mxPoint x="-108" as="offset" />
+            <Array as="points">
+              <mxPoint x="650" y="833" />
+              <mxPoint x="650" y="446" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="google-records" edge="1" parent="1" source="google-signin" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.5;exitY=1;exitPerimeter=0;entryX=0.4688;entryY=0;entryPerimeter=0;" target="records" value="Find linked account and saved shard">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="google-session" edge="1" parent="1" source="google-signin" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.23;exitPerimeter=0;entryX=0;entryY=0.76;entryPerimeter=0;" target="sessions" value="Completed, active account">
+          <mxGeometry relative="1" x="0.57" as="geometry">
+            <mxPoint x="32" y="12" as="offset" />
+            <Array as="points">
+              <mxPoint x="1136" y="780.7" />
+              <mxPoint x="1136" y="480.1" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sessions-revocations" edge="1" parent="1" source="sessions" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=1;exitY=0.58;exitPerimeter=0;entryX=0;entryY=0.495;entryPerimeter=0;" target="revocations" value="Check or write&lt;br&gt;logout marker · Redis">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint y="-15" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sessions-records" edge="1" parent="1" source="sessions" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.7;exitY=1;exitPerimeter=0;entryX=0.923;entryY=0;entryPerimeter=0;" target="records" value="Save or check session;&lt;br&gt;on logout save before Redis">
+          <mxGeometry relative="1" x="0.36" as="geometry">
+            <mxPoint x="-3" y="-6" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="records-directory" edge="1" parent="1" source="records" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.247;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;" target="directory" value="SQL">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="records-shards" edge="1" parent="1" source="records" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=9;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=10;strokeWidth=1.25;endArrow=block;endFill=1;endSize=7;strokeColor=#707070;fontColor=#3a3a3a;startArrow=none;startSize=7;startFill=1;fontFamily=Arial;fontSize=11;labelBackgroundColor=#ffffff;align=center;verticalAlign=middle;exitX=0.752;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;" target="shards" value="SQL">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="legend" parent="1" vertex="1" value="&lt;b&gt;Legend&lt;/b&gt; &amp;nbsp;&amp;nbsp; &lt;font color=&quot;#63BEF2&quot;&gt;■&lt;/font&gt;&amp;nbsp; Component &amp;nbsp; &lt;font color=&quot;#23A2D9&quot;&gt;■&lt;/font&gt;&amp;nbsp; Container or data store &amp;nbsp; &lt;font color=&quot;#8C8496&quot;&gt;■&lt;/font&gt;&amp;nbsp; External system &amp;nbsp; &lt;b&gt;→&lt;/b&gt;&amp;nbsp; Call &amp;nbsp; &lt;font color=&quot;#1465ad&quot;&gt;&lt;b&gt;→&lt;/b&gt;&lt;/font&gt;&amp;nbsp; HTTPS&lt;br&gt;Gateway calls to Identity use REST over HTTPS. The gateway forwards protected actions only after Identity confirms the session." style="rounded=0;html=1;whiteSpace=wrap;fillColor=#FAFAFA;strokeColor=#aaa;strokeWidth=1;align=left;verticalAlign=middle;spacingLeft=14;fontSize=14;fontFamily=Arial;fontColor=#222222;connectable=0;">
+          <mxGeometry x="38" y="1148" width="1834" height="63" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
