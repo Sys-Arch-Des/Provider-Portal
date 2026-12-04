@@ -106,35 +106,44 @@ Services only talk to each other through Kafka (BE-U02). REST (normal web reques
 
 ## C4 component diagrams
 
-A **C4 component diagram** (level 3) opens up one service and shows the parts inside it, what each part does, and who it talks to. Blue boxes are the parts of the service. Grey boxes are other services or the partner system.
+A **C4 component diagram** (level 3) opens up one service and shows the parts inside it, what each part does, and who it talks to. Light blue boxes are the parts of the service. Darker blue boxes are other PP services and the database; the grey box is the partner system. Both services use the same layout: the controller or Kafka handler calls the service only through an interface. The **Internal API** package holds the interface and DTOs that only the service's own controller uses. The **External API** package holds the interface and DTOs that other services and CP see (BE-M03, BE-M04, BE-M06). A `DtoMapper` turns database entities into DTOs, so entities never leave the service (BE-M05).
 
 ### Rating Service (2.7)
 
-![C4 component diagram of the Rating Service. The gateway calls the RatingController. The RatingService reads saved ratings through the RatingRepository and asks the Customer Portal through the CpRatingKafkaClient. The RetryScheduler sends unanswered questions again.](./c4_backend_Rating_NguyenMinhQuan.drawio.png)
+![C4 component diagram of the Rating Service. The RatingController calls the Internal API; the CpRatingKafkaClient uses the External API to talk to the Customer Portal. The RatingService implements both, saves data through the RatingRepository, and the OutboxRelay sends rating changes to the Search Service. The RetryScheduler sends unanswered questions again.](./c4_backend_Rating_NguyenMinhQuan.drawio.png)
 
 [Open the full-size picture](./c4_backend_Rating_NguyenMinhQuan.drawio.png)
 
 | Part | What it does | Talks to |
 | --- | --- | --- |
-| `RatingController` (receives web requests) | Takes `GET /api/ratings/stats` and `GET /api/ratings/reviews` from the gateway. | Gateway, `RatingService` |
-| `RatingService` (main logic) | Uses saved ratings if they are recent, otherwise asks CP. Gets review pages from CP each time. | `RatingRepository`, `CpRatingKafkaClient` |
-| `CpRatingKafkaClient` (sends and receives Kafka messages) | Sends questions on `rs.cp.rating.request`, reads answers on `rs.cp.rating.response`, and matches them by correlation ID. | Kafka, Customer Portal |
+| `RatingController` (receives web requests) | Takes `GET /api/ratings/stats` and `GET /api/ratings/reviews` from the gateway. | Gateway, Rating Internal Interface |
+| Rating Internal Interface + DTOs | `RatingQueryApi`; `RatingStatsView` and `ReviewPage`, the data sent to the frontend. Used only inside the service. | `RatingController`, `RatingService` |
+| Rating External Interface + DTOs | `RatingExchangeApi`; the contract messages `RatingStatsRequest/Response`, `ReviewListRequest/Response` and the event `RatingUpdatedEvent`. | `CpRatingKafkaClient`, `RatingService`, CP, Search |
+| `RatingService` (main logic) | Implements both interfaces. Uses saved ratings if they are recent, otherwise asks CP. Gets review pages from CP each time. | `RatingRepository`, `CpRatingKafkaClient`, `DtoMapper` |
+| `CpRatingKafkaClient` (sends and receives Kafka messages) | Sends questions on `rs.cp.rating.request`, reads answers on `rs.cp.rating.response`, and matches them by correlation ID. | Kafka, Customer Portal, Rating External Interface |
 | `RetryScheduler` (timed job) | Sends questions again after 5 seconds without an answer, up to 3 times, then marks them failed. | `RatingService`, `RatingRepository` |
-| `RatingRepository` (database access) | Reads and writes `provider_rating_cache` and `rating_request`. | Rating DB (PostgreSQL) |
+| `DtoMapper` | Turns entities into DTOs. | `RatingService` |
+| `RatingRepository` (database access) | Reads and writes `provider_rating_cache`, `rating_request` and `outbox_event`. | Rating DB (PostgreSQL), Rating Model |
+| Rating Model (JPA entities) | `ProviderRatingCache`, `RatingRequest`, `OutboxEvent`. | `RatingRepository` |
+| `OutboxRelay` (timed job) | Sends new `outbox_event` rows on `pp.rating.events` when the overall rating changes. | Rating DB, Kafka, Search Service |
 
 ### Discount Service (2.8)
 
-![C4 component diagram of the Discount Service. The gateway calls the DiscountController. The DiscountKafkaHandler answers the Booking Service through Kafka. The DiscountService checks the rules, asks the Room Service who owns a room through the RoomKafkaClient, and saves data through the DiscountRepository.](./c4_backend_Discount_NguyenMinhQuan.drawio.png)
+![C4 component diagram of the Discount Service. The DiscountController calls the Internal API; the DiscountKafkaHandler uses the External API to answer the Booking Service through Kafka. The DiscountService implements both, checks the rules, asks the Room Service who owns a room through the RoomKafkaClient, and saves data through the DiscountRepository.](./c4_backend_Discount_NguyenMinhQuan.drawio.png)
 
 [Open the full-size picture](./c4_backend_Discount_NguyenMinhQuan.drawio.png)
 
 | Part | What it does | Talks to |
 | --- | --- | --- |
-| `DiscountController` (receives web requests) | Takes `/api/discounts/packages` and `/api/discounts/rooms/{id}/policy` from the gateway. | Gateway, `DiscountService` |
-| `DiscountKafkaHandler` (answers Kafka questions) | Answers Booking's question "what discount does this room have?" on `pp.discount.request` and `pp.discount.response`. | Kafka, Booking Service |
-| `DiscountService` (main logic) | Checks the rules: percent more than 0 and up to 100, one package per room, room and package must belong to the same hotel, cancel by status. | `DiscountRepository`, `RoomKafkaClient` |
+| `DiscountController` (receives web requests) | Takes `/api/discounts/packages` and `/api/discounts/rooms/{id}/policy` from the gateway. | Gateway, Discount Internal Interface |
+| Discount Internal Interface + DTOs | `PackageManagementApi`; `PackageForm`, `PackageView`, `RoomPolicyView`. Used only inside the service. | `DiscountController`, `DiscountService` |
+| Discount External Interface + DTOs | `DiscountLookupApi`; `DiscountQuery` and `RoomDiscount` (package ID sent to CP as `discountPolicyId`, and the percent). | `DiscountKafkaHandler`, `DiscountService`, Booking |
+| `DiscountKafkaHandler` (answers Kafka questions) | Answers Booking's question "what discount does this room have?" on `pp.discount.request` and `pp.discount.response`. | Kafka, Booking Service, Discount External Interface |
+| `DiscountService` (main logic) | Implements both interfaces. Checks the rules: percent more than 0 and up to 100, one package per room, room and package must belong to the same hotel, cancel by status. | `DiscountRepository`, `RoomKafkaClient`, `DtoMapper` |
+| `DtoMapper` | Turns entities into DTOs. | `DiscountService` |
 | `RoomKafkaClient` (asks through Kafka) | Asks the Room Service who owns a room on `pp.room.request` and `pp.room.response`. | Kafka, Room Service |
-| `DiscountRepository` (database access) | Reads and writes `discount_package` and `room_policy`. | Discount DB (PostgreSQL) |
+| `DiscountRepository` (database access) | Reads and writes `discount_package` and `room_policy`. | Discount DB (PostgreSQL), Discount Model |
+| Discount Model (JPA entities) | `DiscountPackage`, `RoomPolicy`. | `DiscountRepository` |
 
 ### Frontend: ratings and discounts screens
 
