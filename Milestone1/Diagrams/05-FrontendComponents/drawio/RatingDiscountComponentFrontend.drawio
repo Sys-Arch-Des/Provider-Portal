@@ -1,0 +1,94 @@
+<mxfile host="app.diagrams.net" scale="1" border="0">
+  <diagram name="Frontend – Modularized" id="fem">
+    <mxGraphModel dx="2096" dy="2617" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1300" pageHeight="1250" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" parent="1" style="text;html=1;fontSize=15;align=center;" value="&lt;b&gt;[Component] Provider Portal – PP Frontend (Modularized components): Discount &amp; Rating (2.7, 2.8)&lt;/b&gt;" vertex="1">
+          <mxGeometry height="30" width="1110" x="50" y="-70" as="geometry" />
+        </mxCell>
+        <mxCell id="boundary" parent="1" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=none;strokeColor=#444444;verticalAlign=bottom;align=left;spacingLeft=10;arcSize=2;" value="&lt;b&gt;PP Frontend&lt;/b&gt; &lt;font style=&quot;font-size:10px&quot;&gt;[Container: React + Vite]&lt;/font&gt;" vertex="1">
+          <mxGeometry height="800" width="1090" x="60" y="180" as="geometry" />
+        </mxCell>
+        <mxCell id="gDisc" parent="1" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;dashPattern=4 4;fillColor=#F5F9FD;strokeColor=#7A9CC6;verticalAlign=top;align=left;spacingLeft=8;fontSize=11;arcSize=4;" value="&lt;b&gt;discount/  [Feature package]&lt;/b&gt;" vertex="1">
+          <mxGeometry height="520" width="280" x="95" y="220" as="geometry" />
+        </mxCell>
+        <mxCell id="gCommon" parent="1" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;dashPattern=4 4;fillColor=#F5F9FD;strokeColor=#7A9CC6;verticalAlign=top;align=left;spacingLeft=8;fontSize=11;arcSize=4;" value="&lt;b&gt;common/  [Reusable components]&lt;/b&gt;" vertex="1">
+          <mxGeometry height="350" width="280" x="465" y="220" as="geometry" />
+        </mxCell>
+        <mxCell id="gRate" parent="1" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;dashPattern=4 4;fillColor=#F5F9FD;strokeColor=#7A9CC6;verticalAlign=top;align=left;spacingLeft=8;fontSize=11;arcSize=4;" value="&lt;b&gt;rating/  [Feature package]&lt;/b&gt;" vertex="1">
+          <mxGeometry height="520" width="280" x="835" y="220" as="geometry" />
+        </mxCell>
+        <mxCell id="user" parent="1" style="shape=mxgraph.c4.person2;whiteSpace=wrap;html=1;fillColor=#08427B;strokeColor=#073B6F;fontColor=#FFFFFF;align=center;verticalAlign=bottom;spacingBottom=12;fontSize=11;metaEdit=1;points=[[0.5,0,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0]];" value="&lt;b&gt;Provider&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[Person]&lt;/font&gt;&lt;br&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Hotel owner who manages discounts and views ratings&lt;/font&gt;" vertex="1">
+          <mxGeometry height="170" width="180" x="515" y="-20" as="geometry" />
+        </mxCell>
+        <mxCell id="dCE7E_oi_Q4xdsmJ_gKi-7" edge="1" parent="1" source="dUI" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.75;exitDx=0;exitDy=0;entryX=0;entryY=0.25;entryDx=0;entryDy=0;defaultLabelBackgroundColor=page;labelPadding=0 4;dashed=1;fontSize=10;strokeColor=#555555;endArrow=block;endFill=1;" target="cBtn" value="reuses">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="dUI" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#85BBF0;strokeColor=#5D82A8;fontColor=#000000;arcSize=10;" value="&lt;b&gt;DiscountPage&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[Component: UI – React page]&lt;/font&gt;&lt;br&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Shows packages, create / edit / cancel form, package choice for each room&lt;/font&gt;" vertex="1">
+          <mxGeometry height="105" width="230" x="120" y="270" as="geometry" />
+        </mxCell>
+        <mxCell id="dHk" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#85BBF0;strokeColor=#5D82A8;fontColor=#000000;arcSize=10;" value="&lt;b&gt;useDiscounts&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[Component: Hook – React hook]&lt;/font&gt;&lt;br&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Holds the package list, loading and errors; calls discountService&lt;/font&gt;" vertex="1">
+          <mxGeometry height="105" width="230" x="120" y="440" as="geometry" />
+        </mxCell>
+        <mxCell id="dSv" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#85BBF0;strokeColor=#5D82A8;fontColor=#000000;arcSize=10;" value="&lt;b&gt;discountService&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[Component: Service]&lt;/font&gt;&lt;br&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Calls /api/discounts/packages and /api/discounts/rooms/{id}/policy&lt;/font&gt;" vertex="1">
+          <mxGeometry height="105" width="230" x="120" y="610" as="geometry" />
+        </mxCell>
+        <mxCell id="cTbl" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#C9E2F8;strokeColor=#5D82A8;fontColor=#000000;arcSize=10;" value="&lt;b&gt;Table&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[Component: Reusable component]&lt;/font&gt;&lt;br&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Configurable columns and rows; used for packages and reviews&lt;/font&gt;" vertex="1">
+          <mxGeometry height="105" width="230" x="490" y="270" as="geometry" />
+        </mxCell>
+        <mxCell id="cBtn" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#C9E2F8;strokeColor=#5D82A8;fontColor=#000000;arcSize=10;" value="&lt;b&gt;Button&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[Component: Reusable component]&lt;/font&gt;&lt;br&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Configurable label and style (primary / danger)&lt;/font&gt;" vertex="1">
+          <mxGeometry height="105" width="230" x="490" y="440" as="geometry" />
+        </mxCell>
+        <mxCell id="rUI" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#85BBF0;strokeColor=#5D82A8;fontColor=#000000;arcSize=10;" value="&lt;b&gt;RatingPage&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[Component: UI – React page]&lt;/font&gt;&lt;br&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Shows rating statistics with feedback options (CP-02) and paged reviews (CP-03)&lt;/font&gt;" vertex="1">
+          <mxGeometry height="105" width="230" x="860" y="270" as="geometry" />
+        </mxCell>
+        <mxCell id="rHk" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#85BBF0;strokeColor=#5D82A8;fontColor=#000000;arcSize=10;" value="&lt;b&gt;useRatings&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[Component: Hook – React hook]&lt;/font&gt;&lt;br&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Holds rating data and review pages; calls ratingService&lt;/font&gt;" vertex="1">
+          <mxGeometry height="105" width="230" x="860" y="440" as="geometry" />
+        </mxCell>
+        <mxCell id="rSv" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#85BBF0;strokeColor=#5D82A8;fontColor=#000000;arcSize=10;" value="&lt;b&gt;ratingService&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[Component: Service]&lt;/font&gt;&lt;br&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Calls GET /api/ratings/stats and /api/ratings/reviews?cursor=…&lt;/font&gt;" vertex="1">
+          <mxGeometry height="105" width="230" x="860" y="610" as="geometry" />
+        </mxCell>
+        <mxCell id="http" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#85BBF0;strokeColor=#5D82A8;fontColor=#000000;arcSize=10;" value="&lt;b&gt;httpClient&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[Component: Shared REST helper (Axios)]&lt;/font&gt;&lt;br&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;GET/POST/PUT/PATCH/DELETE; adds the login token (JWE)&lt;/font&gt;" vertex="1">
+          <mxGeometry height="105" width="230" x="490" y="800" as="geometry" />
+        </mxCell>
+        <mxCell id="gw" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#438DD5;strokeColor=#2E6295;fontColor=#FFFFFF;arcSize=10;" value="&lt;b&gt;API Gateway&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;[Container: Spring Cloud Gateway]&lt;/font&gt;&lt;br&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Checks the JWE token; routes /api/ratings to Rating Service and /api/discounts to Discount Service&lt;/font&gt;" vertex="1">
+          <mxGeometry height="105" width="230" x="490" y="1040" as="geometry" />
+        </mxCell>
+        <mxCell id="e0" edge="1" parent="1" source="user" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeColor=#555555;endArrow=block;endFill=1;" target="dUI" value="uses">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" edge="1" parent="1" source="user" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeColor=#555555;endArrow=block;endFill=1;" target="rUI" value="uses">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" edge="1" parent="1" source="dUI" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeColor=#555555;endArrow=block;endFill=1;" target="dHk" value="uses">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" edge="1" parent="1" source="dHk" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeColor=#555555;endArrow=block;endFill=1;" target="dSv" value="calls">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" edge="1" parent="1" source="rUI" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeColor=#555555;endArrow=block;endFill=1;" target="rHk" value="uses">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" edge="1" parent="1" source="rHk" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeColor=#555555;endArrow=block;endFill=1;" target="rSv" value="calls">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" edge="1" parent="1" source="dUI" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeColor=#555555;endArrow=block;endFill=1;dashed=1;" target="cTbl" value="reuses">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" edge="1" parent="1" source="rUI" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeColor=#555555;endArrow=block;endFill=1;dashed=1;" target="cTbl" value="reuses">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e9" edge="1" parent="1" source="dSv" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeColor=#555555;endArrow=block;endFill=1;" target="http" value="sends via">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e10" edge="1" parent="1" source="rSv" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeColor=#555555;endArrow=block;endFill=1;" target="http" value="sends via">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e11" edge="1" parent="1" source="http" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeColor=#555555;endArrow=block;endFill=1;" target="gw" value="REST/HTTPS + JWE">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

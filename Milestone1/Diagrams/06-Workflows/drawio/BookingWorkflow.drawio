@@ -1,0 +1,179 @@
+<mxfile host="app.diagrams.net"><diagram id="pp-c4-workflow-booking" name="PP · Booking workflow">
+        <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1660" pageHeight="1000" math="0" shadow="0" background="#FFFFFF">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="t1" value="RoomScanner Provider Portal - Booking Workflow" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontFamily=Helvetica;fontSize=22;fontStyle=1;fontColor=#1A1A1A;" vertex="1" parent="1">
+                    <mxGeometry x="0" y="0" width="1200" height="34" as="geometry"/>
+                </mxCell>
+                <mxCell id="t2" value="Traced through the containers · contract v0.5" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontFamily=Helvetica;fontSize=14;fontColor=#6A4C93;" vertex="1" parent="1">
+                    <mxGeometry x="0" y="32" width="1200" height="26" as="geometry"/>
+                </mxCell>
+                <mxCell id="v3" value="&lt;b style=&quot;font-size:12px&quot;&gt;Customer Portal&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:10px&quot;&gt;[Partner system]&lt;/span&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E6E6E6;strokeColor=#8C8C8C;fontColor=#333333;fontFamily=Helvetica;" vertex="1" parent="1">
+                    <mxGeometry x="20" y="80" width="160" height="60" as="geometry"/>
+                </mxCell>
+                <mxCell id="e4" value="" style="endArrow=none;html=1;dashed=1;dashPattern=3 3;strokeColor=#9E9E9E;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="100" y="140" as="sourcePoint"/>
+                        <mxPoint x="100" y="990" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="v5" value="&lt;b style=&quot;font-size:12px&quot;&gt;Booking Service&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:10px&quot;&gt;[Spring Boot]&lt;/span&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#D5E8D4;strokeColor=#82B366;fontColor=#1E3A1C;fontFamily=Helvetica;" vertex="1" parent="1">
+                    <mxGeometry x="210" y="80" width="160" height="60" as="geometry"/>
+                </mxCell>
+                <mxCell id="e6" value="" style="endArrow=none;html=1;dashed=1;dashPattern=3 3;strokeColor=#9E9E9E;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="290" y="140" as="sourcePoint"/>
+                        <mxPoint x="290" y="990" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="v7" value="&lt;b style=&quot;font-size:12px&quot;&gt;Booking Directory DB&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:10px&quot;&gt;[PostgreSQL]&lt;/span&gt;" style="shape=cylinder3;boundedLbl=1;backgroundOutline=1;size=8;whiteSpace=wrap;html=1;fillColor=#D5E8D4;strokeColor=#82B366;fontColor=#1E3A1C;fontFamily=Helvetica;" vertex="1" parent="1">
+                    <mxGeometry x="400" y="80" width="160" height="60" as="geometry"/>
+                </mxCell>
+                <mxCell id="e8" value="" style="endArrow=none;html=1;dashed=1;dashPattern=3 3;strokeColor=#9E9E9E;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="480" y="140" as="sourcePoint"/>
+                        <mxPoint x="480" y="990" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="v9" value="&lt;b style=&quot;font-size:12px&quot;&gt;Booking DB shard&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:10px&quot;&gt;[PostgreSQL · branch_id]&lt;/span&gt;" style="shape=cylinder3;boundedLbl=1;backgroundOutline=1;size=8;whiteSpace=wrap;html=1;fillColor=#D5E8D4;strokeColor=#82B366;fontColor=#1E3A1C;fontFamily=Helvetica;" vertex="1" parent="1">
+                    <mxGeometry x="590" y="80" width="160" height="60" as="geometry"/>
+                </mxCell>
+                <mxCell id="e10" value="" style="endArrow=none;html=1;dashed=1;dashPattern=3 3;strokeColor=#9E9E9E;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="670" y="140" as="sourcePoint"/>
+                        <mxPoint x="670" y="990" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="v11" value="&lt;b style=&quot;font-size:12px&quot;&gt;Discount Service&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:10px&quot;&gt;[Spring Boot]&lt;/span&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#D5E8D4;strokeColor=#82B366;fontColor=#1E3A1C;fontFamily=Helvetica;" vertex="1" parent="1">
+                    <mxGeometry x="780" y="80" width="160" height="60" as="geometry"/>
+                </mxCell>
+                <mxCell id="e12" value="" style="endArrow=none;html=1;dashed=1;dashPattern=3 3;strokeColor=#9E9E9E;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="860" y="140" as="sourcePoint"/>
+                        <mxPoint x="860" y="990" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="v13" value="&lt;b style=&quot;font-size:12px&quot;&gt;Search Service&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:10px&quot;&gt;[Spring Boot]&lt;/span&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#D5E8D4;strokeColor=#82B366;fontColor=#1E3A1C;fontFamily=Helvetica;" vertex="1" parent="1">
+                    <mxGeometry x="970" y="80" width="160" height="60" as="geometry"/>
+                </mxCell>
+                <mxCell id="e14" value="" style="endArrow=none;html=1;dashed=1;dashPattern=3 3;strokeColor=#9E9E9E;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="1050" y="140" as="sourcePoint"/>
+                        <mxPoint x="1050" y="990" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="v15" value="&lt;b style=&quot;font-size:12px&quot;&gt;API Gateway&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:10px&quot;&gt;[Spring Cloud Gateway]&lt;/span&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#D5E8D4;strokeColor=#82B366;fontColor=#1E3A1C;fontFamily=Helvetica;" vertex="1" parent="1">
+                    <mxGeometry x="1160" y="80" width="160" height="60" as="geometry"/>
+                </mxCell>
+                <mxCell id="e16" value="" style="endArrow=none;html=1;dashed=1;dashPattern=3 3;strokeColor=#9E9E9E;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="1240" y="140" as="sourcePoint"/>
+                        <mxPoint x="1240" y="990" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="v17" value="&lt;b style=&quot;font-size:12px&quot;&gt;Frontend SPA&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:10px&quot;&gt;[React · receptionist]&lt;/span&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#D5E8D4;strokeColor=#82B366;fontColor=#1E3A1C;fontFamily=Helvetica;" vertex="1" parent="1">
+                    <mxGeometry x="1350" y="80" width="160" height="60" as="geometry"/>
+                </mxCell>
+                <mxCell id="e18" value="" style="endArrow=none;html=1;dashed=1;dashPattern=3 3;strokeColor=#9E9E9E;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="1430" y="140" as="sourcePoint"/>
+                        <mxPoint x="1430" y="990" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e19" value="1  PP-08 quote [Kafka]" style="html=1;endArrow=block;endFill=1;endSize=6;strokeColor=#555555;fontSize=11;fontColor=#222222;labelBackgroundColor=#FFFFFF;verticalAlign=bottom;fontFamily=Helvetica;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="100" y="175" as="sourcePoint"/>
+                        <mxPoint x="290" y="175" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e20" value="2  claim + find shard" style="html=1;endArrow=block;endFill=1;endSize=6;strokeColor=#555555;fontSize=11;fontColor=#222222;labelBackgroundColor=#FFFFFF;verticalAlign=bottom;fontFamily=Helvetica;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="290" y="225" as="sourcePoint"/>
+                        <mxPoint x="480" y="225" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e21" value="3  CP-04 membership [Kafka]" style="html=1;endArrow=block;endFill=1;endSize=6;strokeColor=#555555;fontSize=11;fontColor=#222222;labelBackgroundColor=#FFFFFF;verticalAlign=bottom;fontFamily=Helvetica;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="290" y="275" as="sourcePoint"/>
+                        <mxPoint x="100" y="275" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e22" value="4  room package [Kafka]" style="html=1;endArrow=block;endFill=1;endSize=6;strokeColor=#555555;fontSize=11;fontColor=#222222;labelBackgroundColor=#FFFFFF;verticalAlign=bottom;fontFamily=Helvetica;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="290" y="325" as="sourcePoint"/>
+                        <mxPoint x="860" y="325" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e23" value="5  hold nights · quote HELD" style="html=1;endArrow=block;endFill=1;endSize=6;strokeColor=#555555;fontSize=11;fontColor=#222222;labelBackgroundColor=#FFFFFF;verticalAlign=bottom;fontFamily=Helvetica;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="290" y="375" as="sourcePoint"/>
+                        <mxPoint x="670" y="375" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e24" value="6  quoteId · total · expiresAt" style="html=1;endArrow=open;endFill=0;endSize=6;strokeColor=#555555;fontSize=11;fontColor=#222222;labelBackgroundColor=#FFFFFF;verticalAlign=bottom;fontFamily=Helvetica;dashed=1;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="290" y="425" as="sourcePoint"/>
+                        <mxPoint x="100" y="425" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="v25" value="&lt;b style=&quot;font-size:11px&quot;&gt;Pay-now&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:10px&quot;&gt;PayPal / VNPAY in CP&lt;/span&gt;" style="shape=note;size=12;whiteSpace=wrap;html=1;fillColor=#E1D5E7;strokeColor=#9673A6;fontColor=#2B1E33;fontSize=11;fontFamily=Helvetica;" vertex="1" parent="1">
+                    <mxGeometry x="15" y="457" width="170" height="36" as="geometry"/>
+                </mxCell>
+                <mxCell id="e26" value="7  PP-04 create [Kafka]" style="html=1;endArrow=block;endFill=1;endSize=6;strokeColor=#555555;fontSize=11;fontColor=#222222;labelBackgroundColor=#FFFFFF;verticalAlign=bottom;fontFamily=Helvetica;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="100" y="525" as="sourcePoint"/>
+                        <mxPoint x="290" y="525" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e27" value="8  claim orderId" style="html=1;endArrow=block;endFill=1;endSize=6;strokeColor=#555555;fontSize=11;fontColor=#222222;labelBackgroundColor=#FFFFFF;verticalAlign=bottom;fontFamily=Helvetica;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="290" y="575" as="sourcePoint"/>
+                        <mxPoint x="480" y="575" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e28" value="9  PENDING booking · payment · outbox" style="html=1;endArrow=block;endFill=1;endSize=6;strokeColor=#555555;fontSize=11;fontColor=#222222;labelBackgroundColor=#FFFFFF;verticalAlign=bottom;fontFamily=Helvetica;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="290" y="625" as="sourcePoint"/>
+                        <mxPoint x="670" y="625" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e29" value="10  ACCEPTED" style="html=1;endArrow=open;endFill=0;endSize=6;strokeColor=#555555;fontSize=11;fontColor=#222222;labelBackgroundColor=#FFFFFF;verticalAlign=bottom;fontFamily=Helvetica;dashed=1;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="290" y="675" as="sourcePoint"/>
+                        <mxPoint x="100" y="675" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e30" value="11  inventory event [Kafka]" style="html=1;endArrow=block;endFill=1;endSize=6;strokeColor=#555555;fontSize=11;fontColor=#222222;labelBackgroundColor=#FFFFFF;verticalAlign=bottom;fontFamily=Helvetica;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="290" y="725" as="sourcePoint"/>
+                        <mxPoint x="1050" y="725" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e31" value="12  approve [REST]" style="html=1;endArrow=block;endFill=1;endSize=6;strokeColor=#555555;fontSize=11;fontColor=#222222;labelBackgroundColor=#FFFFFF;verticalAlign=bottom;fontFamily=Helvetica;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="1430" y="775" as="sourcePoint"/>
+                        <mxPoint x="1240" y="775" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e32" value="13  route [REST]" style="html=1;endArrow=block;endFill=1;endSize=6;strokeColor=#555555;fontSize=11;fontColor=#222222;labelBackgroundColor=#FFFFFF;verticalAlign=bottom;fontFamily=Helvetica;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="1240" y="825" as="sourcePoint"/>
+                        <mxPoint x="290" y="825" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e33" value="14  APPROVED · outbox" style="html=1;endArrow=block;endFill=1;endSize=6;strokeColor=#555555;fontSize=11;fontColor=#222222;labelBackgroundColor=#FFFFFF;verticalAlign=bottom;fontFamily=Helvetica;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="290" y="875" as="sourcePoint"/>
+                        <mxPoint x="670" y="875" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e34" value="15  CP-01 outcome [Kafka]" style="html=1;endArrow=block;endFill=1;endSize=6;strokeColor=#555555;fontSize=11;fontColor=#222222;labelBackgroundColor=#FFFFFF;verticalAlign=bottom;fontFamily=Helvetica;" edge="1" parent="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="290" y="925" as="sourcePoint"/>
+                        <mxPoint x="100" y="925" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram></mxfile>
