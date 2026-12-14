@@ -1,0 +1,55 @@
+/* Design tokens (Style E). Every component and page style reads these; don't hard-code shared values.
+ * Sources: the Figma export (surfaces #FFFFFF, card/divider border #DFE0D9, 56px top bar, 16px mobile
+ * padding, 14px/16px card padding) and the mobile mock-up (ink, soft ink, page background, accent).
+ */
+:root {
+  /* Colour: text */
+  --pp-ink: #161616;            /* headings, body text, input text */
+  --pp-ink-soft: #555651;       /* secondary text, inactive nav, hints */
+  --pp-ink-inverse: #ffffff;    /* text on ink / primary backgrounds */
+
+  /* Colour: surfaces */
+  --pp-bg: #f6f6f2;             /* page background */
+  --pp-surface: #ffffff;        /* top bar, cards, inputs */
+  --pp-surface-muted: #f6f6f2;  /* read-only inputs */
+  --pp-media-placeholder: #dfe0d9;
+
+  /* Colour: lines */
+  --pp-border: #cfcfc8;         /* inputs, chips, secondary buttons */
+  --pp-border-subtle: #dfe0d9;  /* top bar divider, cards */
+
+  /* Colour: actions and status */
+  --pp-primary: #161616;        /* primary button, selected chip */
+  --pp-primary-ink: #ffffff;
+  --pp-accent: #bfb21a;         /* current-page indicator, notice bar */
+  --pp-accent-ink: #665c1c;     /* accent-coloured text and links (readable on white) */
+  --pp-focus: #161616;          /* focus ring */
+  --pp-danger: #b3261e;
+  --pp-positive: #4a6b2a;       /* ratings, success */
+
+  /* Shape and depth */
+  --pp-radius: 4px;
+  --pp-shadow-menu: 0 12px 24px rgba(22, 22, 22, 0.08);
+
+  /* Typography */
+  --pp-font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+  /* Layout: page content width and side spacing, shared by the header and pages so they line up. */
+  --pp-content-max: 1160px;
+  --pp-gutter: clamp(1rem, 3vw, 2rem); /* 16px on a 390px phone */
+  --pp-topbar-height: 56px;
+  --pp-card-padding: 14px 16px;
+}
+
+/* Wide screens (>= 1800px). */
+@media (min-width: 1800px) {
+  :root { --pp-content-max: 1440px; }
+}
+
+body {
+  margin: 0;
+  background: var(--pp-bg);
+  color: var(--pp-ink);
+  font-family: var(--pp-font);
+  -webkit-font-smoothing: antialiased;
+}
