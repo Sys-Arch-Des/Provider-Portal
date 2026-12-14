@@ -13,7 +13,7 @@ Schema: `src/main/resources/db/migration` (Flyway). Hibernate only validates it.
 
 ```bash
 ../mvnw -B verify    # tests start PostgreSQL with Testcontainers (Docker needed)
-docker compose -f ../../infra/docker-compose.rating-discount.yml --env-file ../../infra/.env up --build discount-service
+docker compose -f ../../Infra/docker-compose.rating-discount.yml --env-file ../../Infra/.env up --build discount-service
 curl http://localhost:8088/actuator/health
 ```
 
