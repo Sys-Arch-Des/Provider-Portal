@@ -1,50 +1,71 @@
-# Frontend skeleton: Property profile (SRS 2.3) + Rooms (SRS 2.4)
+# Frontend skeleton: Property profile (SRS 2.3)
 
-Copy `src/` into your `Frontend/` folder. Nothing here touches files you already have, except
-that you may need to merge `ui.css` variables with your own theme.
+**Stack:** React 19 + TypeScript (`strict: true`) + Vite, tested with Vitest + Testing Library + jsdom.
+Plain CSS (no Tailwind or UI kit), no router or global store yet.
 
-**Assumptions** (tell me if any are wrong): React 18/19 + TypeScript + Vite, plain CSS (no Tailwind or
-UI kit), no router or global store yet. Checked with `tsc --strict` and a Vite build on React 19.
+**Node:** use Node **20.19+ or 22.12+**. Vite 8 and parts of the toolchain warn on older versions
+(`EBADENGINE`). `jsdom` is pinned to 26 because jsdom 27 does not start on Node < 20.19.
 
-## Layout
+## Scripts
+
+Run them from `Project/Frontend/`, after running `npm install`.
+
+| Script | What it does |
+|---|---|
+| `npm run dev` | Vite dev server with HMR |
+| `npm run build` | `tsc --noEmit`, then `vite build` into `dist/`; a type error fails the build |
+| `npm run typecheck` | `tsc --noEmit` only |
+| `npm test` | `vitest run`, runs all `src/**/*.test.{ts,tsx}` once |
+| `npm run test:watch` | Vitest in watch mode |
+| `npm run lint` | ESLint (typescript-eslint, react-hooks, react-refresh) |
+| `npm run preview` | Serve the built `dist/` |
+
+Tests sit next to the code they test (`useChoiceGroup.test.tsx` beside `useChoiceGroup.ts`).
+Shared test setup is in `src/test/setup.ts`, and the Vitest settings are under `test` in `vite.config.ts`.
+
+## Folder map (M2-03)
 
 ```
 src/
-  headless/                 # headless common UI (FE-U01): behaviour + ARIA, no markup
-    useTextField.ts         #   label/input/error ids and aria wiring
-    useChoiceGroup.ts       #   radiogroup with roving tabindex + arrow keys
-    useFilePicker.ts        #   hidden file input, type/size checks, open()
-  shared/
-    http/httpClient.ts      # shared REST helper (FE-S03): get/post/put/patch/delete, token, errors
-    ui/                     # reusable styled components (FE-M01), built on headless/
+  main.tsx  App.tsx
+  components/
+    common/                 # FE-M01 reusable styled components, built on components/headless
       Button.tsx  TextField.tsx  SelectField.tsx  ChoiceChips.tsx  PortalHeader.tsx  ui.css
-  modules/
-    profile/                # SRS 2.3, complete
-      types.ts
-      services/             # FE-L04: profileApi.ts (interface + HTTP), profileApi.mock.ts, ProfileApiContext.tsx
-      hooks/                # FE-L03 headless business logic
+    headless/               # FE-U01 common headless: behaviour + ARIA, no markup
+      useTextField.ts       #   label/input/error ids and aria wiring
+      useChoiceGroup.ts     #   radiogroup with roving tabindex + arrow keys (+ .test.tsx)
+      useFilePicker.ts      #   hidden file input, type/size checks, open()
+  features/
+    profile/                # SRS 2.3
+      types.ts              # API shapes (ProfileView, ProfilePatchRequest, ...) and constants
+      services/             # FE-L04: profileApi.ts (ProfileApi interface + HTTP), profileApi.mock.ts, ProfileApiContext.tsx
+      headless/             # FE-U01 business headless: state + actions shared by several UI pieces
         useProfileEditor.ts #   load, validate, dirty, save (If-Match + Idempotency-Key), discard, error mapping
-        useLogoUpload.ts    #   PP-PROFILE-M01
+        useLogoUpload.ts    #   PP-PROFILE-M01, built on components/headless/useFilePicker
+      hooks/                # FE-L03 data hooks for one card each
         useGuestPreview.ts  #   "How guests see you", updates live from unsaved edits
         usePartnerSharing.ts
       ui/                   # FE-L02 presentation only
         PropertyProfilePage.tsx  ProfileForm.tsx  LogoUploader.tsx  GuestPreviewCard.tsx  PartnerSharingCard.tsx  profile.css
-      index.ts
-    room/                   # SRS 2.4, skeleton (working list + archive, TODOs for forms)
-      types.ts
-      services/             # roomApi.ts (all design §4.3 endpoints), roomApi.mock.ts, RoomApiContext.tsx
-      hooks/                # useBranches, useRoomList, useRoomEditor, useRoomImages
-      ui/                   # RoomsPage.tsx, RoomCard.tsx, room.css
-      index.ts
+      index.ts              # public surface of the feature: import from here, not from inner files
+  services/
+    http/httpClient.ts      # FE-S03 shared REST helper: get/post/put/patch/delete, token, HttpError
+  stores/                   # FE-L05 global state; empty for now (profile needs none)
+  test/setup.ts             # Vitest setup (Testing Library cleanup)
 ```
+
+Import rules (from the 2.5/2.6 design doc, not lint-enforced yet): `ui/` may import `hooks/`, `headless/`
+and `components/common/`; only `hooks/` and `headless/` may import `services/` and `stores/`;
+`services/` imports only `services/http/httpClient`.
+
+A new feature (e.g. `features/room/` for SRS 2.4) follows the same `ui / hooks / headless / services / types.ts / index.ts` split.
 
 ## Mounting it
 
 ```tsx
-import { ProfileApiProvider, PropertyProfilePage, createMockProfileApi, createHttpProfileApi } from './modules/profile';
-import { RoomApiProvider, RoomsPage, createMockRoomApi } from './modules/room';
-import { HttpClient } from './shared/http/httpClient';
-import { PortalHeader } from './shared/ui/PortalHeader';
+import { ProfileApiProvider, PropertyProfilePage, createMockProfileApi, createHttpProfileApi } from './features/profile';
+import { HttpClient } from './services/http/httpClient';
+import { PortalHeader } from './components/common/PortalHeader';
 
 const useMock = import.meta.env.VITE_USE_MOCK !== 'false';
 const http = new HttpClient({ baseUrl: import.meta.env.VITE_API_URL ?? '', getAccessToken: () => sessionStorage.getItem('accessToken') });
@@ -53,10 +74,8 @@ const profileApi = useMock ? createMockProfileApi() : createHttpProfileApi(http)
 export default function App() {
   return (
     <ProfileApiProvider api={profileApi}>
-      <RoomApiProvider api={createMockRoomApi()}>
-        <PortalHeader active="Profile" propertyName="Lotus Riverside Hotel" />
-        <PropertyProfilePage links={{ passwordAndSignIn: '/account/password', manageSharing: '/sharing' }} onSignOut={() => {}} />
-      </RoomApiProvider>
+      <PortalHeader active="Profile" propertyName="Lotus Riverside Hotel" />
+      <PropertyProfilePage links={{ passwordAndSignIn: '/account/password', manageSharing: '/sharing' }} onSignOut={() => {}} />
     </ProfileApiProvider>
   );
 }
@@ -71,9 +90,9 @@ export default function App() {
 | PP-PROFILE-U01 persisted, returned on next read | PATCH answer replaces local state; `If-Match` version, `409 VERSION_CONFLICT` offers Reload |
 | PP-PROFILE-U02 shard migration on country change | `changesCountry` shows a hint and "Moving account…"; handles `423 ACCOUNT_MIGRATING` and `503 MIGRATION_TEMPORARILY_UNAVAILABLE` with Try again; same `Idempotency-Key` on retry |
 | Email read-only (design decision) | Email is `readOnly` and never sent in the PATCH |
-| FE-U01 headless: 2+ common elements | `useTextField`, `useChoiceGroup`, `useFilePicker` → TextField/SelectField, ChoiceChips, logo + room image pickers |
-| FE-U01 headless: 2+ business components sharing templates/actions | `useProfileEditor` drives both `ProfileForm` and `GuestPreviewCard` (shared profile state); `useLogoUpload` and `useRoomImages` share the upload action via `useFilePicker` |
-| FE-U02 / FE-L01–L05 | UI files have no fetch; hooks call services; services use `HttpClient`; no global store, contexts only inject the API |
+| FE-U01 headless: 2+ common elements | `components/headless`: `useTextField`, `useChoiceGroup`, `useFilePicker` → TextField/SelectField, ChoiceChips, logo picker |
+| FE-U01 headless: 2+ business components sharing templates/actions | `features/profile/headless`: `useProfileEditor` drives both `ProfileForm` and `GuestPreviewCard` (shared profile state); `useLogoUpload` reuses the upload action from `useFilePicker` |
+| FE-U02 / FE-L01–L05 | UI files have no fetch; hooks call services; services use `HttpClient`; `stores/` is empty, contexts only inject the API |
 
 ## Guesses to confirm
 
@@ -83,6 +102,8 @@ export default function App() {
 * Save/Discard are disabled until something changes (the design shows them enabled).
 
 ## Trying the error paths with the mock
+
+In the dev app the mock is on `window.profileApi`, so you can run these from the browser console.
 
 ```ts
 const api = createMockProfileApi();

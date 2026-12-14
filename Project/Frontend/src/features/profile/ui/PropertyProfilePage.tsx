@@ -1,0 +1,130 @@
+// Page for SRS 2.3 "Property profile". Composes the headless hooks with the
+// presentational pieces; it has no backend calls of its own (FE-L02).
+import { useCallback } from 'react';
+import { Button } from '../../../components/common/Button';
+import { useProfileEditor } from '../headless/useProfileEditor';
+import { useGuestPreview } from '../hooks/useGuestPreview';
+import { usePartnerSharing } from '../hooks/usePartnerSharing';
+
+import { LogoUploader } from './LogoUploader';
+import { ProfileForm } from './ProfileForm';
+import { GuestPreviewCard } from './GuestPreviewCard';
+import { PartnerSharingCard } from './PartnerSharingCard';
+import type { LogoView } from '../types';
+import '../../../components/common/ui.css';
+import './profile.css';
+
+export interface ProfilePageLinks {
+  passwordAndSignIn: string;
+  manageSharing: string;
+}
+
+const DEFAULT_LINKS: ProfilePageLinks = { passwordAndSignIn: '/account/password', manageSharing: '/sharing' };
+
+export interface PropertyProfilePageProps {
+  links?: ProfilePageLinks;
+  onSignOut?: () => void;
+}
+
+export function PropertyProfilePage({ links = DEFAULT_LINKS, onSignOut }: PropertyProfilePageProps) {
+  const editor = useProfileEditor();
+  const sharing = usePartnerSharing();
+  const { profile, values } = editor;
+
+  const preview = useGuestPreview(
+    profile && values
+      ? {
+          displayName: profile.displayName,
+          category: values.category,
+          addressLine: values.addressLine,
+          city: values.city,
+          logoUrl: profile.logo?.url ?? null,
+        }
+      : null,
+  );
+
+  const onLogoUploaded = useCallback(
+    (logo: LogoView) => editor.applyServerProfile((p) => ({ ...p, logo })),
+    [editor.applyServerProfile],
+  );
+
+  if (editor.loadState === 'loading') {
+    return (
+      <main className="pp-page" aria-busy="true">
+        <p className="pp-muted">Loading profile…</p>
+      </main>
+    );
+  }
+  if (editor.loadState === 'error' || !profile || !values) {
+    return (
+      <main className="pp-page">
+        <p role="alert">We could not load your profile.</p>
+        <Button onClick={editor.reload}>Try again</Button>
+      </main>
+    );
+  }
+
+  return (
+    <main className="pp-page">
+      <form
+        className="pp-page__main"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          void editor.save();
+        }}
+      >
+        <h1 className="pp-page__title">Property profile</h1>
+
+        <LogoUploader companyName={values.companyName} logo={profile.logo} onUploaded={onLogoUploaded} />
+        <ProfileForm editor={editor} />
+
+        {editor.notice && (
+          <div
+            className={`pp-notice pp-notice--${editor.notice.kind}`}
+            role={editor.notice.kind === 'error' ? 'alert' : 'status'}
+          >
+            <span>{editor.notice.message}</span>
+            {editor.notice.canReload && (
+              <Button variant="link" onClick={editor.reload}>
+                Reload
+              </Button>
+            )}
+            {editor.notice.canRetry && (
+              <Button variant="link" onClick={editor.save}>
+                Try again
+              </Button>
+            )}
+          </div>
+        )}
+
+        <div className="pp-actions">
+          <div className="pp-actions__save">
+            <Button type="submit" variant="primary" busy={editor.isSaving} disabled={!editor.isDirty}>
+              {editor.isSaving ? (editor.changesCountry ? 'Moving account…' : 'Saving…') : 'Save changes'}
+            </Button>
+            <Button onClick={editor.discard} disabled={!editor.isDirty || editor.isSaving}>
+              Discard
+            </Button>
+          </div>
+          <div className="pp-actions__account">
+            {editor.isSso ? (
+              <span className="pp-muted">Signed in with {profile.ssoProvider?.toLowerCase() ?? 'SSO'}</span>
+            ) : (
+              <a href={links.passwordAndSignIn}>Password and sign-in</a>
+            )}
+            <Button variant="link" onClick={onSignOut}>
+              Sign out
+            </Button>
+          </div>
+        </div>
+      </form>
+
+      <aside className="pp-page__side">
+        <p className="pp-muted pp-side__label">How guests see you</p>
+        {preview && <GuestPreviewCard preview={preview} />}
+        <PartnerSharingCard sharing={sharing} manageHref={links.manageSharing} />
+      </aside>
+    </main>
+  );
+}

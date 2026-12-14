@@ -1,3 +1,4 @@
 local-documents/
 .DS_Store
 Project/.DS_Store
+.vscode/settings.json
