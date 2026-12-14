@@ -93,3 +93,24 @@
   }
   .ui-header nav a[aria-current='page'] { border-left-color: var(--pp-accent); }
 }
+
+/* Tabs (Figma 2:97): 16px label + count, gap 6, pb 12; row gap 28 on a 1px line. Active = semibold ink + 3px accent.
+ * Every tab reserves the 3px border (transparent) so selecting never shifts the layout. */
+.ui-tabs { display: flex; gap: 28px; border-bottom: 1px solid var(--pp-border-subtle); overflow-x: auto; scrollbar-width: none; }
+.ui-tab {
+  display: flex; gap: 6px; flex: none; align-items: flex-start; white-space: nowrap; cursor: pointer;
+  margin-bottom: -1px; padding: 0 0 12px; background: none; border: 0; border-bottom: 3px solid transparent;
+  font: inherit; font-family: var(--e-font-text, 'Funnel Sans', var(--pp-font)); font-size: 16px; font-weight: 400; line-height: 1.45; color: var(--e-body, #3a3935);
+}
+.ui-tab__count { color: var(--pp-ink-soft); }
+.ui-tab[aria-selected='true'] { font-weight: 600; line-height: 1.4; color: var(--pp-ink); border-bottom-color: var(--pp-accent); }
+.ui-tab:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+
+/* Status (Figma 2:122): 8x8 square dot (no radius), gap 8, body-small 14/1.4 ink. */
+.ui-status { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-family: var(--e-font-text, 'Funnel Sans', var(--pp-font)); font-size: 14px; line-height: 1.4; color: var(--pp-ink); }
+.ui-status__dot { flex: none; width: 8px; height: 8px; background: var(--pp-ink-soft); }
+.ui-status--new-request .ui-status__dot { background: var(--e-new-request, #795b14); }
+.ui-status--ok .ui-status__dot { background: var(--e-ok, #28613d); }
+.ui-status--danger .ui-status__dot { background: var(--e-danger, #a33326); }
+.ui-status--muted .ui-status__dot { background: var(--pp-ink-soft); }
+.ui-status--field .ui-status__dot { background: var(--pp-border); }
