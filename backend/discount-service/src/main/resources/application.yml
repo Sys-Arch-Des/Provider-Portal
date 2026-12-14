@@ -1,0 +1,38 @@
+spring:
+  application:
+    name: discount-service
+  datasource:
+    url: ${DISCOUNT_DB_URL:jdbc:postgresql://localhost:5432/discount}
+    username: ${DISCOUNT_DB_USER:discount}
+    password: ${DISCOUNT_DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate          # Flyway owns the schema; Hibernate only checks it
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+server:
+  port: ${SERVER_PORT:8088}
+
+eureka:
+  client:
+    enabled: ${EUREKA_ENABLED:true}
+    service-url:
+      # Credentials go in the URL (BE-U06), e.g. http://user:password@discovery:8761/eureka/
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
