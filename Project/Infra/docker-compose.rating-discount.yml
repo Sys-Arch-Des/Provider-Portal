@@ -1,6 +1,6 @@
 # Rating (2.7) and Discount (2.8) services with their own databases (BE-U03).
-# Until M2-01 adds infra/docker-compose.yml, run this file on its own:
-#   docker compose -f infra/docker-compose.rating-discount.yml --env-file infra/.env up --build
+# Until M2-01 adds Project/Infra/docker-compose.yml, run this file on its own:
+#   docker compose -f Project/Infra/docker-compose.rating-discount.yml --env-file Project/Infra/.env up --build
 # EUREKA_ENABLED stays false until the M2-02 discovery service is in the stack.
 
 services:
@@ -9,7 +9,7 @@ services:
     environment:
       POSTGRES_DB: rating
       POSTGRES_USER: rating
-      POSTGRES_PASSWORD: ${RATING_DB_PASSWORD:?set RATING_DB_PASSWORD in infra/.env}
+      POSTGRES_PASSWORD: ${RATING_DB_PASSWORD:?set RATING_DB_PASSWORD in Project/Infra/.env}
     volumes:
       - rating-db-data:/var/lib/postgresql/data
     healthcheck:
@@ -23,7 +23,7 @@ services:
     environment:
       POSTGRES_DB: discount
       POSTGRES_USER: discount
-      POSTGRES_PASSWORD: ${DISCOUNT_DB_PASSWORD:?set DISCOUNT_DB_PASSWORD in infra/.env}
+      POSTGRES_PASSWORD: ${DISCOUNT_DB_PASSWORD:?set DISCOUNT_DB_PASSWORD in Project/Infra/.env}
     volumes:
       - discount-db-data:/var/lib/postgresql/data
     healthcheck:
@@ -33,7 +33,7 @@ services:
       retries: 10
 
   rating-service:
-    build: ../backend/rating-service
+    build: ../Backend/services/rating-service
     environment:
       RATING_DB_URL: jdbc:postgresql://rating-db:5432/rating
       RATING_DB_USER: rating
@@ -47,7 +47,7 @@ services:
         condition: service_healthy
 
   discount-service:
-    build: ../backend/discount-service
+    build: ../Backend/services/discount-service
     environment:
       DISCOUNT_DB_URL: jdbc:postgresql://discount-db:5432/discount
       DISCOUNT_DB_USER: discount
