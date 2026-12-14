@@ -33,7 +33,7 @@ services:
       retries: 10
 
   rating-service:
-    build: ../Backend/rating-service
+    build: ../Backend/services/rating-service
     environment:
       RATING_DB_URL: jdbc:postgresql://rating-db:5432/rating
       RATING_DB_USER: rating
@@ -47,7 +47,7 @@ services:
         condition: service_healthy
 
   discount-service:
-    build: ../Backend/discount-service
+    build: ../Backend/services/discount-service
     environment:
       DISCOUNT_DB_URL: jdbc:postgresql://discount-db:5432/discount
       DISCOUNT_DB_USER: discount
