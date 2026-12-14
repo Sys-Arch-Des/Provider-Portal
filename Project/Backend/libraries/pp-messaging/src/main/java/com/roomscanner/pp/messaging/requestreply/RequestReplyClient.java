@@ -3,10 +3,12 @@ package com.roomscanner.pp.messaging.requestreply;
 import static java.lang.System.Logger.Level.INFO;
 import static java.lang.System.Logger.Level.WARNING;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.roomscanner.pp.messaging.EnvelopeCodec;
 import com.roomscanner.pp.messaging.KafkaOperation;
 import com.roomscanner.pp.messaging.MessageEnvelope;
 import com.roomscanner.pp.messaging.RetryPolicy;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -28,7 +30,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   <li>A resend keeps correlationId, key and payload; it gets a new messageId and attempt + 1.</li>
  *   <li>The first reply to any attempt settles the request ({@link ReplyCorrelator}).</li>
  *   <li>If no attempt is answered, or the client closes first, the outcome is {@link RequestOutcome.Unknown}:
- *       the caller reconciles. A request never fails with an exception after it was accepted.</li>
+ *       the caller reconciles. Only a reply whose data does not fit the requested type fails the future.</li>
  * </ul>
  *
  * <p>Threads: one daemon timer thread only dispatches; publishing, resending and completing the returned
@@ -60,32 +62,88 @@ public final class RequestReplyClient implements AutoCloseable {
         this.policy = policy;
     }
 
-    /** Starts a new logical request with a fresh correlationId. */
-    public CompletableFuture<RequestOutcome> send(KafkaOperation operation, String key, Object payload) {
-        return send(operation, key, payload, UUID.randomUUID().toString());
+    /** Untyped request: the reply's {@code data} stays a JSON tree. */
+    public CompletableFuture<RequestOutcome<JsonNode>> request(KafkaOperation operation, String key, Object payload) {
+        return request(operation, key, payload, JsonNode.class);
+    }
+
+    /** Untyped request under a known correlationId. */
+    public CompletableFuture<RequestOutcome<JsonNode>> request(KafkaOperation operation, String key, Object payload,
+                                                               String correlationId) {
+        return request(operation, key, payload, JsonNode.class, correlationId);
     }
 
     /**
-     * Starts or resumes a logical request under a known correlationId.
+     * Starts a new logical request with a fresh correlationId.
      *
-     * @param key Kafka record key: the business ID, so every attempt lands on the same partition
+     * @param key           Kafka record key: the business ID, so every attempt lands on the same partition
+     * @param replyDataType type of the reply's {@code data} object
+     */
+    public <T> CompletableFuture<RequestOutcome<T>> request(KafkaOperation operation, String key, Object payload,
+                                                            Class<T> replyDataType) {
+        return request(operation, key, payload, replyDataType, UUID.randomUUID().toString());
+    }
+
+    /**
+     * Starts or resumes a logical request under a known correlationId. If the reply's {@code data} cannot be
+     * converted to {@code replyDataType}, the returned future completes exceptionally (as in CP); the request
+     * is settled and is not resent.
+     *
      * @throws IllegalStateException if the client is closed or the correlationId is already outstanding
      */
-    public CompletableFuture<RequestOutcome> send(KafkaOperation operation, String key, Object payload,
-                                                  String correlationId) {
+    public <T> CompletableFuture<RequestOutcome<T>> request(KafkaOperation operation, String key, Object payload,
+                                                            Class<T> replyDataType, String correlationId) {
+        Objects.requireNonNull(replyDataType, "replyDataType");
+        return typed(register(operation, key, payload, correlationId), replyDataType);
+    }
+
+    private CompletableFuture<RequestOutcome<JsonNode>> register(KafkaOperation operation, String key, Object payload,
+                                                             String correlationId) {
         requireOpen(operation);
         MessageEnvelope<Object> first = MessageEnvelope.request(operation.requestType(), correlationId, payload);
         codec.encode(first); // a payload that cannot be serialised is the caller's bug: fail before registering
-        CompletableFuture<RequestOutcome> outcome = correlator.register(correlationId, operation.replyType());
         InFlight request = new InFlight(operation, key);
+        CompletableFuture<RequestOutcome<JsonNode>> outcome =
+                correlator.register(correlationId, operation.replyType(), request.attemptsSent::get);
         inFlight.put(correlationId, request);
         outcome.whenComplete((result, failure) -> forget(correlationId, request));
         if (closed) { // close() may have drained the correlator just before our register
-            correlator.expire(correlationId, 0);
+            correlator.expire(correlationId);
             return outcome;
         }
         transmit(request, first);
         return outcome;
+    }
+
+    private <T> CompletableFuture<RequestOutcome<T>> typed(CompletableFuture<RequestOutcome<JsonNode>> untyped,
+                                                           Class<T> dataType) {
+        CompletableFuture<RequestOutcome<T>> typed = new CompletableFuture<>();
+        untyped.whenComplete((outcome, failure) -> {
+            try {
+                if (failure != null) {
+                    typed.completeExceptionally(failure);
+                } else {
+                    typed.complete(withData(outcome, dataType));
+                }
+            } catch (RuntimeException e) {
+                typed.completeExceptionally(e);
+            }
+        });
+        return typed;
+    }
+
+    private <T> RequestOutcome<T> withData(RequestOutcome<JsonNode> outcome, Class<T> dataType) {
+        return switch (outcome) {
+            case RequestOutcome.Success<JsonNode> s -> new RequestOutcome.Success<>(
+                    s.correlationId(), s.attemptsSent(), s.repliedAttempt(), dataOf(s.data(), dataType));
+            case RequestOutcome.ErrorReply<JsonNode> e -> new RequestOutcome.ErrorReply<>(
+                    e.correlationId(), e.attemptsSent(), e.repliedAttempt(), e.error());
+            case RequestOutcome.Unknown<JsonNode> u -> new RequestOutcome.Unknown<>(u.correlationId(), u.attemptsSent());
+        };
+    }
+
+    private <T> T dataOf(JsonNode data, Class<T> dataType) {
+        return data == null || data.isNull() ? null : codec.convert(data, dataType);
     }
 
     /** Stops the timer and settles every request still waiting as UNKNOWN, so no caller blocks forever. */
@@ -93,8 +151,8 @@ public final class RequestReplyClient implements AutoCloseable {
     public void close() {
         closed = true;
         timer.shutdownNow();
-        inFlight.forEach((correlationId, request) -> correlator.expire(correlationId, request.attemptsSent.get()));
-        correlator.cancelAll(0);
+        inFlight.keySet().forEach(correlator::expire);
+        correlator.cancelAll();
         workers.shutdown();
     }
 
@@ -149,7 +207,7 @@ public final class RequestReplyClient implements AutoCloseable {
             transmit(request, envelope.resend());
             return;
         }
-        if (correlator.expire(envelope.correlationId(), envelope.attempt())) {
+        if (correlator.expire(envelope.correlationId())) {
             log.log(WARNING, "{0} got no reply after {1} attempts; outcome UNKNOWN, reconcile (correlationId {2})",
                     request.operation.id(), envelope.attempt(), envelope.correlationId());
         }

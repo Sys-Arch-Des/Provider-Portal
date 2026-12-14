@@ -11,6 +11,7 @@ import com.roomscanner.pp.messaging.Reply.MessageError;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.function.IntSupplier;
 
 /**
  * Matches replies to outstanding requests by correlationId and expected reply type (contract §1.3). The first
@@ -23,7 +24,8 @@ public final class ReplyCorrelator {
 
     private static final System.Logger log = System.getLogger(ReplyCorrelator.class.getName());
 
-    private record Pending(String replyType, CompletableFuture<RequestOutcome> future) {
+    private record Pending(String replyType, IntSupplier attemptsSent,
+                           CompletableFuture<RequestOutcome<JsonNode>> future) {
     }
 
     private final ConcurrentMap<String, Pending> outstanding = new ConcurrentHashMap<>();
@@ -33,8 +35,10 @@ public final class ReplyCorrelator {
         this.codec = codec;
     }
 
-    public CompletableFuture<RequestOutcome> register(String correlationId, String expectedReplyType) {
-        Pending pending = new Pending(expectedReplyType, new CompletableFuture<>());
+    /** @param attemptsSent how many attempts the client has published so far, read when the request settles */
+    public CompletableFuture<RequestOutcome<JsonNode>> register(String correlationId, String expectedReplyType,
+                                                                IntSupplier attemptsSent) {
+        Pending pending = new Pending(expectedReplyType, attemptsSent, new CompletableFuture<>());
         if (outstanding.putIfAbsent(correlationId, pending) != null) {
             throw new IllegalStateException("A request with correlationId " + correlationId + " is already outstanding");
         }
@@ -65,7 +69,7 @@ public final class ReplyCorrelator {
                     reply.messageId(), reply.correlationId(), waiting.replyType(), reply.type());
             return false;
         }
-        RequestOutcome outcome = outcomeOf(reply);
+        RequestOutcome<JsonNode> outcome = outcomeOf(reply, waiting);
         if (outcome == null) {
             return false;
         }
@@ -74,16 +78,17 @@ public final class ReplyCorrelator {
     }
 
     /** Settles the request as UNKNOWN unless a reply already did. */
-    public boolean expire(String correlationId, int attemptsSent) {
+    public boolean expire(String correlationId) {
         Pending pending = outstanding.get(correlationId);
         return pending != null
                 && outstanding.remove(correlationId, pending)
-                && pending.future().complete(new RequestOutcome.Unknown(attemptsSent));
+                && pending.future().complete(
+                        new RequestOutcome.Unknown<>(correlationId, pending.attemptsSent().getAsInt()));
     }
 
     /** Settles every outstanding request as UNKNOWN, e.g. on shutdown. */
-    public void cancelAll(int attemptsSent) {
-        outstanding.keySet().forEach(correlationId -> expire(correlationId, attemptsSent));
+    public void cancelAll() {
+        outstanding.keySet().forEach(this::expire);
     }
 
     public int outstandingRequests() {
@@ -91,7 +96,7 @@ public final class ReplyCorrelator {
     }
 
     /** Null when the payload is not a definitive answer: keep waiting, so a resend can still get a valid reply. */
-    private RequestOutcome outcomeOf(MessageEnvelope<JsonNode> reply) {
+    private RequestOutcome<JsonNode> outcomeOf(MessageEnvelope<JsonNode> reply, Pending waiting) {
         JsonNode payload = reply.payload();
         boolean hasData = payload.has("data");
         boolean hasError = payload.hasNonNull("error");
@@ -100,12 +105,14 @@ public final class ReplyCorrelator {
                     reply.messageId(), reply.correlationId());
             return null;
         }
-        int repliedAttempt = reply.attempt() == null ? 1 : reply.attempt();
+        int attemptsSent = waiting.attemptsSent().getAsInt();
+        int repliedAttempt = reply.attempt() == null ? attemptsSent : reply.attempt();
         if (hasData) {
-            return new RequestOutcome.Success(payload.get("data"), repliedAttempt);
+            return new RequestOutcome.Success<>(reply.correlationId(), attemptsSent, repliedAttempt, payload.get("data"));
         }
         try {
-            return RequestOutcome.ErrorReply.of(codec.convert(payload.get("error"), MessageError.class), repliedAttempt);
+            MessageError error = codec.convert(payload.get("error"), MessageError.class);
+            return new RequestOutcome.ErrorReply<>(reply.correlationId(), attemptsSent, repliedAttempt, error);
         } catch (InvalidEnvelopeException e) {
             log.log(WARNING, "Ignoring reply {0} for correlationId {1}: {2}", reply.messageId(), reply.correlationId(), e.getMessage());
             return null;

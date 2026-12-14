@@ -40,11 +40,11 @@ class RequestReplyClientTest {
 
     @Test
     void replyToTheFirstAttemptSucceedsWithoutResend() {
-        CompletableFuture<RequestOutcome> outcome = client.send(OPERATION, KEY, Map.of("a", 1));
+        CompletableFuture<RequestOutcome<JsonNode>> outcome = client.request(OPERATION, KEY, Map.of("a", 1));
 
         reply(sender.awaitSends(1).get(0), Reply.ok(Map.of("orderId", "o-1")));
 
-        RequestOutcome.Success success = (RequestOutcome.Success) await(outcome);
+        RequestOutcome.Success<JsonNode> success = (RequestOutcome.Success<JsonNode>) await(outcome);
         assertThat(success.repliedAttempt()).isEqualTo(1);
         assertThat(success.data().get("orderId").asText()).isEqualTo("o-1");
         assertThat(sender.sent()).hasSize(1);
@@ -54,12 +54,12 @@ class RequestReplyClientTest {
 
     @Test
     void resendsWithSameCorrelationIdKeyAndNewMessageIdThenSucceedsOnReplyToAttemptTwo() {
-        CompletableFuture<RequestOutcome> outcome = client.send(OPERATION, KEY, Map.of("a", 1));
+        CompletableFuture<RequestOutcome<JsonNode>> outcome = client.request(OPERATION, KEY, Map.of("a", 1));
 
         List<Sent> sends = sender.awaitSends(2);
         reply(sends.get(1), Reply.ok(Map.of("orderId", "o-1")));
 
-        assertThat(((RequestOutcome.Success) await(outcome)).repliedAttempt()).isEqualTo(2);
+        assertThat(((RequestOutcome.Success<JsonNode>) await(outcome)).repliedAttempt()).isEqualTo(2);
         MessageEnvelope<JsonNode> first = decode(sends.get(0));
         MessageEnvelope<JsonNode> second = decode(sends.get(1));
         assertThat(second.correlationId()).isEqualTo(first.correlationId());
@@ -71,34 +71,34 @@ class RequestReplyClientTest {
 
     @Test
     void noReplyToAnyAttemptEndsAsUnknownAfterFourSends() {
-        CompletableFuture<RequestOutcome> outcome = client.send(OPERATION, KEY, Map.of("a", 1));
+        CompletableFuture<RequestOutcome<JsonNode>> outcome = client.request(OPERATION, KEY, Map.of("a", 1));
 
-        assertThat(await(outcome)).isEqualTo(new RequestOutcome.Unknown(4));
+        assertThat(await(outcome)).isEqualTo(new RequestOutcome.Unknown<>(correlationIdOfSends(), 4));
         assertThat(sender.sent()).hasSize(4);
         assertThat(correlator.outstandingRequests()).isZero();
     }
 
     @Test
     void errorReplyIsADefinitiveAnswerAndStopsResending() {
-        CompletableFuture<RequestOutcome> outcome = client.send(OPERATION, KEY, Map.of("a", 1));
+        CompletableFuture<RequestOutcome<JsonNode>> outcome = client.request(OPERATION, KEY, Map.of("a", 1));
 
         reply(sender.awaitSends(1).get(0), Reply.failed("ROOM_TAKEN", "Room is taken", false));
 
-        assertThat(await(outcome))
-                .isEqualTo(new RequestOutcome.ErrorReply("ROOM_TAKEN", "Room is taken", false, 1));
+        assertThat(await(outcome)).isEqualTo(new RequestOutcome.ErrorReply<>(correlationIdOfSends(), 1, 1,
+                new Reply.MessageError("ROOM_TAKEN", "Room is taken", false)));
     }
 
     @Test
     void closeSettlesPendingRequestsAsUnknownAndRefusesNewOnes() {
         RequestReplyClient slow = new RequestReplyClient(sender, correlator, codec,
                 new RetryPolicy(3, Duration.ofSeconds(30)));
-        CompletableFuture<RequestOutcome> outcome = slow.send(OPERATION, KEY, Map.of("a", 1));
+        CompletableFuture<RequestOutcome<JsonNode>> outcome = slow.request(OPERATION, KEY, Map.of("a", 1));
         sender.awaitSends(1);
 
         slow.close();
 
-        assertThat(await(outcome)).isEqualTo(new RequestOutcome.Unknown(1));
-        assertThatThrownBy(() -> slow.send(OPERATION, KEY, Map.of("a", 1)))
+        assertThat(await(outcome)).isEqualTo(new RequestOutcome.Unknown<>(correlationIdOfSends(), 1));
+        assertThatThrownBy(() -> slow.request(OPERATION, KEY, Map.of("a", 1)))
                 .isInstanceOf(IllegalStateException.class);
     }
 
@@ -106,9 +106,9 @@ class RequestReplyClientTest {
     void failedSendCountsAsAnAttemptAndEndsAsUnknownNotAsException() {
         sender.failEverySend = true;
 
-        CompletableFuture<RequestOutcome> outcome = client.send(OPERATION, KEY, Map.of("a", 1));
+        CompletableFuture<RequestOutcome<JsonNode>> outcome = client.request(OPERATION, KEY, Map.of("a", 1));
 
-        assertThat(await(outcome)).isEqualTo(new RequestOutcome.Unknown(4));
+        assertThat(await(outcome)).isEqualTo(new RequestOutcome.Unknown<>(correlationIdOfSends(), 4));
         assertThat(sender.sent()).hasSize(4);
     }
 
@@ -116,7 +116,66 @@ class RequestReplyClientTest {
     void senderThrowingSynchronouslyIsHandledLikeAFailedSend() {
         sender.throwOnSend = true;
 
-        assertThat(await(client.send(OPERATION, KEY, Map.of("a", 1)))).isEqualTo(new RequestOutcome.Unknown(4));
+        CompletableFuture<RequestOutcome<JsonNode>> outcome = client.request(OPERATION, KEY, Map.of("a", 1));
+
+        assertThat(await(outcome)).isEqualTo(new RequestOutcome.Unknown<>(correlationIdOfSends(), 4));
+    }
+
+    @Test
+    void typedRequestConvertsTheReplyDataToTheDtoAndKeepsTheOutcomeMetadata() {
+        CompletableFuture<RequestOutcome<BookingData>> outcome =
+                client.request(OPERATION, KEY, Map.of("a", 1), BookingData.class);
+
+        reply(sender.awaitSends(1).get(0), Reply.ok(Map.of("orderId", "o-1")));
+
+        assertThat(await(outcome)).isEqualTo(
+                new RequestOutcome.Success<>(correlationIdOfSends(), 1, 1, new BookingData("o-1")));
+    }
+
+    @Test
+    void typedRequestWithKnownCorrelationIdUsesIt() {
+        CompletableFuture<RequestOutcome<BookingData>> outcome =
+                client.request(OPERATION, KEY, Map.of("a", 1), BookingData.class, "known-id");
+
+        reply(sender.awaitSends(1).get(0), Reply.ok(Map.of("orderId", "o-1")));
+
+        assertThat(await(outcome).correlationId()).isEqualTo("known-id");
+    }
+
+    @Test
+    void typedRequestFailsExceptionallyWhenTheReplyDataDoesNotMatchTheType() {
+        CompletableFuture<RequestOutcome<BookingData>> outcome =
+                client.request(OPERATION, KEY, Map.of("a", 1), BookingData.class);
+
+        reply(sender.awaitSends(1).get(0), Reply.ok(Map.of("orderId", Map.of("nested", "x"))));
+
+        assertThatThrownBy(() -> await(outcome))
+                .hasCauseInstanceOf(EnvelopeCodec.InvalidEnvelopeException.class);
+        assertThat(correlator.outstandingRequests()).isZero();
+        assertThat(sender.sent()).hasSize(1);
+    }
+
+    @Test
+    void typedRequestPassesErrorReplyAndUnknownThroughUnchanged() {
+        CompletableFuture<RequestOutcome<BookingData>> rejected =
+                client.request(OPERATION, KEY, Map.of("a", 1), BookingData.class, "c-error");
+        reply(sender.awaitSends(1).get(0), Reply.failed("ROOM_TAKEN", "Room is taken", false));
+
+        assertThat(await(rejected)).isEqualTo(new RequestOutcome.ErrorReply<BookingData>("c-error", 1, 1,
+                new Reply.MessageError("ROOM_TAKEN", "Room is taken", false)));
+
+        RequestReplyClient silent = new RequestReplyClient(sender, correlator, codec,
+                new RetryPolicy(0, Duration.ofMillis(50)));
+        try {
+            assertThat(await(silent.request(OPERATION, KEY, Map.of("a", 1), BookingData.class, "c-silent")))
+                    .isEqualTo(new RequestOutcome.Unknown<BookingData>("c-silent", 1));
+        } finally {
+            silent.close();
+        }
+    }
+
+    private String correlationIdOfSends() {
+        return decode(sender.sent().get(0)).correlationId();
     }
 
     private void reply(Sent request, Reply<?> reply) {
@@ -128,8 +187,11 @@ class RequestReplyClientTest {
         return codec.decode(sent.json());
     }
 
-    private static RequestOutcome await(CompletableFuture<RequestOutcome> outcome) {
+    private static <T> RequestOutcome<T> await(CompletableFuture<RequestOutcome<T>> outcome) {
         return outcome.orTimeout(WAIT.toMillis(), TimeUnit.MILLISECONDS).join();
+    }
+
+    private record BookingData(String orderId) {
     }
 
     private record Sent(String topic, String key, String json) {
