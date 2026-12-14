@@ -18,14 +18,14 @@ public class RoomPolicy {
 
     /** Copied ID from the Room Service (no cross-service FK, BE-U03). */
     @Id
-    @Column(name = "room_id", columnDefinition = "text")
-    private String roomId;
+    @Column(name = "room_id", columnDefinition = "uuid")
+    private UUID roomId;
 
     @Column(name = "package_id", nullable = false, columnDefinition = "uuid")
     private UUID packageId;
 
-    @Column(name = "provider_id", nullable = false, columnDefinition = "text")
-    private String providerId;
+    @Column(name = "provider_id", nullable = false, columnDefinition = "uuid")
+    private UUID providerId;
 
     @Column(name = "assigned_at", nullable = false, columnDefinition = "timestamptz")
     private Instant assignedAt;
@@ -34,14 +34,14 @@ public class RoomPolicy {
         // for JPA
     }
 
-    public RoomPolicy(String roomId, UUID packageId, String providerId, Instant assignedAt) {
+    public RoomPolicy(UUID roomId, UUID packageId, UUID providerId, Instant assignedAt) {
         this.roomId = roomId;
         this.packageId = packageId;
         this.providerId = providerId;
         this.assignedAt = assignedAt;
     }
 
-    public String getRoomId() {
+    public UUID getRoomId() {
         return roomId;
     }
 
@@ -49,7 +49,7 @@ public class RoomPolicy {
         return packageId;
     }
 
-    public String getProviderId() {
+    public UUID getProviderId() {
         return providerId;
     }
 

@@ -45,6 +45,10 @@ class DiscountSchemaTest {
     JdbcTemplate jdbc;
 
     private final Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+    private final UUID providerA = UUID.randomUUID();
+    private final UUID providerB = UUID.randomUUID();
+    private final UUID room101 = UUID.randomUUID();
+    private final UUID room102 = UUID.randomUUID();
     private UUID packageOfA;
     private UUID packageOfB;
 
@@ -53,36 +57,36 @@ class DiscountSchemaTest {
         jdbc.update("DELETE FROM room_policy");
         jdbc.update("DELETE FROM discount_package");
         packageOfA = packageRepository.saveAndFlush(
-                new DiscountPackage(UUID.randomUUID(), "prov-A", "Summer stay", new BigDecimal("10"), now)).getPackageId();
+                new DiscountPackage(UUID.randomUUID(), providerA, "Summer stay", new BigDecimal("10"), now)).getPackageId();
         packageOfB = packageRepository.saveAndFlush(
-                new DiscountPackage(UUID.randomUUID(), "prov-B", "Weekend saver", new BigDecimal("15"), now)).getPackageId();
+                new DiscountPackage(UUID.randomUUID(), providerB, "Weekend saver", new BigDecimal("15"), now)).getPackageId();
     }
 
     @Test
     void roomUsesAPackageOfTheSameProvider() {
-        policyRepository.saveAndFlush(new RoomPolicy("room-101", packageOfA, "prov-A", now));
+        policyRepository.saveAndFlush(new RoomPolicy(room101, packageOfA, providerA, now));
 
-        assertThat(policyRepository.findByProviderId("prov-A"))
+        assertThat(policyRepository.findByProviderId(providerA))
                 .extracting(RoomPolicy::getRoomId)
-                .containsExactly("room-101");
+                .containsExactly(room101);
     }
 
     @Test
     void roomCannotUseAnotherProvidersPackage() {
         assertThatThrownBy(() -> jdbc.update(
                 "INSERT INTO room_policy (room_id, package_id, provider_id) VALUES (?, ?, ?)",
-                "room-102", packageOfB, "prov-A"))
+                room102, packageOfB, providerA))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test
     void roomHasAtMostOnePackage() {
         jdbc.update("INSERT INTO room_policy (room_id, package_id, provider_id) VALUES (?, ?, ?)",
-                "room-101", packageOfA, "prov-A");
+                room101, packageOfA, providerA);
 
         assertThatThrownBy(() -> jdbc.update(
                 "INSERT INTO room_policy (room_id, package_id, provider_id) VALUES (?, ?, ?)",
-                "room-101", packageOfA, "prov-A"))
+                room101, packageOfA, providerA))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
@@ -90,8 +94,8 @@ class DiscountSchemaTest {
     void percentMustBeAboveZeroAndAtMostOneHundred() {
         for (String percent : new String[] {"0", "120"}) {
             assertThatThrownBy(() -> jdbc.update(
-                    "INSERT INTO discount_package (package_id, provider_id, name, discount_percent) VALUES (?, 'prov-A', 'Bad', ?)",
-                    UUID.randomUUID(), new BigDecimal(percent)))
+                    "INSERT INTO discount_package (package_id, provider_id, name, discount_percent) VALUES (?, ?, 'Bad', ?)",
+                    UUID.randomUUID(), providerA, new BigDecimal(percent)))
                     .isInstanceOf(DataIntegrityViolationException.class);
         }
     }
@@ -117,7 +121,7 @@ class DiscountSchemaTest {
     @Test
     void packageUsedByARoomCannotBeDeleted() {
         jdbc.update("INSERT INTO room_policy (room_id, package_id, provider_id) VALUES (?, ?, ?)",
-                "room-101", packageOfA, "prov-A");
+                room101, packageOfA, providerA);
 
         assertThatThrownBy(() -> jdbc.update("DELETE FROM discount_package WHERE package_id = ?", packageOfA))
                 .isInstanceOf(DataIntegrityViolationException.class);

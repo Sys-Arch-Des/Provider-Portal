@@ -12,6 +12,7 @@ import com.roomscanner.pp.rating.repository.RatingRequestRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,6 +46,7 @@ class RatingSchemaTest {
     JdbcTemplate jdbc;
 
     private final Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+    private final UUID provider = UUID.randomUUID();
 
     @BeforeEach
     void clean() {
@@ -53,22 +55,25 @@ class RatingSchemaTest {
     }
 
     @Test
-    void savesStatisticsAndNoRatingsCase() {
-        cacheRepository.save(new ProviderRatingCache("p-1", new BigDecimal("4.30"), 128,
-                "{\"SERVICE\":{\"average\":4.5,\"count\":128}}", now, now.plusSeconds(600)));
-        cacheRepository.save(new ProviderRatingCache("p-new", null, 0, "{}", now, now.plusSeconds(600)));
+    void savesStatisticsCommentsAndNoRatingsCase() {
+        UUID newProvider = UUID.randomUUID();
+        cacheRepository.save(new ProviderRatingCache(provider, new BigDecimal("4.30"), 128,
+                "{\"SERVICE\":{\"average\":4.5,\"count\":128}}",
+                "[{\"comment\":\"Great stay\",\"rating\":5}]", now, now.plusSeconds(600)));
+        cacheRepository.save(new ProviderRatingCache(newProvider, null, 0, "{}", "[]", now, now.plusSeconds(600)));
 
-        ProviderRatingCache stored = cacheRepository.findById("p-1").orElseThrow();
+        ProviderRatingCache stored = cacheRepository.findById(provider).orElseThrow();
         assertThat(stored.getOverallAverage()).isEqualByComparingTo("4.30");
+        assertThat(stored.getComments()).contains("Great stay");
         assertThat(stored.isFresh(now)).isTrue();
-        assertThat(cacheRepository.findById("p-new").orElseThrow().getOverallAverage()).isNull();
+        assertThat(cacheRepository.findById(newProvider).orElseThrow().getOverallAverage()).isNull();
     }
 
     @Test
     void rejectsZeroAverageWhenThereAreNoRatings() {
         assertThatThrownBy(() -> jdbc.update(
                 "INSERT INTO provider_rating_cache (provider_id, overall_average, overall_count, fetched_at, expires_at)"
-                        + " VALUES ('p-x', 0, 0, now(), now() + interval '10 minutes')"))
+                        + " VALUES (?, 0, 0, now(), now() + interval '10 minutes')", UUID.randomUUID()))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
@@ -76,28 +81,55 @@ class RatingSchemaTest {
     void rejectsExpiryBeforeFetch() {
         assertThatThrownBy(() -> jdbc.update(
                 "INSERT INTO provider_rating_cache (provider_id, overall_count, fetched_at, expires_at)"
-                        + " VALUES ('p-x', 0, now(), now() - interval '1 minute')"))
+                        + " VALUES (?, 0, now(), now() - interval '1 minute')", UUID.randomUUID()))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test
     void findsPendingRequestsThatAreDue() {
-        requestRepository.save(new RatingRequest("due", "p-1", "platform-13", RatingScope.STATS,
+        UUID due = UUID.randomUUID();
+        requestRepository.save(new RatingRequest(due, provider, "platform-13", RatingScope.STATS,
                 now, now.minusSeconds(1)));
-        requestRepository.save(new RatingRequest("later", "p-1", "platform-13", RatingScope.REVIEWS,
+        requestRepository.save(new RatingRequest(UUID.randomUUID(), provider, "platform-13", RatingScope.REVIEWS,
                 now, now.plusSeconds(5)));
 
         assertThat(requestRepository.findByStatusAndNextRetryAtBefore(RatingRequestStatus.PENDING, now))
                 .extracting(RatingRequest::getCorrelationId)
-                .containsExactly("due");
+                .containsExactly(due);
+    }
+
+    @Test
+    void replyMarksTheRequestDone() {
+        UUID id = UUID.randomUUID();
+        RatingRequest request = requestRepository.saveAndFlush(new RatingRequest(id, provider, "platform-13",
+                RatingScope.STATS, now, now.plusSeconds(5)));
+        request.markReplied(now.plusSeconds(1));
+        requestRepository.saveAndFlush(request);
+
+        RatingRequest stored = requestRepository.findById(id).orElseThrow();
+        assertThat(stored.getStatus()).isEqualTo(RatingRequestStatus.SUCCEEDED);
+        assertThat(stored.getSentAt()).isEqualTo(now);
+        assertThat(stored.getRepliedAt()).isEqualTo(now.plusSeconds(1));
+    }
+
+    @Test
+    void rejectsSucceededRequestWithoutReplyTime() {
+        UUID id = UUID.randomUUID();
+        requestRepository.saveAndFlush(new RatingRequest(id, provider, "platform-13", RatingScope.STATS,
+                now, now.plusSeconds(5)));
+
+        assertThatThrownBy(() -> jdbc.update(
+                "UPDATE rating_request SET status = 'SUCCEEDED', next_retry_at = NULL WHERE correlation_id = ?", id))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test
     void rejectsMoreThanFourAttempts() {
-        requestRepository.saveAndFlush(new RatingRequest("abc", "p-1", "platform-13", RatingScope.STATS,
+        UUID id = UUID.randomUUID();
+        requestRepository.saveAndFlush(new RatingRequest(id, provider, "platform-13", RatingScope.STATS,
                 now, now.plusSeconds(5)));
 
-        assertThatThrownBy(() -> jdbc.update("UPDATE rating_request SET attempt = 5 WHERE correlation_id = 'abc'"))
+        assertThatThrownBy(() -> jdbc.update("UPDATE rating_request SET attempt = 5 WHERE correlation_id = ?", id))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
@@ -105,7 +137,7 @@ class RatingSchemaTest {
     void rejectsPendingRequestWithoutRetryTime() {
         assertThatThrownBy(() -> jdbc.update(
                 "INSERT INTO rating_request (correlation_id, provider_id, provider_platform, scope)"
-                        + " VALUES ('def', 'p-1', 'platform-13', 'STATS')"))
+                        + " VALUES (?, ?, 'platform-13', 'STATS')", UUID.randomUUID(), provider))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 }

@@ -19,8 +19,8 @@ public class DiscountPackage {
     @Column(name = "package_id", columnDefinition = "uuid")
     private UUID packageId;
 
-    @Column(name = "provider_id", nullable = false, columnDefinition = "text")
-    private String providerId;
+    @Column(name = "provider_id", nullable = false, columnDefinition = "uuid")
+    private UUID providerId;
 
     @Column(name = "name", nullable = false, length = 100, columnDefinition = "varchar(100)")
     private String name;
@@ -46,7 +46,7 @@ public class DiscountPackage {
         // for JPA
     }
 
-    public DiscountPackage(UUID packageId, String providerId, String name, BigDecimal discountPercent, Instant now) {
+    public DiscountPackage(UUID packageId, UUID providerId, String name, BigDecimal discountPercent, Instant now) {
         this.packageId = packageId;
         this.providerId = providerId;
         this.name = name;
@@ -66,7 +66,7 @@ public class DiscountPackage {
         return packageId;
     }
 
-    public String getProviderId() {
+    public UUID getProviderId() {
         return providerId;
     }
 

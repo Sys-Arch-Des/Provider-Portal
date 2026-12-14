@@ -7,6 +7,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.UUID;
 
 /**
  * One request PP sent to CP over Kafka. Saved in the database so a resend survives a restart
@@ -19,11 +20,11 @@ public class RatingRequest {
     public static final int MAX_ATTEMPTS = 4;
 
     @Id
-    @Column(name = "correlation_id", columnDefinition = "text")
-    private String correlationId;
+    @Column(name = "correlation_id", columnDefinition = "uuid")
+    private UUID correlationId;
 
-    @Column(name = "provider_id", nullable = false, columnDefinition = "text")
-    private String providerId;
+    @Column(name = "provider_id", nullable = false, columnDefinition = "uuid")
+    private UUID providerId;
 
     @Column(name = "provider_platform", nullable = false, columnDefinition = "text")
     private String providerPlatform;
@@ -45,18 +46,19 @@ public class RatingRequest {
     @Column(name = "last_error", columnDefinition = "text")
     private String lastError;
 
-    @Column(name = "created_at", nullable = false, columnDefinition = "timestamptz")
-    private Instant createdAt;
+    @Column(name = "sent_at", nullable = false, columnDefinition = "timestamptz")
+    private Instant sentAt;
 
-    @Column(name = "updated_at", nullable = false, columnDefinition = "timestamptz")
-    private Instant updatedAt;
+    /** Set when CP's reply arrives. */
+    @Column(name = "replied_at", columnDefinition = "timestamptz")
+    private Instant repliedAt;
 
     protected RatingRequest() {
         // for JPA
     }
 
-    public RatingRequest(String correlationId, String providerId, String providerPlatform,
-                         RatingScope scope, Instant now, Instant nextRetryAt) {
+    public RatingRequest(UUID correlationId, UUID providerId, String providerPlatform,
+                         RatingScope scope, Instant sentAt, Instant nextRetryAt) {
         this.correlationId = correlationId;
         this.providerId = providerId;
         this.providerPlatform = providerPlatform;
@@ -64,15 +66,21 @@ public class RatingRequest {
         this.status = RatingRequestStatus.PENDING;
         this.attempt = 1;
         this.nextRetryAt = nextRetryAt;
-        this.createdAt = now;
-        this.updatedAt = now;
+        this.sentAt = sentAt;
     }
 
-    public String getCorrelationId() {
+    /** CP replied: the request is done and no resend is due. */
+    public void markReplied(Instant now) {
+        this.status = RatingRequestStatus.SUCCEEDED;
+        this.repliedAt = now;
+        this.nextRetryAt = null;
+    }
+
+    public UUID getCorrelationId() {
         return correlationId;
     }
 
-    public String getProviderId() {
+    public UUID getProviderId() {
         return providerId;
     }
 
@@ -100,11 +108,11 @@ public class RatingRequest {
         return lastError;
     }
 
-    public Instant getCreatedAt() {
-        return createdAt;
+    public Instant getSentAt() {
+        return sentAt;
     }
 
-    public Instant getUpdatedAt() {
-        return updatedAt;
+    public Instant getRepliedAt() {
+        return repliedAt;
     }
 }

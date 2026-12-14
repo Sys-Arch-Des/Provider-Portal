@@ -6,6 +6,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -18,8 +19,8 @@ import org.hibernate.type.SqlTypes;
 public class ProviderRatingCache {
 
     @Id
-    @Column(name = "provider_id", columnDefinition = "text")
-    private String providerId;
+    @Column(name = "provider_id", columnDefinition = "uuid")
+    private UUID providerId;
 
     /** Null when the provider has no ratings yet. */
     @Column(name = "overall_average", columnDefinition = "numeric(3,2)")
@@ -33,6 +34,11 @@ public class ProviderRatingCache {
     @Column(name = "statistics", nullable = false, columnDefinition = "jsonb")
     private String statistics;
 
+    /** Latest comments from CP (CP-03), shown on the provider's rating page; not kept as reviews. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "comments", nullable = false, columnDefinition = "jsonb")
+    private String comments;
+
     @Column(name = "fetched_at", nullable = false, columnDefinition = "timestamptz")
     private Instant fetchedAt;
 
@@ -43,12 +49,13 @@ public class ProviderRatingCache {
         // for JPA
     }
 
-    public ProviderRatingCache(String providerId, BigDecimal overallAverage, int overallCount,
-                               String statistics, Instant fetchedAt, Instant expiresAt) {
+    public ProviderRatingCache(UUID providerId, BigDecimal overallAverage, int overallCount,
+                               String statistics, String comments, Instant fetchedAt, Instant expiresAt) {
         this.providerId = providerId;
         this.overallAverage = overallAverage;
         this.overallCount = overallCount;
         this.statistics = statistics;
+        this.comments = comments;
         this.fetchedAt = fetchedAt;
         this.expiresAt = expiresAt;
     }
@@ -57,7 +64,7 @@ public class ProviderRatingCache {
         return now.isBefore(expiresAt);
     }
 
-    public String getProviderId() {
+    public UUID getProviderId() {
         return providerId;
     }
 
@@ -71,6 +78,10 @@ public class ProviderRatingCache {
 
     public String getStatistics() {
         return statistics;
+    }
+
+    public String getComments() {
+        return comments;
     }
 
     public Instant getFetchedAt() {

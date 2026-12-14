@@ -16,7 +16,7 @@ The outbox for `pp.rating.events` (rating changes for Search) is added with the 
 ## Run
 
 ```bash
-mvn -B verify        # tests start PostgreSQL with Testcontainers (Docker needed)
+../mvnw -B verify    # tests start PostgreSQL with Testcontainers (Docker needed)
 docker compose -f ../../infra/docker-compose.rating-discount.yml --env-file ../../infra/.env up --build rating-service
 curl http://localhost:8087/actuator/health
 ```

@@ -7,5 +7,5 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface DiscountPackageRepository extends JpaRepository<DiscountPackage, UUID> {
 
-    List<DiscountPackage> findByProviderIdOrderByCreatedAtDesc(String providerId);
+    List<DiscountPackage> findByProviderIdOrderByCreatedAtDesc(UUID providerId);
 }

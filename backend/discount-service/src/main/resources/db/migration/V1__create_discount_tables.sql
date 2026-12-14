@@ -2,7 +2,7 @@
 
 CREATE TABLE discount_package (
     package_id        UUID          PRIMARY KEY,
-    provider_id       TEXT          NOT NULL,
+    provider_id       UUID          NOT NULL,
     name              VARCHAR(100)  NOT NULL,
     discount_percent  NUMERIC(5,2)  NOT NULL,
     status            TEXT          NOT NULL DEFAULT 'ACTIVE',
@@ -21,9 +21,9 @@ CREATE TABLE discount_package (
 CREATE INDEX ix_discount_package_provider ON discount_package (provider_id, status);
 
 CREATE TABLE room_policy (
-    room_id      TEXT         PRIMARY KEY,   -- copied ID from the Room Service; PK = one package per room
+    room_id      UUID         PRIMARY KEY,   -- copied ID from the Room Service; PK = one package per room
     package_id   UUID         NOT NULL,
-    provider_id  TEXT         NOT NULL,
+    provider_id  UUID         NOT NULL,
     assigned_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
     -- Composite FK (ERD review fix): a room can only use a package of the same provider.
     CONSTRAINT fk_room_policy_package FOREIGN KEY (package_id, provider_id)
