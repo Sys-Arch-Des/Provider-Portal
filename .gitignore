@@ -5,3 +5,6 @@ Project/.DS_Store
 # Backend builds and local secrets
 target/
 infra/.env
+.vscode/settings.json
+Contracts/
+Project/Infra/.env
