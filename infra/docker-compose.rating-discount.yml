@@ -5,7 +5,7 @@
 
 services:
   rating-db:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     environment:
       POSTGRES_DB: rating
       POSTGRES_USER: rating
@@ -19,7 +19,7 @@ services:
       retries: 10
 
   discount-db:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     environment:
       POSTGRES_DB: discount
       POSTGRES_USER: discount
