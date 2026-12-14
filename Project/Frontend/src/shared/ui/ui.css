@@ -1,0 +1,61 @@
+/* Shared UI styles (FE-M01). Override via the className props or the CSS variables. */
+:root {
+  --pp-ink: #232d1f;
+  --pp-ink-soft: #4a5248;
+  --pp-bg: #eef1f4;
+  --pp-surface: #ffffff;
+  --pp-border: #c9cdd2;
+  --pp-primary: #4b5a8a;
+  --pp-primary-ink: #ffffff;
+  --pp-danger: #b3261e;
+  --pp-radius: 2px;
+}
+
+.ui-btn {
+  font: inherit; font-size: 1rem; font-weight: 500; cursor: pointer;
+  padding: 0.75rem 1.4rem; border-radius: var(--pp-radius); border: 1px solid var(--pp-border);
+  background: var(--pp-surface); color: var(--pp-ink);
+}
+.ui-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.ui-btn--primary { background: var(--pp-primary); border-color: var(--pp-primary); color: var(--pp-primary-ink); }
+.ui-btn--link {
+  background: none; border: none; padding: 0; color: var(--pp-ink);
+  text-decoration: underline; text-underline-offset: 3px; font-weight: 500;
+}
+.ui-btn:focus-visible, .ui-chip:focus-visible, .ui-field__input:focus-visible {
+  outline: 2px solid var(--pp-primary); outline-offset: 2px;
+}
+
+.ui-field { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.ui-field__label { font-size: 0.85rem; font-weight: 500; color: var(--pp-ink); padding: 0; }
+.ui-field__input {
+  font: inherit; font-size: 1rem; color: var(--pp-ink);
+  padding: 0.85rem 0.9rem; background: var(--pp-surface);
+  border: 1px solid var(--pp-border); border-radius: var(--pp-radius); width: 100%; box-sizing: border-box;
+}
+.ui-field__input[readonly] { background: #f6f7f8; color: var(--pp-ink-soft); }
+.ui-field__select { appearance: none; background-image: none; }
+.ui-field--error .ui-field__input { border-color: var(--pp-danger); }
+.ui-field__hint { margin: 0; font-size: 0.8rem; color: var(--pp-ink-soft); }
+.ui-field__error { margin: 0; font-size: 0.8rem; color: var(--pp-danger); }
+
+.ui-chips { border: 0; padding: 0; margin: 0; }
+.ui-chips__row { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.6rem; }
+.ui-chip {
+  font: inherit; font-size: 0.95rem; cursor: pointer; padding: 0.6rem 1rem;
+  background: transparent; color: var(--pp-ink-soft);
+  border: 1px solid var(--pp-border); border-radius: var(--pp-radius);
+}
+.ui-chip--selected { background: var(--pp-ink); border-color: var(--pp-ink); color: #fff; }
+.ui-chip:disabled { cursor: not-allowed; opacity: 0.6; }
+
+.ui-header {
+  display: flex; align-items: center; gap: 2.5rem; padding: 0 3.5rem; height: 56px;
+  background: var(--pp-surface); border-bottom: 1px solid #dfe3e7; color: var(--pp-ink);
+}
+.ui-header__brand { font-weight: 600; font-size: 1.15rem; color: inherit; text-decoration: none; }
+.ui-header__brand span { font-weight: 400; color: var(--pp-ink-soft); }
+.ui-header nav { display: flex; gap: 1.6rem; flex: 1; align-self: stretch; }
+.ui-header nav a { display: flex; align-items: center; color: var(--pp-ink-soft); text-decoration: none; border-bottom: 3px solid transparent; }
+.ui-header nav a[aria-current='page'] { color: var(--pp-ink); font-weight: 600; border-bottom-color: var(--pp-primary); }
+.ui-header__property { color: var(--pp-ink); }
