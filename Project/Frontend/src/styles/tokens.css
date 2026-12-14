@@ -1,45 +1,113 @@
-/* Design tokens (Style E). Every component and page style reads these; don't hard-code shared values.
- * Sources: the Figma export (surfaces #FFFFFF, card/divider border #DFE0D9, 56px top bar, 16px mobile
- * padding, 14px/16px card padding) and the mobile mock-up (ink, soft ink, page background, accent).
+/* Design tokens (Style E).
+ *
+ * Two layers:
+ *   --e-*   Figma Style E variables, same names and values as the Figma export. Change these when Figma changes.
+ *   --pp-*  What components use (role names). Each points at an --e-* variable where Figma has one.
+ * Components and page styles read --pp-* only. Don't hard-code shared values; add a token here instead.
+ *
+ * Fonts are self-hosted from @fontsource-variable (imported in main.tsx). Funnel Display and Funnel Sans
+ * have no Vietnamese subset, so characters such as "ẵ" fall back to Inter, which has one.
  */
 :root {
+  /* ---------- Figma Style E: colour ---------- */
+  --e-main: #bfb21a;            /* brand / primary action */
+  --e-on-main: #191811;         /* text and icons on main */
+  --e-body: #3a3935;            /* running text */
+  --e-soft: #f5f5f1;            /* soft fill: read-only fields, quiet panels */
+  --e-sel: #fcfaea;             /* selected row / option */
+  --e-new-request: #795b14;     /* "new request" badge text */
+  --e-ok: #28613d;              /* success, ratings */
+  --e-ok-tint: #eef6ef;         /* success background */
+  --e-warn-tint: #fbf5e5;       /* warning background */
+  --e-danger: #a33326;
+  --e-terrace: #c7a96a;         /* illustration / photo placeholder palette */
+  --e-sky: #5f9fd8;
+  --e-field2: #697030;
+
+  /* ---------- Figma Style E: shape and spacing ---------- */
+  --e-radius-control: 6px;      /* buttons, inputs, chips */
+  --e-space-xs: 8px;
+  --e-space-sm: 12px;
+  --e-space-md: 16px;
+  --e-space-lg: 40px;
+
+  /* ---------- Figma Style E: type ----------
+   * Letter-spacing in Figma is a % of the font size, so it is written in em (-3.5 % = -0.035em). */
+  --e-font-display: 'Funnel Display Variable', 'Funnel Display', 'Inter Variable', system-ui, sans-serif;
+  --e-font-text: 'Funnel Sans Variable', 'Funnel Sans', 'Inter Variable', system-ui, sans-serif;
+  --e-font-ui: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  /* Funnel Display */
+  --e-type-title-size: 42px;      --e-type-title-line: 1;      --e-type-title-tracking: -0.035em;
+  --e-type-row-date-size: 30px;   --e-type-row-date-line: 1.1; --e-type-row-date-tracking: -0.02em;
+  /* Funnel Sans */
+  --e-type-body-size: 16px;       --e-type-body-line: 1.45;
+  --e-type-body-sm-size: 14px;    --e-type-body-sm-line: 1.4;
+  --e-type-label-size: 13px;      --e-type-label-line: 1.3;
+  --e-type-caption-size: 13px;    --e-type-caption-line: 1.35;
+  /* Inter (sizes / line heights in px, as in Figma) */
+  --e-type-brand-size: 19px;      --e-type-brand-line: 24px;
+  --e-type-nav-size: 14px;        --e-type-nav-line: 20px;
+  --e-type-button-size: 14px;     --e-type-button-line: 20px;
+  --e-type-section-size: 20px;    --e-type-section-line: 26px;
+
+  /* ---------- App tokens (what components use) ---------- */
+
   /* Colour: text */
-  --pp-ink: #161616;            /* headings, body text, input text */
-  --pp-ink-soft: #555651;       /* secondary text, inactive nav, hints */
-  --pp-ink-inverse: #ffffff;    /* text on ink / primary backgrounds */
+  --pp-ink: #161616;                    /* headings, input text */
+  --pp-text: var(--e-body);             /* running text */
+  --pp-ink-soft: #555651;               /* secondary text, inactive nav, hints */
+  --pp-ink-inverse: #ffffff;            /* text on ink backgrounds (logo tile) */
 
   /* Colour: surfaces */
-  --pp-bg: #f6f6f2;             /* page background */
-  --pp-surface: #ffffff;        /* top bar, cards, inputs */
-  --pp-surface-muted: #f6f6f2;  /* read-only inputs */
-  --pp-media-placeholder: #dfe0d9;
+  --pp-bg: #f6f6f2;                     /* page background */
+  --pp-surface: #ffffff;                /* top bar, cards, inputs */
+  --pp-surface-muted: var(--e-soft);    /* read-only inputs */
+  --pp-selected: var(--e-sel);          /* selected rows and options */
+  --pp-media-placeholder: var(--e-sky); /* photo placeholder until a photo is uploaded */
 
   /* Colour: lines */
-  --pp-border: #cfcfc8;         /* inputs, chips, secondary buttons */
-  --pp-border-subtle: #dfe0d9;  /* top bar divider, cards */
+  --pp-border: #cfcfc8;                 /* inputs, chips, secondary buttons */
+  --pp-border-subtle: #dfe0d9;          /* top bar divider, cards */
 
   /* Colour: actions and status */
-  --pp-primary: #161616;        /* primary button, selected chip */
-  --pp-primary-ink: #ffffff;
-  --pp-accent: #bfb21a;         /* current-page indicator, notice bar */
-  --pp-accent-ink: #665c1c;     /* accent-coloured text and links (readable on white) */
-  --pp-focus: #161616;          /* focus ring */
-  --pp-danger: #b3261e;
-  --pp-positive: #4a6b2a;       /* ratings, success */
+  --pp-primary: var(--e-main);          /* primary button, selected chip */
+  --pp-primary-ink: var(--e-on-main);
+  --pp-accent: var(--e-main);           /* current-page indicator, notice bar */
+  --pp-accent-ink: #665c1c;             /* accent-coloured text and links (readable on white) */
+  --pp-focus: #161616;                  /* focus ring */
+  --pp-danger: var(--e-danger);
+  --pp-positive: var(--e-ok);           /* ratings, success */
+  --pp-positive-tint: var(--e-ok-tint);
+  --pp-warning-tint: var(--e-warn-tint);
+  --pp-new-request: var(--e-new-request);
 
   /* Shape and depth */
-  --pp-radius: 4px;
+  --pp-radius: var(--e-radius-control);
   --pp-shadow-menu: 0 12px 24px rgba(22, 22, 22, 0.08);
 
-  /* Typography */
-  --pp-font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  /* Spacing */
+  --pp-space-xs: var(--e-space-xs);
+  --pp-space-sm: var(--e-space-sm);
+  --pp-space-md: var(--e-space-md);
+  --pp-space-lg: var(--e-space-lg);
+
+  /* Typography: families */
+  --pp-font-display: var(--e-font-display); /* page titles, big numbers */
+  --pp-font-text: var(--e-font-text);       /* body, labels, captions */
+  --pp-font-ui: var(--e-font-ui);           /* brand, nav, buttons, section titles */
 
   /* Layout: page content width and side spacing, shared by the header and pages so they line up. */
   --pp-content-max: 1160px;
-  --pp-gutter: clamp(1rem, 3vw, 2rem); /* 16px on a 390px phone */
-  --pp-topbar-height: 56px;
-  --pp-tabbar-height: 64px;     /* phone tab bar, without the iOS home-indicator inset */
+  --pp-gutter: clamp(1rem, 3vw, 2rem);  /* 16px on a 390px phone */
+  --pp-topbar-height: 64px;             /* Figma desktop; 56px on phones, see below */
+  --pp-tabbar-height: 64px;             /* phone tab bar, without the iOS home-indicator inset */
   --pp-card-padding: 14px 16px;
+}
+
+/* Phones (<= 767px). */
+@media (max-width: 767px) {
+  :root { --pp-topbar-height: 56px; }
 }
 
 /* Wide screens (>= 1800px). */
@@ -50,7 +118,9 @@
 body {
   margin: 0;
   background: var(--pp-bg);
-  color: var(--pp-ink);
-  font-family: var(--pp-font);
+  color: var(--pp-text);
+  font-family: var(--pp-font-text);
+  font-size: var(--e-type-body-size);
+  line-height: var(--e-type-body-line);
   -webkit-font-smoothing: antialiased;
 }
