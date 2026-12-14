@@ -1,10 +1,9 @@
 local-documents/
 .DS_Store
 Project/.DS_Store
+.vscode/settings.json
 
 # Backend builds and local secrets
 target/
 infra/.env
-.vscode/settings.json
-Contracts/
-Project/Infra/.env
+Contract/
