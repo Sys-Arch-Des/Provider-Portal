@@ -1,0 +1,31 @@
+// App-wide providers. Feature APIs are chosen here, from config/env.
+import type { ReactNode } from 'react';
+import {
+  ProfileApiProvider,
+  createHttpProfileApi,
+  createMockProfileApi,
+  type MockProfileApi,
+  type ProfileApi,
+} from '../features/profile';
+import { HttpClient } from '../services/http/httpClient';
+import { env } from '../config/env';
+
+declare global {
+  interface Window {
+    /** Mock API, exposed so error cases can be triggered from the browser console. */
+    profileApi?: MockProfileApi;
+  }
+}
+
+function createProfileApi(): ProfileApi {
+  if (!env.useMockApi) return createHttpProfileApi(new HttpClient({ baseUrl: env.apiBaseUrl }));
+  const mock = createMockProfileApi();
+  window.profileApi = mock; // lets you trigger error cases from the browser console
+  return mock;
+}
+
+const profileApi = createProfileApi();
+
+export function AppProviders({ children }: { children: ReactNode }) {
+  return <ProfileApiProvider api={profileApi}>{children}</ProfileApiProvider>;
+}

@@ -38,6 +38,7 @@
   --pp-content-max: 1160px;
   --pp-gutter: clamp(1rem, 3vw, 2rem); /* 16px on a 390px phone */
   --pp-topbar-height: 56px;
+  --pp-tabbar-height: 64px;     /* phone tab bar, without the iOS home-indicator inset */
   --pp-card-padding: 14px 16px;
 }
 

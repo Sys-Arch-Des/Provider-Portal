@@ -1,7 +1,7 @@
 # Frontend skeleton: Property profile (SRS 2.3)
 
-**Stack:** React 19 + TypeScript (`strict: true`) + Vite, tested with Vitest + Testing Library + jsdom.
-Plain CSS (no Tailwind or UI kit), no router or global store yet.
+**Stack:** React 19 + TypeScript (`strict: true`) + Vite + React Router 7, tested with Vitest + Testing Library + jsdom.
+Plain CSS with design tokens in `src/styles/tokens.css` (no Tailwind or UI kit). No global store yet.
 
 **Node:** use Node **20.19+ or 22.12+**. Vite 8 and parts of the toolchain warn on older versions
 (`EBADENGINE`). `jsdom` is pinned to 26 because jsdom 27 does not start on Node < 20.19.
@@ -17,20 +17,59 @@ Run them from `Project/Frontend/`, after running `npm install`.
 | `npm run typecheck` | `tsc --noEmit` only |
 | `npm test` | `vitest run`, runs all `src/**/*.test.{ts,tsx}` once |
 | `npm run test:watch` | Vitest in watch mode |
-| `npm run lint` | ESLint (typescript-eslint, react-hooks, react-refresh) |
+| `npm run lint` | ESLint (typescript-eslint, react-hooks, react-refresh) plus the layer import rules below |
 | `npm run preview` | Serve the built `dist/` |
 
 Tests sit next to the code they test (`useChoiceGroup.test.tsx` beside `useChoiceGroup.ts`).
 Shared test setup is in `src/test/setup.ts`, and the Vitest settings are under `test` in `vite.config.ts`.
 
+## Configuration
+
+Set these in `.env.local` for `npm run dev`, or as Docker build args. They are read once in `src/config/env.ts`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `VITE_USE_MOCK_API` | `true` | `false` calls the backend instead of the in-browser mocks |
+| `VITE_API_BASE_URL` | empty (same origin) | Prefix for REST calls, e.g. `http://localhost:8080` for the gateway |
+
+## Routes
+
+Every page renders inside `app/AppLayout.tsx`: the header (burger menu on phones), the page, and the phone
+tab bar (Figma 63:149). Routes are in `app/routes.tsx`; the header and tab bar items are in `app/navigation.ts`.
+
+| Path | Page | Feature |
+|---|---|---|
+| `/` | redirects to `/bookings` | |
+| `/bookings` | `BookingsPage` (placeholder) | 2.6 Booking |
+| `/guest-view` | `GuestViewPage` (placeholder) | 2.3 Profile |
+| `/rooms` | `RoomsPage` (placeholder) | 2.4 Rooms |
+| `/search` | `SearchPage` (placeholder) | 2.5 Search |
+| `/reviews` | `ReviewsPage` (placeholder) | 2.7 Ratings |
+| `/promotions` | `PromotionsPage` (placeholder) | 2.8 Discounts |
+| `/events` | `EventsPage` (placeholder) | 2.10 Regional events |
+| `/profile` | `ProfilePage` → `features/profile` | 2.3 Profile |
+| `/more` | `MorePage`: phone list of the pages not in the tab bar | |
+| anything else | `NotFoundPage` | |
+
+To build a feature page, replace its placeholder in `src/pages/` with the feature's page component
+(as `ProfilePage` does) and add child routes such as `bookings/:bookingId` in `app/routes.tsx`.
+
 ## Folder map (M2-03)
 
 ```
 src/
-  main.tsx  App.tsx
+  main.tsx                  # mounts app/App
+  app/                      # app shell: App (router), AppProviders (feature APIs), AppLayout, routes, navigation
+  config/env.ts             # VITE_* settings (outside the layers)
+  pages/                    # one page per route; composes features, holds no logic
+  utils/money.ts            # Money type, formatMoney (shared formatters)
+  styles/tokens.css         # design tokens; loaded first in main.tsx
   components/
     common/                 # FE-M01 reusable styled components, built on components/headless
-      Button.tsx  TextField.tsx  SelectField.tsx  ChoiceChips.tsx  PortalHeader.tsx  ui.css
+      Button.tsx  TextField.tsx  SelectField.tsx  ChoiceChips.tsx  ui.css
+      PortalHeader.tsx      #   header nav + phone burger menu; active link from the route
+      MobileTabBar.tsx      #   phone tab bar
+      PageHeading.tsx       #   page title, and PagePlaceholder for pages not built yet
     headless/               # FE-U01 common headless: behaviour + ARIA, no markup
       useTextField.ts       #   label/input/error ids and aria wiring
       useChoiceGroup.ts     #   radiogroup with roving tabindex + arrow keys (+ .test.tsx)
@@ -51,35 +90,34 @@ src/
   services/
     http/httpClient.ts      # FE-S03 shared REST helper: get/post/put/patch/delete, token, HttpError
   stores/                   # FE-L05 global state; empty for now (profile needs none)
-  test/setup.ts             # Vitest setup (Testing Library cleanup)
+  test/setup.ts             # Vitest setup (Testing Library cleanup, scrollTo stub)
 ```
 
-Import rules (from the 2.5/2.6 design doc, not lint-enforced yet): `ui/` may import `hooks/`, `headless/`
-and `components/common/`; only `hooks/` and `headless/` may import `services/` and `stores/`;
-`services/` imports only `services/http/httpClient`.
+Import rules (2.5/2.6 design doc §5), enforced by `no-restricted-imports` in `eslint.config.js`, test files included:
+
+| Files | May not import |
+|---|---|
+| `features/*/ui/**` | `services/`, `stores/`: go through `hooks/` or `headless/` |
+| `components/common/**` | `services/`, `stores/`, `features/`, `pages/`, `app/` |
+| `features/*/services/**`, `services/**` | `ui/`, `hooks/`, `headless/`, `stores/`, `components/`, `pages/`, `app/` |
 
 A new feature (e.g. `features/room/` for SRS 2.4) follows the same `ui / hooks / headless / services / types.ts / index.ts` split.
+Its API is created in `app/AppProviders.tsx`, mock or HTTP depending on `VITE_USE_MOCK_API`.
 
-## Mounting it
+## Docker
 
-```tsx
-import { ProfileApiProvider, PropertyProfilePage, createMockProfileApi, createHttpProfileApi } from './features/profile';
-import { HttpClient } from './services/http/httpClient';
-import { PortalHeader } from './components/common/PortalHeader';
+`Dockerfile` builds the bundle with Node 22 and serves it with Nginx (`nginx/default.conf.template`):
 
-const useMock = import.meta.env.VITE_USE_MOCK !== 'false';
-const http = new HttpClient({ baseUrl: import.meta.env.VITE_API_URL ?? '', getAccessToken: () => sessionStorage.getItem('accessToken') });
-const profileApi = useMock ? createMockProfileApi() : createHttpProfileApi(http);
-
-export default function App() {
-  return (
-    <ProfileApiProvider api={profileApi}>
-      <PortalHeader active="Profile" propertyName="Lotus Riverside Hotel" />
-      <PropertyProfilePage links={{ passwordAndSignIn: '/account/password', manageSharing: '/sharing' }} onSignOut={() => {}} />
-    </ProfileApiProvider>
-  );
-}
+```bash
+docker build -t provider-portal/web .                               # mocks on
+docker build --build-arg VITE_USE_MOCK_API=false -t provider-portal/web .   # real backend
+docker run -p 3000:80 -e API_UPSTREAM=http://host.docker.internal:8080 provider-portal/web
 ```
+
+- **SPA fallback:** any path that isn't a file gets `index.html`, so `/bookings` can be opened or reloaded directly.
+- **API:** `/api/*` is proxied to `API_UPSTREAM` (default `http://gateway:8080`, the gateway in `Project/Infra`), so the app calls the same origin.
+- **Caching:** `/assets/*` (hashed) is cached for a year; `index.html` is never cached.
+- **Health:** `GET /healthz` returns `ok`; the image's `HEALTHCHECK` uses it.
 
 ## Requirement coverage (profile)
 
