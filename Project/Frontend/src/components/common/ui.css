@@ -1,0 +1,95 @@
+/* Shared UI styles (FE-M01). Values come from src/styles/tokens.css; override via the className props or the tokens. */
+
+.ui-btn {
+  font: inherit; font-size: 1rem; font-weight: 500; cursor: pointer;
+  padding: 0.75rem 1.4rem; border-radius: var(--pp-radius); border: 1px solid var(--pp-border);
+  background: var(--pp-surface); color: var(--pp-ink);
+}
+.ui-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.ui-btn--primary { background: var(--pp-primary); border-color: var(--pp-primary); color: var(--pp-primary-ink); }
+.ui-btn--link {
+  background: none; border: none; padding: 0; color: var(--pp-ink);
+  text-decoration: underline; text-underline-offset: 3px; font-weight: 500;
+}
+.ui-btn:focus-visible, .ui-chip:focus-visible, .ui-field__input:focus-visible {
+  outline: 2px solid var(--pp-focus); outline-offset: 2px;
+}
+
+.ui-field { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.ui-field__label { font-size: 0.85rem; font-weight: 500; color: var(--pp-ink); padding: 0; }
+.ui-field__input {
+  font: inherit; font-size: 1rem; color: var(--pp-ink);
+  padding: 0.85rem 0.9rem; background: var(--pp-surface);
+  border: 1px solid var(--pp-border); border-radius: var(--pp-radius); width: 100%; box-sizing: border-box;
+}
+.ui-field__input[readonly] { background: var(--pp-surface-muted); color: var(--pp-ink-soft); }
+.ui-field__input::placeholder { color: var(--pp-ink-soft); opacity: 0.7; }
+.ui-field__select { appearance: none; background-image: none; }
+.ui-field--error .ui-field__input { border-color: var(--pp-danger); }
+.ui-field__hint { margin: 0; font-size: 0.8rem; color: var(--pp-ink-soft); }
+.ui-field__error { margin: 0; font-size: 0.8rem; color: var(--pp-danger); }
+
+.ui-chips { border: 0; padding: 0; margin: 0; }
+.ui-chips__row { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.6rem; }
+.ui-chip {
+  font: inherit; font-size: 0.95rem; cursor: pointer; padding: 0.6rem 1rem;
+  background: transparent; color: var(--pp-ink-soft);
+  border: 1px solid var(--pp-border); border-radius: var(--pp-radius);
+}
+.ui-chip--selected { background: var(--pp-primary); border-color: var(--pp-primary); color: var(--pp-primary-ink); }
+.ui-chip:disabled { cursor: not-allowed; opacity: 0.6; }
+
+/* Header content lines up with the page content (same max width and gutter). */
+.ui-header {
+  position: relative; display: flex; align-items: center; gap: clamp(1.25rem, 3vw, 2.5rem); height: var(--pp-topbar-height);
+  padding: 0 max(var(--pp-gutter), calc((100% - var(--pp-content-max)) / 2));
+  background: var(--pp-surface); border-bottom: 1px solid var(--pp-border-subtle); color: var(--pp-ink);
+}
+.ui-header__brand { flex: none; font-weight: 600; font-size: 1.15rem; color: inherit; text-decoration: none; white-space: nowrap; }
+.ui-header__brand span { font-weight: 400; color: var(--pp-ink-soft); }
+/* The nav scrolls sideways instead of wrapping or pushing the page wider. */
+.ui-header nav {
+  display: flex; gap: clamp(1rem, 2vw, 1.6rem); flex: 1; min-width: 0; align-self: stretch;
+  position: relative; overflow-x: auto; scrollbar-width: none;
+}
+.ui-header nav::-webkit-scrollbar { display: none; }
+.ui-header nav a {
+  display: flex; align-items: center; flex: none; white-space: nowrap;
+  color: var(--pp-ink-soft); text-decoration: none; border-bottom: 3px solid transparent;
+}
+.ui-header nav a[aria-current='page'] { color: var(--pp-ink); font-weight: 600; border-bottom-color: var(--pp-accent); }
+.ui-header__property { color: var(--pp-ink); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Burger button: phones only. */
+.ui-header__menu {
+  display: none; flex: none; align-items: center; justify-content: center;
+  width: 44px; height: 44px; margin-right: -10px; padding: 0;
+  background: transparent; border: 0; border-radius: var(--pp-radius); color: var(--pp-ink); cursor: pointer;
+}
+.ui-header__menu:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: -2px; }
+
+/* Tablets: brand + property on the first row, the nav on its own scrollable row. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .ui-header { flex-wrap: wrap; height: auto; column-gap: 1rem; row-gap: 0; padding-top: 0.75rem; }
+  .ui-header__property { flex: 1; text-align: right; font-size: 0.9rem; }
+  .ui-header nav { order: 1; flex-basis: 100%; height: 44px; margin-top: 0.25rem; }
+}
+
+/* Phones: brand, property and a burger button; the nav opens as a panel under the header. */
+@media (max-width: 767px) {
+  .ui-header { gap: 0.75rem; }
+  .ui-header__property { flex: 1; text-align: right; font-size: 0.95rem; }
+  .ui-header__menu { display: flex; }
+  .ui-header nav {
+    display: none; position: absolute; top: 100%; left: 0; right: 0; z-index: 20;
+    flex-direction: column; gap: 0; overflow: visible;
+    padding: 0.5rem max(var(--pp-gutter), calc((100% - var(--pp-content-max)) / 2)) 0.75rem;
+    background: var(--pp-surface); border-bottom: 1px solid var(--pp-border-subtle);
+    box-shadow: var(--pp-shadow-menu);
+  }
+  .ui-header[data-menu-open] nav { display: flex; }
+  .ui-header nav a {
+    min-height: 48px; font-size: 1.05rem;
+    border-bottom: 0; border-left: 3px solid transparent; padding-left: 0.75rem;
+  }
+  .ui-header nav a[aria-current='page'] { border-left-color: var(--pp-accent); }
+}
