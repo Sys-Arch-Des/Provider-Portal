@@ -1,6 +1,6 @@
 /* Page-specific styles for the property profile (layout from the 2.3 design). */
 /* Layout (sizes are the viewport widths it was checked at):
- *   >= 1800px   wider content (--pp-content-max: 1440px, in ui.css), wider side column
+ *   >= 1800px   wider content (--pp-content-max: 1440px, in styles/tokens.css), wider side column
  *   961-1799px  form + side column, as in the design
  *   640-960px   one column; preview and sharing cards side by side
  *   < 640px     one column; form fields stacked, full-width Save/Discard
@@ -9,7 +9,7 @@
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: clamp(2rem, 4vw, 3.5rem);
   max-width: var(--pp-content-max); margin: 0 auto;
   padding: clamp(1.5rem, 4vw, 3.5rem) var(--pp-gutter) 4rem;
-  color: var(--pp-ink); font-family: inherit;
+  color: var(--pp-ink); font-family: var(--pp-font);
 }
 .pp-page__main { display: flex; flex-direction: column; gap: 1.75rem; min-width: 0; }
 .pp-page__title { font-size: clamp(1.9rem, 1.3rem + 2.2vw, 2.6rem); font-weight: 500; letter-spacing: -0.02em; margin: 0; }
@@ -18,7 +18,7 @@
 .pp-logo { display: flex; gap: 1.1rem; align-items: center; }
 .pp-logo__tile {
   width: 92px; height: 92px; flex: none; display: grid; place-items: center;
-  background: var(--pp-ink); color: #fff; font-size: 1.7rem; border-radius: var(--pp-radius); overflow: hidden;
+  background: var(--pp-ink); color: var(--pp-ink-inverse); font-size: 1.7rem; border-radius: var(--pp-radius); overflow: hidden;
 }
 .pp-logo__tile img { width: 100%; height: 100%; object-fit: cover; }
 .pp-logo__body { display: flex; flex-direction: column; gap: 0.35rem; align-items: flex-start; min-width: 0; }
@@ -29,7 +29,7 @@
 
 .pp-notice {
   display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; padding: 0.75rem 1rem;
-  border-radius: var(--pp-radius); background: var(--pp-surface); border-left: 3px solid var(--pp-primary);
+  border-radius: var(--pp-radius); background: var(--pp-surface); border-left: 3px solid var(--pp-accent);
 }
 .pp-notice--error { border-left-color: var(--pp-danger); }
 
@@ -40,20 +40,20 @@
 
 .pp-page__side { display: flex; flex-direction: column; gap: 0.9rem; padding-top: 0.4rem; min-width: 0; }
 .pp-side__label { margin-bottom: 0.2rem; }
-.pp-card { background: var(--pp-surface); border: 1px solid #e1e4e8; }
+.pp-card { background: var(--pp-surface); border: 1px solid var(--pp-border-subtle); }
 .pp-preview__photo {
-  aspect-ratio: 400 / 230; background: #5b9fd6; display: grid; place-items: center; color: #2b3a4a; font-size: 0.85rem;
+  aspect-ratio: 400 / 230; background: var(--pp-media-placeholder); display: grid; place-items: center; color: var(--pp-ink-soft); font-size: 0.85rem;
 }
 .pp-preview__photo img { width: 100%; height: 100%; object-fit: cover; }
-.pp-preview__body { padding: 1.1rem 1.1rem 1.25rem; display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.9rem; }
+.pp-preview__body { padding: var(--pp-card-padding); display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.9rem; }
 .pp-preview__head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
 .pp-preview__title { overflow-wrap: anywhere; }
 .pp-preview__title { font-size: 1.55rem; font-weight: 500; margin: 0; letter-spacing: -0.01em; }
-.pp-preview__rating { color: #4a6b2a; font-weight: 600; }
+.pp-preview__rating { color: var(--pp-positive); font-weight: 600; }
 .pp-preview__price { margin: 0.2rem 0 0; font-size: 1rem; }
-.pp-sharing { padding: 1.1rem 1.25rem 1.3rem; display: flex; flex-direction: column; gap: 0.5rem; font-size: 0.9rem; min-height: 4rem; }
+.pp-sharing { padding: var(--pp-card-padding); display: flex; flex-direction: column; gap: 0.5rem; font-size: 0.9rem; min-height: 4rem; }
 .pp-sharing__headline { font-size: 1.05rem; font-weight: 600; margin: 0; }
-.pp-sharing__link { color: var(--pp-primary); font-weight: 600; font-size: 1rem; text-underline-offset: 3px; }
+.pp-sharing__link { color: var(--pp-accent-ink); font-weight: 600; font-size: 1rem; text-underline-offset: 3px; }
 
 @media (min-width: 1800px) {
   .pp-page { grid-template-columns: minmax(0, 1fr) 460px; }
