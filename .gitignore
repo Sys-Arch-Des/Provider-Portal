@@ -1,7 +1,3 @@
 local-documents/
 .DS_Store
 Project/.DS_Store
-
-# Backend builds and local secrets
-target/
-infra/.env
