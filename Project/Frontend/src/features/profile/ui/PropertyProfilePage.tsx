@@ -29,7 +29,7 @@ export interface PropertyProfilePageProps {
 export function PropertyProfilePage({ links = DEFAULT_LINKS, onSignOut }: PropertyProfilePageProps) {
   const editor = useProfileEditor();
   const sharing = usePartnerSharing();
-  const { profile, values } = editor;
+  const { profile, values, applyServerProfile } = editor;
 
   const preview = useGuestPreview(
     profile && values
@@ -44,8 +44,8 @@ export function PropertyProfilePage({ links = DEFAULT_LINKS, onSignOut }: Proper
   );
 
   const onLogoUploaded = useCallback(
-    (logo: LogoView) => editor.applyServerProfile((p) => ({ ...p, logo })),
-    [editor.applyServerProfile],
+    (logo: LogoView) => applyServerProfile((p) => ({ ...p, logo })),
+    [applyServerProfile],
   );
 
   if (editor.loadState === 'loading') {

@@ -1,11 +1,18 @@
 /* Page-specific styles for the property profile (layout from the 2.3 design). */
+/* Layout (sizes are the viewport widths it was checked at):
+ *   >= 1800px   wider content (--pp-content-max: 1440px, in ui.css), wider side column
+ *   961-1799px  form + side column, as in the design
+ *   640-960px   one column; preview and sharing cards side by side
+ *   < 640px     one column; form fields stacked, full-width Save/Discard
+ */
 .pp-page {
-  display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 3.5rem;
-  max-width: 1160px; margin: 0 auto; padding: 3.5rem 2rem 4rem;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: clamp(2rem, 4vw, 3.5rem);
+  max-width: var(--pp-content-max); margin: 0 auto;
+  padding: clamp(1.5rem, 4vw, 3.5rem) var(--pp-gutter) 4rem;
   color: var(--pp-ink); font-family: inherit;
 }
-.pp-page__main { display: flex; flex-direction: column; gap: 1.75rem; }
-.pp-page__title { font-size: 2.6rem; font-weight: 500; letter-spacing: -0.02em; margin: 0; }
+.pp-page__main { display: flex; flex-direction: column; gap: 1.75rem; min-width: 0; }
+.pp-page__title { font-size: clamp(1.9rem, 1.3rem + 2.2vw, 2.6rem); font-weight: 500; letter-spacing: -0.02em; margin: 0; }
 .pp-muted { color: var(--pp-ink-soft); margin: 0; }
 
 .pp-logo { display: flex; gap: 1.1rem; align-items: center; }
@@ -14,24 +21,24 @@
   background: var(--pp-ink); color: #fff; font-size: 1.7rem; border-radius: var(--pp-radius); overflow: hidden;
 }
 .pp-logo__tile img { width: 100%; height: 100%; object-fit: cover; }
-.pp-logo__body { display: flex; flex-direction: column; gap: 0.35rem; align-items: flex-start; }
+.pp-logo__body { display: flex; flex-direction: column; gap: 0.35rem; align-items: flex-start; min-width: 0; }
 .pp-logo__title { font-size: 1rem; font-weight: 600; margin: 0; }
 
 .pp-form { display: flex; flex-direction: column; gap: 1.75rem; }
 .pp-form__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.1rem 1rem; }
 
 .pp-notice {
-  display: flex; gap: 1rem; align-items: center; padding: 0.75rem 1rem;
+  display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; padding: 0.75rem 1rem;
   border-radius: var(--pp-radius); background: var(--pp-surface); border-left: 3px solid var(--pp-primary);
 }
 .pp-notice--error { border-left-color: var(--pp-danger); }
 
-.pp-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 8rem; gap: 1rem; flex-wrap: wrap; }
+.pp-actions { display: flex; justify-content: space-between; align-items: center; margin-top: clamp(2rem, 10vh, 8rem); gap: 1rem; flex-wrap: wrap; }
 .pp-actions__save { display: flex; gap: 0.6rem; }
 .pp-actions__account { display: flex; gap: 1rem; align-items: center; }
 .pp-actions__account a { color: var(--pp-ink); font-weight: 500; text-underline-offset: 3px; }
 
-.pp-page__side { display: flex; flex-direction: column; gap: 0.9rem; padding-top: 0.4rem; }
+.pp-page__side { display: flex; flex-direction: column; gap: 0.9rem; padding-top: 0.4rem; min-width: 0; }
 .pp-side__label { margin-bottom: 0.2rem; }
 .pp-card { background: var(--pp-surface); border: 1px solid #e1e4e8; }
 .pp-preview__photo {
@@ -40,6 +47,7 @@
 .pp-preview__photo img { width: 100%; height: 100%; object-fit: cover; }
 .pp-preview__body { padding: 1.1rem 1.1rem 1.25rem; display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.9rem; }
 .pp-preview__head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+.pp-preview__title { overflow-wrap: anywhere; }
 .pp-preview__title { font-size: 1.55rem; font-weight: 500; margin: 0; letter-spacing: -0.01em; }
 .pp-preview__rating { color: #4a6b2a; font-weight: 600; }
 .pp-preview__price { margin: 0.2rem 0 0; font-size: 1rem; }
@@ -47,10 +55,21 @@
 .pp-sharing__headline { font-size: 1.05rem; font-weight: 600; margin: 0; }
 .pp-sharing__link { color: var(--pp-primary); font-weight: 600; font-size: 1rem; text-underline-offset: 3px; }
 
+@media (min-width: 1800px) {
+  .pp-page { grid-template-columns: minmax(0, 1fr) 460px; }
+}
 @media (max-width: 960px) {
-  .pp-page { grid-template-columns: 1fr; }
+  .pp-page { grid-template-columns: minmax(0, 1fr); }
   .pp-actions { margin-top: 2rem; }
 }
-@media (max-width: 600px) {
-  .pp-form__grid { grid-template-columns: 1fr; }
+@media (min-width: 640px) and (max-width: 960px) {
+  .pp-page__side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .pp-side__label { grid-column: 1 / -1; }
+}
+@media (max-width: 639px) {
+  .pp-form__grid { grid-template-columns: minmax(0, 1fr); }
+  .pp-logo__tile { width: 72px; height: 72px; font-size: 1.4rem; }
+  .pp-actions { flex-direction: column; align-items: stretch; }
+  .pp-actions__save > .ui-btn { flex: 1; }
+  .pp-actions__account { justify-content: space-between; }
 }

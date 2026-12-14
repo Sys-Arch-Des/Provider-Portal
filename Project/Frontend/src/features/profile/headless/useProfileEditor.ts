@@ -151,26 +151,29 @@ export function useProfileEditor() {
   // Reuse the idempotency key while retrying the same edit.
   const pendingKey = useRef<{ patch: string; key: string } | null>(null);
 
+  // Fetches the profile and countries; state is only set in the promise callbacks,
+  // after the request settles (so the mount effect never sets state synchronously).
   const load = useCallback(
-    async (signal?: AbortSignal) => {
-      setLoadState('loading');
-      try {
-        const [profile, countryList] = await Promise.all([api.getProfile(signal), api.getCountries(signal)]);
-        if (signal?.aborted) return;
-        setSaved(profile);
-        setValues(toValues(profile));
-        setCountries(countryList);
-        setTouched({});
-        setServerErrors({});
-        setSubmitted(false);
-        setLoadState('ready');
-      } catch {
-        if (!signal?.aborted) setLoadState('error');
-      }
-    },
+    (signal?: AbortSignal): Promise<void> =>
+      Promise.all([api.getProfile(signal), api.getCountries(signal)]).then(
+        ([profile, countryList]) => {
+          if (signal?.aborted) return;
+          setSaved(profile);
+          setValues(toValues(profile));
+          setCountries(countryList);
+          setTouched({});
+          setServerErrors({});
+          setSubmitted(false);
+          setLoadState('ready');
+        },
+        () => {
+          if (!signal?.aborted) setLoadState('error');
+        },
+      ),
     [api],
   );
 
+  // loadState starts as 'loading', so the first load needs no state change up front.
   useEffect(() => {
     const ctrl = new AbortController();
     void load(ctrl.signal);
@@ -295,7 +298,10 @@ export function useProfileEditor() {
     setField,
     save,
     discard,
-    reload: () => load(),
+    reload: () => {
+      setLoadState('loading');
+      return load();
+    },
     dismissNotice: () => setNotice(null),
     applyServerProfile,
   };
