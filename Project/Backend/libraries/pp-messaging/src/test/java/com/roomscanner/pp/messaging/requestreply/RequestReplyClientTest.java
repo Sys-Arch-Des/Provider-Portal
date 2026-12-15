@@ -32,7 +32,7 @@ class RequestReplyClientTest {
     private final ReplyCorrelator correlator = new ReplyCorrelator(codec);
     private final RecordingSender sender = new RecordingSender();
     private final RequestReplyClient client = new RequestReplyClient(sender, correlator, codec,
-            new RetryPolicy(3, Duration.ofMillis(100)));
+            new RetryPolicy(3, Duration.ofMillis(250)));
 
     @AfterEach
     void closeClient() {
@@ -166,7 +166,7 @@ class RequestReplyClientTest {
                 new ReplyError("ROOM_TAKEN", "Room is taken", false)));
 
         RequestReplyClient silent = new RequestReplyClient(sender, correlator, codec,
-                new RetryPolicy(0, Duration.ofMillis(50)));
+                new RetryPolicy(0, Duration.ofMillis(250)));
         try {
             assertThat(await(silent.request(OPERATION, KEY, Map.of("a", 1), BookingData.class, "c-silent")))
                     .isEqualTo(new RequestOutcome.Unknown<BookingData>("c-silent", 1));

@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 class RequestResponderTest {
@@ -76,6 +77,29 @@ class RequestResponderTest {
         assertThat(payload.at("/error/code").asText()).isEqualTo("TEMPORARILY_UNAVAILABLE");
         assertThat(payload.at("/error/retryable").asBoolean()).isTrue();
         assertThat(payload.toString()).doesNotContain("database down");
+    }
+
+    /** Jackson fails on this getter, like data that cannot be serialised. */
+    public static class Unserialisable {
+        public String getValue() {
+            throw new IllegalStateException("cannot be written");
+        }
+    }
+
+    @Test
+    void aReplyThatCannotBeEncodedBecomesARetryableErrorAndTheHandlerRunsOnce() {
+        AtomicInteger runs = new AtomicInteger();
+        responder.on(OPERATION, payload -> {
+            runs.incrementAndGet();
+            return Reply.ok(new Unserialisable());
+        });
+
+        responder.onRecord("k", request(OPERATION.requestType(), 1)).join();
+
+        assertThat(runs).hasValue(1);
+        JsonNode payload = sent.get(0).envelope().payload();
+        assertThat(payload.at("/error/code").asText()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+        assertThat(payload.at("/error/retryable").asBoolean()).isTrue();
     }
 
     @Test

@@ -79,9 +79,22 @@ public final class RequestResponder {
             log.warn("Dropped a request of unsupported type {} (correlationId {})", request.type(), request.correlationId());
             return CompletableFuture.completedFuture(null);
         }
-        Reply<?> reply = answer(registered, request);
-        MessageEnvelope<? extends Reply<?>> envelope = request.reply(registered.operation().replyType(), reply);
-        return sender.send(registered.operation().replyTopic(), key, codec.encode(envelope));
+        String replyJson = encodeReply(registered, request, answer(registered, request));
+        return sender.send(registered.operation().replyTopic(), key, replyJson);
+    }
+
+    /**
+     * A reply that cannot be written (data Jackson cannot serialise) is the handler's bug. It must not escape, or the
+     * listener would redeliver the request and run the handler again each time; the asker gets a retryable error instead.
+     */
+    private String encodeReply(Registered registered, MessageEnvelope<JsonNode> request, Reply<?> reply) {
+        try {
+            return codec.encode(request.reply(registered.operation().replyType(), reply));
+        } catch (RuntimeException e) {
+            log.error("Reply of {} could not be encoded (correlationId {})", request.type(), request.correlationId(), e);
+            Reply<?> fallback = Reply.failed(ErrorCode.TEMPORARILY_UNAVAILABLE, "The request could not be processed. Try again.");
+            return codec.encode(request.reply(registered.operation().replyType(), fallback));
+        }
     }
 
     private Reply<?> answer(Registered registered, MessageEnvelope<JsonNode> request) {

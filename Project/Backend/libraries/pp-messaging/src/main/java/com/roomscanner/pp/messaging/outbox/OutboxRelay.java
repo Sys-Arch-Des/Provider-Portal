@@ -73,9 +73,8 @@ public final class OutboxRelay {
                 last_error = left(?, 1000),
                 next_attempt_at = now() + make_interval(secs => LEAST(300, power(2, LEAST(publish_attempts, 9))))
             WHERE seq = ?
+            RETURNING publish_attempts
             """;
-
-    private static final String ATTEMPTS = "SELECT publish_attempts FROM outbox_event WHERE seq = ?";
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
@@ -113,6 +112,9 @@ public final class OutboxRelay {
         long deadline = System.nanoTime() + sendTimeout.toNanos();
         int published = 0;
         for (Send send : startSends(rows, deadline)) {
+            if (Thread.currentThread().isInterrupted()) {
+                break; // shutting down: the rest stay as they are and, at least once, go out on the next run
+            }
             if (settle(send.row(), send.ack(), deadline)) {
                 published++;
             }
@@ -157,8 +159,7 @@ public final class OutboxRelay {
             jdbc.update(MARK_PUBLISHED, row.seq());
             return true;
         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            markFailed(row, e);
+            Thread.currentThread().interrupt(); // not a broker failure: no attempt is counted
         } catch (ExecutionException e) {
             markFailed(row, e.getCause() == null ? e : e.getCause());
         } catch (TimeoutException e) {
@@ -168,8 +169,7 @@ public final class OutboxRelay {
     }
 
     private void markFailed(Row row, Throwable cause) {
-        jdbc.update(MARK_FAILED, cause.toString(), row.seq());
-        Integer attempts = jdbc.queryForObject(ATTEMPTS, Integer.class, row.seq());
+        Integer attempts = jdbc.queryForObject(MARK_FAILED, Integer.class, cause.toString(), row.seq());
         if (attempts != null && attempts >= ERROR_AFTER_ATTEMPTS) {
             log.error("Outbox event {} on {} failed {} times: {}", row.seq(), row.topic(), attempts, cause.toString());
         } else {

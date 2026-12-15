@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CopyOnWriteArraySet;
 import org.junit.jupiter.api.Test;
@@ -287,6 +288,61 @@ class OutboxRelayPostgresTest {
         new OutboxRelayScheduler(List.of(relay(database, sender)), Duration.ofSeconds(1)).runOnce();
 
         assertThat(sender.sent).hasSize(1);
+    }
+
+    @Test
+    void anInterruptedRunCountsNoFailedAttemptAndLeavesTheRowForTheNextRun() throws Exception {
+        Database database = OutboxPostgresSupport.migratedDatabase(POSTGRES);
+        FakeSender sender = new FakeSender();
+        sender.hanging.add("room-1");
+        enqueue(database, "room-1");
+        OutboxRelay relay = new OutboxRelay(database.jdbc(), database.transaction(), sender, 100, Duration.ofSeconds(30));
+        Thread run = new Thread(relay::publishPending);
+
+        run.start();
+        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (sender.sent.isEmpty() && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        run.interrupt(); // the service is shutting down
+        run.join(5000);
+
+        assertThat(run.isAlive()).isFalse();
+        assertThat(database.jdbc().queryForObject("SELECT publish_attempts FROM outbox_event", Integer.class)).isZero();
+        assertThat(database.jdbc().queryForObject("SELECT published_at IS NULL AND last_error IS NULL FROM outbox_event", Boolean.class)).isTrue();
+    }
+
+    @Test
+    void aStalledShardDoesNotDelayAnotherShardBecauseEachRelayHasItsOwnThread() throws Exception {
+        Database stalled = OutboxPostgresSupport.migratedDatabase(POSTGRES);
+        Database healthy = OutboxPostgresSupport.migratedDatabase(POSTGRES);
+        enqueue(stalled, "room-a");
+        enqueue(healthy, "room-b");
+        CountDownLatch release = new CountDownLatch(1);
+        EnvelopeSender blocksInSend = (topic, key, json) -> { // like a send waiting for metadata
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return CompletableFuture.completedFuture(null);
+        };
+        FakeSender healthySender = new FakeSender();
+        OutboxRelayScheduler scheduler = new OutboxRelayScheduler(List.of(
+                new OutboxRelay(stalled.jdbc(), stalled.transaction(), blocksInSend, 100, Duration.ofSeconds(30)),
+                relay(healthy, healthySender)), Duration.ofMillis(50));
+
+        try {
+            scheduler.start();
+            long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+            while (healthySender.sent.isEmpty() && System.nanoTime() < deadline) {
+                Thread.sleep(20);
+            }
+            assertThat(healthySender.keys()).as("the other shard published while the first one is stuck").containsExactly("room-b");
+        } finally {
+            release.countDown();
+            scheduler.stop();
+        }
     }
 
     // ---- two shards ----

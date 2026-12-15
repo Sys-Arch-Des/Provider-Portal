@@ -99,13 +99,17 @@ public class PpMessagingAutoConfiguration {
         return new RequestListener(kafka.consumerFactory(), responder, groupId);
     }
 
-    /** One group per instance: stable when INSTANCE is set (Compose or Eureka instance number), random if not. */
-    private static String defaultReplyGroup(String applicationName, String instance) {
-        return applicationName + ".replies." + (instance.isBlank() ? UUID.randomUUID() : instance);
+    /**
+     * One group per instance: {@code rs.pp.<app>.replies.<INSTANCE>}, stable when INSTANCE is set (Compose or Eureka
+     * instance number), random if not. The {@code rs.pp.} prefix is required: on Machine 4 the broker lets the
+     * {@code pp} user read only consumer groups that start with it.
+     */
+    static String defaultReplyGroup(String applicationName, String instance) {
+        return defaultRequestGroup(applicationName) + ".replies." + (instance.isBlank() ? UUID.randomUUID() : instance);
     }
 
     /** One group per service, shared by its instances: {@code rs.pp.<app without -service>}. */
-    private static String defaultRequestGroup(String applicationName) {
+    static String defaultRequestGroup(String applicationName) {
         return "rs.pp." + applicationName.replaceFirst("-service$", "");
     }
 }

@@ -70,6 +70,8 @@ class OutboxToInboxKafkaTest {
     private static InboxDeduplicator inbox;
     private static final List<String> handled = new CopyOnWriteArrayList<>();
     private static final List<String> received = new CopyOnWriteArrayList<>();
+    /** Added after the inbox call returned, so a test waiting on it has seen the handler run or be skipped. */
+    private static final List<String> processed = new CopyOnWriteArrayList<>();
 
     @BeforeAll
     static void startBothServices() throws Exception {
@@ -102,6 +104,7 @@ class OutboxToInboxKafkaTest {
             MessageEnvelope<JsonNode> envelope = CODEC.decode(record.value());
             received.add(envelope.messageId());
             inbox.processOnce("search-service", envelope, () -> handled.add(envelope.payload().get("roomId").asText()));
+            processed.add(envelope.messageId());
         });
         searchListener = new KafkaMessageListenerContainer<>(clients.consumerFactory(), container);
         searchListener.start();
@@ -137,14 +140,14 @@ class OutboxToInboxKafkaTest {
 
         // 2. the relay publishes it; the search service handles it
         relays.runOnce();
-        waitUntil(() -> handled.size() >= 1);
+        waitUntil(() -> processed.size() >= 1);
         assertThat(handled).containsExactly("room-42");
         assertThat(received).containsExactly(event.messageId());
 
         // 3. Kafka delivers it a second time (here: the relay crashed before it could mark the row published)
         roomDb.update("UPDATE outbox_event SET published_at = NULL WHERE event_id = ?::uuid", event.messageId());
         relays.runOnce();
-        waitUntil(() -> received.size() >= 2);
+        waitUntil(() -> processed.size() >= 2);
 
         assertThat(received).as("the broker delivered it twice, with the same messageId")
                 .containsExactly(event.messageId(), event.messageId());

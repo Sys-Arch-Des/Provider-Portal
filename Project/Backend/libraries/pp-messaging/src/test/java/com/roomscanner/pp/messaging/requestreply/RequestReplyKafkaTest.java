@@ -65,9 +65,28 @@ class RequestReplyKafkaTest {
         // Answers PP-02 only; a PP-03 request on its topic has no handler here, so it is never answered.
         RequestResponder responder = new RequestResponder(new KafkaEnvelopeSender(clients.template()), CODEC)
                 .on(ASKED, payload -> Reply.ok(Map.of("echo", payload.get("providerId").asText())));
-        requestListener = new RequestListener(clients.consumerFactory(), responder, "rs.pp.test-" + UUID.randomUUID());
+        String requestGroup = "rs.pp.test-" + UUID.randomUUID();
+        requestListener = new RequestListener(clients.consumerFactory(), responder, requestGroup);
         requestListener.start();
+        awaitAssignment(admin, requestGroup);
         replyListener.ready().get(30, TimeUnit.SECONDS);
+    }
+
+    /** The request listener starts at "latest": a request sent before it has partitions would be missed. */
+    private static void awaitAssignment(Properties adminProperties, String group) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        try (Admin client = Admin.create(adminProperties)) {
+            while (System.nanoTime() < deadline) {
+                var description = client.describeConsumerGroups(List.of(group)).all().get().get(group);
+                boolean assigned = description.members().stream()
+                        .anyMatch(member -> !member.assignment().topicPartitions().isEmpty());
+                if (assigned) {
+                    return;
+                }
+                Thread.sleep(100);
+            }
+        }
+        throw new IllegalStateException("the request listener got no partitions within 30 s");
     }
 
     @AfterAll

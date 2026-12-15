@@ -12,7 +12,7 @@ public class PpMessagingProperties {
     /** Reply topics this service waits on when it asks other services (CP-02..04 replies, PP-xx replies). */
     private List<String> replyTopics = new ArrayList<>();
 
-    /** Consumer group for the reply listener. Default {@code <app>.replies.<INSTANCE>}, one group per instance. */
+    /** Consumer group for the reply listener. Default {@code rs.pp.<app>.replies.<INSTANCE>}, one group per instance (the broker only allows groups starting with {@code rs.pp.}). */
     private String replyConsumerGroup;
 
     /** Consumer group for the request listener. Default {@code rs.pp.<app without -service>}. */

@@ -25,12 +25,19 @@ class PpMessagingAutoConfigurationTest {
     }
 
     @Test
-    void retrySettingsComeFromTheProperties() {
+    void retrySettingsAreBoundFromTheProperties() {
         runner.withPropertyValues("pp.messaging.retry.max-resends=1", "pp.messaging.retry.reply-timeout=2s").run(context -> {
             PpMessagingProperties properties = context.getBean(PpMessagingProperties.class);
             assertThat(properties.getRetry().getMaxResends()).isEqualTo(1);
             assertThat(properties.getRetry().getReplyTimeout()).hasSeconds(2);
         });
+    }
+
+    @Test
+    void everyDefaultConsumerGroupStartsWithRsPpBecauseTheBrokerAllowsNoOther() {
+        assertThat(PpMessagingAutoConfiguration.defaultRequestGroup("booking-service")).isEqualTo("rs.pp.booking");
+        assertThat(PpMessagingAutoConfiguration.defaultReplyGroup("booking-service", "2")).isEqualTo("rs.pp.booking.replies.2");
+        assertThat(PpMessagingAutoConfiguration.defaultReplyGroup("search-service", "")).startsWith("rs.pp.search.replies.");
     }
 
     @Test

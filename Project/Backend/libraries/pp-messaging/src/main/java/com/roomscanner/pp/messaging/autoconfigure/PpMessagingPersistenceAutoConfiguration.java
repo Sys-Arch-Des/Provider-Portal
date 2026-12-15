@@ -28,7 +28,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Outbox, inbox and relay for a service with ONE database, switched on with {@code pp.messaging.outbox.enabled=true}.
- * It backs off when there is not exactly one DataSource. A sharded service builds {@link OutboxWriter},
+ * It backs off when there is not exactly one DataSource, but a {@code @Primary} routing DataSource counts as one:
+ * a sharded service must leave {@code enabled} off, that is the only protection. A sharded service builds {@link OutboxWriter},
  * {@link OutboxRelay} and {@link MessagingSchema#migrate} per shard itself and gives one
  * {@link OutboxRelayScheduler} all the relays.
  */

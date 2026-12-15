@@ -33,8 +33,9 @@ import org.slf4j.LoggerFactory;
  *       the caller reconciles. Only a reply whose data does not fit the requested type fails the future.</li>
  * </ul>
  *
- * <p>Threads: one daemon timer thread only dispatches; publishing, resending and completing the returned
- * future run on virtual threads, so a slow broker or a blocking continuation never delays other timeouts.
+ * <p>Threads: one daemon timer thread only dispatches, so it never waits for the broker. Publishing, resending and
+ * completing the returned future run on virtual threads. On JDK 21 a send can still pin its carrier thread while the
+ * Kafka client waits for metadata (up to {@code producer-max-block}), so keep that small.
  * Replies must be fed to the same {@link ReplyCorrelator} by the reply listener.
  */
 public final class RequestReplyClient implements AutoCloseable {

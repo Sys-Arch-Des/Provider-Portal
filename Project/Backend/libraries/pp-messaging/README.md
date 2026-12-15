@@ -30,8 +30,8 @@ Add `pp-messaging` to the service's `pom.xml` (and Flyway, JDBC and the PostgreS
 
 | Setting (`pp.messaging.*`) | Default | Meaning |
 |---|---|---|
-| `reply-topics` | none | Reply topics this service waits on when it asks (e.g. `rs.cp.membership.response`) |
-| `reply-consumer-group` | `<app>.replies.<INSTANCE>` | One group per instance, so every instance sees every reply |
+| `reply-topics` | none | Reply topics this service waits on when it asks (e.g. `rs.cp.customer.response` for CP-04) |
+| `reply-consumer-group` | `rs.pp.<app>.replies.<INSTANCE>` | One group per instance, so every instance sees every reply. It must start with `rs.pp.`: the Machine 4 broker lets `pp` read only such groups |
 | `request-consumer-group` | `rs.pp.<app without -service>` | Instances of a service share requests |
 | `retry.max-resends` / `retry.reply-timeout` | `3` / `5s` | Decision D1: first send plus three resends, 5 s each |
 | `retry.ready-timeout` | `10s` | First request waits this long for the reply listener to be positioned |
@@ -84,7 +84,7 @@ An event must exist if and only if the change committed. Write it in the **same 
 @Transactional
 public Room create(RoomRequest request) {
     Room room = rooms.save(new Room(request));
-    outbox.enqueueEvent(Topics.ROOM_EVENTS, room.id().toString(), "room.upserted", RoomUpserted.of(room));
+    outbox.enqueueEvent(ROOM_EVENTS, room.id().toString(), "room.upserted", RoomUpserted.of(room)); // ROOM_EVENTS = "pp.room.events"
     return room;
 }
 ```
@@ -114,7 +114,7 @@ class RoomOutbox {
                 .map(ds -> new OutboxRelay(new JdbcTemplate(ds), new TransactionTemplate(new DataSourceTransactionManager(ds)),
                         sender, 100, Duration.ofSeconds(10)))
                 .toList();
-        return new OutboxRelayScheduler(relays, Duration.ofMillis(500));      // one thread, one relay per shard
+        return new OutboxRelayScheduler(relays, Duration.ofMillis(500));      // each relay gets its own thread
     }
 }
 ```
@@ -124,7 +124,7 @@ Use the writer of the shard the change is in, inside that shard's transaction. A
 ## Receive once (inbox)
 
 ```java
-@KafkaListener(topics = Topics.ROOM_EVENTS, groupId = "rs.pp.search")
+@KafkaListener(topics = "pp.room.events", groupId = "rs.pp.search.room-events") // not rs.pp.search: that is the request listener's group
 void onRoomEvent(String json) {
     MessageEnvelope<JsonNode> message = codec.decode(json);
     inbox.processOnce("search-service", message, () -> projection.apply(message.payload()));
@@ -142,6 +142,10 @@ cd Project/Backend && ./mvnw -pl libraries/pp-messaging -am test
 Docker is needed: the integration tests start Kafka 4.1.1 and PostgreSQL 17 with Testcontainers. `OutboxToInboxKafkaTest` is the working sample of the whole path (write in a transaction → relay → Kafka → consumer → inbox, including a duplicate delivery).
 
 ## Known limits
+
+- **PP-09 is not a plain request/reply.** The contract and the C4 diagram publish it through the booking outbox. Do not send it with `RequestReplyClient` (which only matches requests it registered itself); M2-12 decides how its replies are matched and resent.
+- **Internal `pp.*` topics** (such as `pp.room.events`) are not in the Machine 4 provisioning script, which only grants the `rs.*` topics. Where they live is an open point with Team 14 (G3).
+- On JDK 21 a Kafka send can pin its carrier thread while it waits for metadata, up to `producer-max-block`.
 
 - `outbox_event.payload` is `jsonb`, which does not keep the order of the envelope's fields. Consumers must not depend on field order.
 - The relay holds its database transaction (and the lock) while it talks to the broker, about `send-timeout` at most.
