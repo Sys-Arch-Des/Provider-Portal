@@ -23,7 +23,7 @@ x-backend-build: &backend
 services:
   # ---------- Shared infrastructure ----------
   kafka:
-    image: apache/kafka:3.9.1
+    image: apache/kafka:4.1.1
     restart: unless-stopped
     environment:
       KAFKA_NODE_ID: 1
