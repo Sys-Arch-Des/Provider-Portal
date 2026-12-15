@@ -44,6 +44,10 @@ spring:
               predicates:
                 - Path=/api/v1/events/**
 
+pp:
+  gateway:
+    retry-after-seconds: ${GATEWAY_RETRY_AFTER_SECONDS:5}  # Retry-After on a 503 when a service cannot be reached (BE-U07)
+
 eureka:
   client:
     service-url:
