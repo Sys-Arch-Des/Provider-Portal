@@ -46,20 +46,61 @@ public class DiscountPackage {
         // for JPA
     }
 
+    /** A package that is active straight away. */
     public DiscountPackage(UUID packageId, UUID providerId, String name, BigDecimal discountPercent, Instant now) {
+        this(packageId, providerId, name, discountPercent, PackageStatus.ACTIVE, now);
+    }
+
+    /** A new package, either saved as a draft or active straight away. */
+    public DiscountPackage(UUID packageId, UUID providerId, String name, BigDecimal discountPercent,
+                           PackageStatus initialStatus, Instant now) {
+        if (initialStatus == PackageStatus.CANCELLED) {
+            throw new IllegalArgumentException("A new package is DRAFT or ACTIVE");
+        }
         this.packageId = packageId;
         this.providerId = providerId;
         this.name = name;
         this.discountPercent = discountPercent;
-        this.status = PackageStatus.ACTIVE;
+        this.status = initialStatus;
         this.createdAt = now;
         this.updatedAt = now;
     }
 
+    /** Edit a draft. Once a package has started, its name and percentage are fixed. */
+    public void updateDraft(String name, BigDecimal discountPercent, Instant now) {
+        requireStatus(PackageStatus.DRAFT, "Only a draft can be edited");
+        this.name = name;
+        this.discountPercent = discountPercent;
+        this.updatedAt = now;
+    }
+
+    /** Start a draft: from now on rooms can use it and quotes can apply it. */
+    public void start(Instant now) {
+        requireStatus(PackageStatus.DRAFT, "Only a draft can be started");
+        this.status = PackageStatus.ACTIVE;
+        this.updatedAt = now;
+    }
+
+    /** End the package. The row stays, so quotes and bookings that already froze it keep their price. */
     public void cancel(Instant now) {
+        requireStatus(PackageStatus.ACTIVE, "Only an active package can be ended");
         this.status = PackageStatus.CANCELLED;
         this.cancelledAt = now;
         this.updatedAt = now;
+    }
+
+    public boolean isActive() {
+        return status == PackageStatus.ACTIVE;
+    }
+
+    public boolean belongsTo(UUID provider) {
+        return providerId.equals(provider);
+    }
+
+    private void requireStatus(PackageStatus expected, String message) {
+        if (status != expected) {
+            throw new IllegalStateException(message + " (status is " + status + ")");
+        }
     }
 
     public UUID getPackageId() {

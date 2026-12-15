@@ -4,10 +4,56 @@ Premium discount packages and the package each room uses.
 
 | Table | Purpose |
 |---|---|
-| `discount_package` | Name, percentage (more than 0, at most 100), status `ACTIVE` or `CANCELLED`. Cancelling keeps the row, so old quotes can still find the package. |
+| `discount_package` | Name, percentage (more than 0, at most 100, two decimals), status `DRAFT`, `ACTIVE` or `CANCELLED`. Ending a package sets `CANCELLED` and keeps the row, so old quotes can still find it. |
 | `room_policy` | `room_id` is the primary key, so each room has at most one package. `(package_id, provider_id)` is a composite FK to `discount_package`, so a room can only use a package of the same provider. |
 
-Schema: `src/main/resources/db/migration` (Flyway). Hibernate only validates it.
+Schema: `src/main/resources/db/migration` (Flyway). Hibernate only validates it. `V2` adds the `DRAFT` status (M2-15).
+
+## REST API (M2-15)
+
+Reached through the Gateway on `/api/v1/discounts/**`. Every request needs the `X-Provider-Id` header (a UUID). In Sprint 1 the Gateway sets it from a dev account (M2-02); in Sprint 2 its JWE filter sets it from the token. The provider is never taken from the body.
+
+| Method and path | Body | Result |
+|---|---|---|
+| `GET /packages` | | My packages, newest first |
+| `GET /packages/{id}` | | One package |
+| `POST /packages` | `{ name, discountPercent, draft }` | `201`. `draft: true` saves a draft, otherwise the package starts now |
+| `PUT /packages/{id}` | `{ name, discountPercent }` | Save changes to a draft |
+| `POST /packages/{id}/start` | | `DRAFT` → `ACTIVE` |
+| `POST /packages/{id}/end` | | `ACTIVE` → `CANCELLED`, and the rooms that used it lose it |
+| `GET /rooms` | | The package of each of my rooms |
+| `PUT /rooms/{roomId}/package` | `{ packageId }` | Give the room an active package; replaces the one it had |
+| `DELETE /rooms/{roomId}/package` | | `204`. The room has no package any more |
+
+| Status | When |
+|---|---|
+| `400 VALIDATION_ERROR` | Empty name, name over 100 characters, percentage not in (0, 100] or with more than two decimals |
+| `401 UNAUTHORIZED` | No `X-Provider-Id` header |
+| `403 FORBIDDEN` | The package or the room belongs to another provider |
+| `404 NOT_FOUND` | No such package, or the room has no package to remove |
+| `409 PACKAGE_NOT_DRAFT` | Editing or starting a package that is not a draft |
+| `409 PACKAGE_NOT_ACTIVE` | Ending a package that is not active, or giving a room a draft or ended package |
+
+Errors use the contract's shape: `{ "error": { "code", "message", "retryable" } }`.
+
+## Rules
+
+- **Life cycle:** `DRAFT` → `ACTIVE` → `CANCELLED`. Only a draft can be edited, so a started package's name and percentage never change.
+- **One package per room:** `room_policy.room_id` is the primary key. Giving a room another package replaces the old one.
+- **Same provider:** a room can only use an active package of its own provider (service check plus the composite FK).
+- **Ending a package** removes it from its rooms, so new quotes stop using it. Quotes and bookings that already froze its ID and percentage keep their price (PP-08: an accepted booking keeps the quoted amount).
+- **Room ownership:** the service can't yet check that a room ID belongs to the provider, because it has no copy of the rooms. It does stop a provider from changing another provider's room policy. A local room copy from room events (M2-04) can close this in Sprint 2.
+
+### Calculation and eligibility (used by Booking's PP-08 quote)
+
+- **Premium only:** the discount applies only when CP-04 returns `membership = PREMIUM` and `premiumUntil` is later than the quote time. Otherwise the discount is `0` and `discountPackageId` is `null`.
+- **The room needs an active package.** A room with no package, or a package that is not `ACTIVE`, gets no discount.
+- **Minor units:** all amounts are integers in the currency's minor unit (`Money`, contract §1.4).
+  `discountAmount = round_half_up(subtotalAmount × discountPercent / 100)` and `totalAmount = subtotalAmount − discountAmount`.
+  Example: subtotal `13334`, 10 % → `1333.4` → discount `1333`, total `12001`.
+- The quote freezes `discount_package_id` and `discount_percent`, so later changes don't move its price.
+
+The Kafka responder on `pp.discount.request` / `.response` (returns a room's active package and percentage to Booking) comes in a second PR, once `pp-messaging` (M2-10) is merged.
 
 ## Run
 
