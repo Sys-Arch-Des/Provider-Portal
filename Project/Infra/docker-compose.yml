@@ -107,6 +107,21 @@ services:
     <<: *pp-service
     build: { <<: *backend, dockerfile: services/room-service/Dockerfile }
     image: provider-portal/room-service
+    environment:
+      EUREKA_URL: http://discovery:8761/eureka
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      ROOM_DIRECTORY_URL: jdbc:postgresql://postgres:5432/room_directory
+      ROOM_SHARD_VN_URL: jdbc:postgresql://postgres:5432/room_vn
+      ROOM_SHARD_US_URL: jdbc:postgresql://postgres:5432/room_us
+      ROOM_DB_USER: ${POSTGRES_USER}
+      ROOM_DB_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      discovery:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
 
   search-service:
     <<: *pp-service
