@@ -23,6 +23,8 @@ public class PpMessagingProperties {
 
     private final Retry retry = new Retry();
 
+    private final Outbox outbox = new Outbox();
+
     public List<String> getReplyTopics() {
         return replyTopics;
     }
@@ -59,6 +61,10 @@ public class PpMessagingProperties {
         return retry;
     }
 
+    public Outbox getOutbox() {
+        return outbox;
+    }
+
     /** Decision D1: the first send plus {@code maxResends} resends, one per {@code replyTimeout}. */
     public static class Retry {
 
@@ -89,6 +95,62 @@ public class PpMessagingProperties {
 
         public void setReadyTimeout(Duration readyTimeout) {
             this.readyTimeout = readyTimeout;
+        }
+    }
+
+    /**
+     * Outbox, inbox and relay for a service with ONE database. A sharded service leaves {@code enabled} off and wires
+     * one writer, relay and schema migration per shard itself (see the README).
+     */
+    public static class Outbox {
+
+        /** Off by default: a routing DataSource must not get a relay of its own. */
+        private boolean enabled;
+        /** Create the library's tables on start. */
+        private boolean migrateSchema = true;
+        private Duration pollInterval = Duration.ofMillis(500);
+        private int batchSize = 100;
+        /** How long one run waits for the broker's acknowledgements before marking the rows failed. */
+        private Duration sendTimeout = Duration.ofSeconds(10);
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public boolean isMigrateSchema() {
+            return migrateSchema;
+        }
+
+        public void setMigrateSchema(boolean migrateSchema) {
+            this.migrateSchema = migrateSchema;
+        }
+
+        public Duration getPollInterval() {
+            return pollInterval;
+        }
+
+        public void setPollInterval(Duration pollInterval) {
+            this.pollInterval = pollInterval;
+        }
+
+        public int getBatchSize() {
+            return batchSize;
+        }
+
+        public void setBatchSize(int batchSize) {
+            this.batchSize = batchSize;
+        }
+
+        public Duration getSendTimeout() {
+            return sendTimeout;
+        }
+
+        public void setSendTimeout(Duration sendTimeout) {
+            this.sendTimeout = sendTimeout;
         }
     }
 }
