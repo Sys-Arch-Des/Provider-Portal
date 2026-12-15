@@ -75,13 +75,16 @@ class ServiceUnavailableHandler implements WebExceptionHandler {
     private byte[] body() {
         ErrorCode code = ErrorCode.TEMPORARILY_UNAVAILABLE;
         try {
-            return json.writeValueAsBytes(new ErrorBody(code.name(), RETRY_LATER_MESSAGE, code.retryable()));
+            return json.writeValueAsBytes(new ErrorResponse(new ErrorBody(code.name(), RETRY_LATER_MESSAGE, code.retryable())));
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("cannot write the 503 body", e);
         }
     }
 
-    /** The contract's {@code Error} shape (API contract §1.2). */
+    /** The REST error body: {@code { "error": { "code", "message", "retryable" } }} (API contract §1.2, 2.5/2.6 REST errors). */
+    private record ErrorResponse(ErrorBody error) {
+    }
+
     private record ErrorBody(String code, String message, boolean retryable) {
     }
 }

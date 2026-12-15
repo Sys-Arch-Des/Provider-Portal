@@ -2,6 +2,8 @@ package com.roomscanner.pp.gateway.error;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.ConnectException;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
@@ -26,26 +28,31 @@ class ServiceUnavailableTest {
     @Autowired
     private TestRestTemplate rest;
 
+    private final ObjectMapper json = new ObjectMapper();
+
     @Test
-    void noInstanceGivesA503WithRetryAfterAndTheContractError() {
+    void noInstanceGivesA503WithRetryAfterAndTheContractError() throws Exception {
         ResponseEntity<String> response = rest.getForEntity("/api/v1/missing/x", String.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("7");
         assertThat(response.getHeaders().getContentType().toString()).startsWith("application/json");
-        assertThat(response.getBody())
-                .contains("\"code\":\"TEMPORARILY_UNAVAILABLE\"")
-                .contains("\"retryable\":true")
-                .contains("\"message\":");
+        // the exact shape: { "error": { "code", "message", "retryable" } }, nothing else
+        JsonNode body = json.readTree(response.getBody());
+        assertThat(body.fieldNames()).toIterable().containsExactly("error");
+        assertThat(body.get("error").fieldNames()).toIterable().containsExactly("code", "message", "retryable");
+        assertThat(body.at("/error/code").asText()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+        assertThat(body.at("/error/retryable").asBoolean()).isTrue();
+        assertThat(body.at("/error/message").asText()).isNotBlank();
     }
 
     @Test
-    void aRefusedConnectionGivesTheSame503() {
+    void aRefusedConnectionGivesTheSame503() throws Exception {
         ResponseEntity<String> response = rest.getForEntity("/api/v1/refused/x", String.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("7");
-        assertThat(response.getBody()).contains("\"code\":\"TEMPORARILY_UNAVAILABLE\"");
+        assertThat(json.readTree(response.getBody()).at("/error/code").asText()).isEqualTo("TEMPORARILY_UNAVAILABLE");
     }
 
     @Test

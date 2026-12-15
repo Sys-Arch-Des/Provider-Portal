@@ -66,7 +66,7 @@ body="$(curl -s -D "$headers" -o - -w '\n%{http_code}' "$GATEWAY/api/v1/bookings
 check "routed path with no instance" 503 "${body##*$'\n'}"
 check "Retry-After header" 5 "$(awk -F': *' 'tolower($1)=="retry-after"{gsub(/\r/,"",$2); print $2}' "$headers")"
 case "$body" in
-  *'"code":"TEMPORARILY_UNAVAILABLE"'*'"retryable":true'*) check "body is the contract error" ok ok ;;
+  *'{"error":{"code":"TEMPORARILY_UNAVAILABLE"'*'"retryable":true}}'*) check "body is the contract error" ok ok ;;
   *) check "body is the contract error" ok "$body" ;;
 esac
 rm -f "$headers"
