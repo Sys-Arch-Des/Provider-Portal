@@ -46,6 +46,17 @@ describe('app routes', () => {
     expect(within(mainNav()).getByRole('link', { name: 'Profile' }).getAttribute('aria-current')).toBe('page');
   });
 
+  it.each([
+    ['/rooms/new', 'Add a room'],
+    ['/rooms/properties/new', 'Add a property'],
+    ['/rooms/42/edit', 'Edit room'],
+  ])('has a placeholder at %s and keeps Rooms highlighted', async (path, title) => {
+    renderAt(path);
+
+    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeTruthy();
+    expect(within(mainNav()).getByRole('link', { name: 'Rooms' }).getAttribute('aria-current')).toBe('page');
+  });
+
   it('shows Not found for unknown paths, still inside the layout', async () => {
     renderAt('/no-such-page');
 

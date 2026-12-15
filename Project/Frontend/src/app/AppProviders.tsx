@@ -7,6 +7,7 @@ import {
   type MockProfileApi,
   type ProfileApi,
 } from '../features/profile';
+import { RoomServiceProvider, createHttpRoomService, createMockRoomService } from '../features/rooms';
 import { HttpClient } from '../services/http/httpClient';
 import { env } from '../config/env';
 
@@ -25,7 +26,14 @@ function createProfileApi(): ProfileApi {
 }
 
 const profileApi = createProfileApi();
+const roomService = env.useMockApi
+  ? createMockRoomService()
+  : createHttpRoomService(new HttpClient({ baseUrl: env.apiBaseUrl }));
 
 export function AppProviders({ children }: { children: ReactNode }) {
-  return <ProfileApiProvider api={profileApi}>{children}</ProfileApiProvider>;
+  return (
+    <ProfileApiProvider api={profileApi}>
+      <RoomServiceProvider service={roomService}>{children}</RoomServiceProvider>
+    </ProfileApiProvider>
+  );
 }
