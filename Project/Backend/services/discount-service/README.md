@@ -49,8 +49,9 @@ Errors use the contract's shape: `{ "error": { "code", "message", "retryable" } 
 - **Premium only:** the discount applies only when CP-04 returns `membership = PREMIUM` and `premiumUntil` is later than the quote time. Otherwise the discount is `0` and `discountPackageId` is `null`.
 - **The room needs an active package.** A room with no package, or a package that is not `ACTIVE`, gets no discount.
 - **Minor units:** all amounts are integers in the currency's minor unit (`Money`, contract §1.4).
-  `discountAmount = round_half_up(subtotalAmount × discountPercent / 100)` and `totalAmount = subtotalAmount − discountAmount`.
-  Example: subtotal `13334`, 10 % → `1333.4` → discount `1333`, total `12001`.
+  `discountAmount = ceil(subtotalAmount × discountPercent / 100)` (any fraction of a minor unit is rounded up, in the customer's favour) and `totalAmount = subtotalAmount − discountAmount`.
+  Example (contract PP-08 §4.3): subtotal `13334`, 10 % → `1333.4` → discount `1334`, total `12000`.
+  In Java: `subtotal.multiply(percent).divide(BigDecimal.valueOf(100), 0, RoundingMode.CEILING)`.
 - The quote freezes `discount_package_id` and `discount_percent`, so later changes don't move its price.
 
 The Kafka responder on `pp.discount.request` / `.response` (returns a room's active package and percentage to Booking) comes in a second PR, once `pp-messaging` (M2-10) is merged.
