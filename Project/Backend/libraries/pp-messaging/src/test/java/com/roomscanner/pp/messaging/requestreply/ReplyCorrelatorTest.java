@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.roomscanner.pp.messaging.EnvelopeCodec;
 import com.roomscanner.pp.messaging.MessageEnvelope;
 import com.roomscanner.pp.messaging.Reply;
+import com.roomscanner.pp.messaging.ReplyError;
 import java.util.Map;
 import java.util.function.IntSupplier;
 import java.util.concurrent.CompletableFuture;
@@ -46,7 +47,7 @@ class ReplyCorrelatorTest {
 
         assertThat(outcome.join())
                 .isEqualTo(new RequestOutcome.ErrorReply<>(request.correlationId(), 1, 1,
-                        new Reply.MessageError("ROOM_TAKEN", "Room is taken", false)));
+                        new ReplyError("ROOM_TAKEN", "Room is taken", false)));
     }
 
     @Test
@@ -63,7 +64,7 @@ class ReplyCorrelatorTest {
     @Test
     void replyWithBothDataAndErrorIsIgnored() {
         CompletableFuture<RequestOutcome<JsonNode>> outcome = correlator.register(request.correlationId(), REPLY_TYPE, ATTEMPTS_SENT);
-        Reply<Map<String, String>> both = new Reply<>(Map.of("a", "b"), new Reply.MessageError("X", "x", false));
+        Reply<Map<String, String>> both = new Reply<>(Map.of("a", "b"), new ReplyError("X", "x", false));
 
         assertThat(correlator.onReply(replyJson(REPLY_TYPE, both))).isFalse();
         assertThat(outcome).isNotDone();

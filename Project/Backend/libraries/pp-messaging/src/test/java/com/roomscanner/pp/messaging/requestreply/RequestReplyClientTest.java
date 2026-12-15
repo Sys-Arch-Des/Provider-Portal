@@ -8,6 +8,7 @@ import com.roomscanner.pp.messaging.KafkaOperation;
 import com.roomscanner.pp.messaging.KafkaOperations;
 import com.roomscanner.pp.messaging.MessageEnvelope;
 import com.roomscanner.pp.messaging.Reply;
+import com.roomscanner.pp.messaging.ReplyError;
 import com.roomscanner.pp.messaging.RetryPolicy;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Duration;
@@ -85,7 +86,7 @@ class RequestReplyClientTest {
         reply(sender.awaitSends(1).get(0), Reply.failed("ROOM_TAKEN", "Room is taken", false));
 
         assertThat(await(outcome)).isEqualTo(new RequestOutcome.ErrorReply<>(correlationIdOfSends(), 1, 1,
-                new Reply.MessageError("ROOM_TAKEN", "Room is taken", false)));
+                new ReplyError("ROOM_TAKEN", "Room is taken", false)));
     }
 
     @Test
@@ -162,7 +163,7 @@ class RequestReplyClientTest {
         reply(sender.awaitSends(1).get(0), Reply.failed("ROOM_TAKEN", "Room is taken", false));
 
         assertThat(await(rejected)).isEqualTo(new RequestOutcome.ErrorReply<BookingData>("c-error", 1, 1,
-                new Reply.MessageError("ROOM_TAKEN", "Room is taken", false)));
+                new ReplyError("ROOM_TAKEN", "Room is taken", false)));
 
         RequestReplyClient silent = new RequestReplyClient(sender, correlator, codec,
                 new RetryPolicy(0, Duration.ofMillis(50)));

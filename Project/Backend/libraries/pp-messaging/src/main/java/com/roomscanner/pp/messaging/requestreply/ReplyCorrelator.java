@@ -7,7 +7,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.roomscanner.pp.messaging.EnvelopeCodec;
 import com.roomscanner.pp.messaging.EnvelopeCodec.InvalidEnvelopeException;
 import com.roomscanner.pp.messaging.MessageEnvelope;
-import com.roomscanner.pp.messaging.Reply.MessageError;
+import com.roomscanner.pp.messaging.ReplyError;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -111,7 +111,7 @@ public final class ReplyCorrelator {
             return new RequestOutcome.Success<>(reply.correlationId(), attemptsSent, repliedAttempt, payload.get("data"));
         }
         try {
-            MessageError error = codec.convert(payload.get("error"), MessageError.class);
+            ReplyError error = codec.convert(payload.get("error"), ReplyError.class);
             return new RequestOutcome.ErrorReply<>(reply.correlationId(), attemptsSent, repliedAttempt, error);
         } catch (InvalidEnvelopeException e) {
             log.log(WARNING, "Ignoring reply {0} for correlationId {1}: {2}", reply.messageId(), reply.correlationId(), e.getMessage());

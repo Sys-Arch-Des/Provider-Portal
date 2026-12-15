@@ -1,6 +1,6 @@
 package com.roomscanner.pp.messaging.requestreply;
 
-import com.roomscanner.pp.messaging.Reply.MessageError;
+import com.roomscanner.pp.messaging.ReplyError;
 
 /**
  * Result of one logical request (retry decision D1). Callers switch over the three cases; {@code Unknown}
@@ -22,7 +22,7 @@ public sealed interface RequestOutcome<T> {
     }
 
     /** A reply carried {@code {"error": ...}}: a definitive answer from the other portal. */
-    record ErrorReply<T>(String correlationId, int attemptsSent, int repliedAttempt, MessageError error)
+    record ErrorReply<T>(String correlationId, int attemptsSent, int repliedAttempt, ReplyError error)
             implements RequestOutcome<T> {
     }
 
