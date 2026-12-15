@@ -5,6 +5,7 @@ import com.roomscanner.pp.messaging.EnvelopeCodec;
 import com.roomscanner.pp.messaging.KafkaOperation;
 import com.roomscanner.pp.messaging.MessageEnvelope;
 import com.roomscanner.pp.messaging.RetryPolicy;
+import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -44,6 +45,8 @@ public final class RequestReplyClient implements AutoCloseable {
     private final ReplyCorrelator correlator;
     private final EnvelopeCodec codec;
     private final RetryPolicy policy;
+    private final CompletableFuture<Void> ready;
+    private final Duration readyTimeout;
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(runnable -> {
         Thread thread = new Thread(runnable, "pp-messaging-reply-timer");
         thread.setDaemon(true);
@@ -55,10 +58,22 @@ public final class RequestReplyClient implements AutoCloseable {
 
     public RequestReplyClient(EnvelopeSender sender, ReplyCorrelator correlator, EnvelopeCodec codec,
                               RetryPolicy policy) {
+        this(sender, correlator, codec, policy, CompletableFuture.completedFuture(null), Duration.ZERO);
+    }
+
+    /**
+     * @param ready        completes when the reply listener will read replies published from now on. A request made
+     *                     before that waits (up to {@code readyTimeout}), so its reply cannot be missed.
+     * @param readyTimeout after this long the first send goes out anyway, and the normal resends still apply
+     */
+    public RequestReplyClient(EnvelopeSender sender, ReplyCorrelator correlator, EnvelopeCodec codec,
+                              RetryPolicy policy, CompletableFuture<Void> ready, Duration readyTimeout) {
         this.sender = sender;
         this.correlator = correlator;
         this.codec = codec;
         this.policy = policy;
+        this.ready = ready;
+        this.readyTimeout = readyTimeout;
     }
 
     /** Untyped request: the reply's {@code data} stays a JSON tree. */
@@ -110,7 +125,20 @@ public final class RequestReplyClient implements AutoCloseable {
             correlator.expire(correlationId);
             return outcome;
         }
-        transmit(request, first);
+        if (ready.isDone()) {
+            transmit(request, first);
+        } else {
+            // copy(): orTimeout must not complete the listener's own future
+            ready.copy().orTimeout(readyTimeout.toMillis(), TimeUnit.MILLISECONDS).whenComplete((done, failure) -> {
+                if (failure != null) {
+                    log.warn("Reply listener not ready after {}; sending {} anyway (correlationId {})",
+                            readyTimeout, operation.id(), correlationId);
+                }
+                if (inFlight.containsKey(correlationId)) { // not settled or closed while waiting
+                    transmit(request, first);
+                }
+            });
+        }
         return outcome;
     }
 

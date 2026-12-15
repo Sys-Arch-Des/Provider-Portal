@@ -1,0 +1,89 @@
+package com.roomscanner.pp.messaging.requestreply;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.Properties;
+import java.util.concurrent.CompletableFuture;
+import org.apache.kafka.clients.consumer.Consumer;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.common.TopicPartition;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.SmartLifecycle;
+import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.listener.ConsumerAwareRebalanceListener;
+import org.springframework.kafka.listener.ContainerProperties;
+import org.springframework.kafka.listener.KafkaMessageListenerContainer;
+import org.springframework.kafka.listener.MessageListener;
+
+/**
+ * Reads the service's reply topics and hands every record to the {@link ReplyCorrelator}.
+ *
+ * <p>Each instance has its own consumer group and starts at the latest offset, so every instance sees every reply and
+ * keeps only the ones it waits for. A reply nobody waits for is dropped, and the request then ends as UNKNOWN.
+ *
+ * <p>{@link #ready()} completes once partitions are assigned <em>and</em> the position on each is fixed. Only replies
+ * published after that are guaranteed to be read, so {@link RequestReplyClient} holds back its first send until then.
+ */
+public final class ReplyListener implements SmartLifecycle {
+
+    private static final Logger log = LoggerFactory.getLogger(ReplyListener.class);
+
+    private final KafkaMessageListenerContainer<String, String> container;
+    private final CompletableFuture<Void> ready = new CompletableFuture<>();
+
+    public ReplyListener(ConsumerFactory<String, String> consumerFactory, List<String> replyTopics, String groupId,
+                         ReplyCorrelator correlator) {
+        if (replyTopics.isEmpty()) {
+            this.container = null;
+            this.ready.complete(null); // no replies expected, nothing to wait for
+            return;
+        }
+        ContainerProperties properties = new ContainerProperties(replyTopics.toArray(String[]::new));
+        properties.setGroupId(groupId);
+        Properties overrides = new Properties();
+        overrides.setProperty(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "latest");
+        properties.setKafkaConsumerProperties(overrides);
+        properties.setMessageListener((MessageListener<String, String>) record -> correlator.onReply(record.value()));
+        properties.setConsumerRebalanceListener(new ConsumerAwareRebalanceListener() {
+            @Override
+            public void onPartitionsAssigned(Consumer<?, ?> consumer, Collection<TopicPartition> partitions) {
+                if (partitions.isEmpty()) {
+                    return; // e.g. the reply topic does not exist yet
+                }
+                // position() resolves "latest" now; otherwise the offset is fixed on the first poll and a reply
+                // published in between would be skipped.
+                partitions.forEach(consumer::position);
+                if (ready.complete(null)) {
+                    log.info("Reply listener ready on {} ({} partitions, group {})", replyTopics, partitions.size(), groupId);
+                }
+            }
+        });
+        this.container = new KafkaMessageListenerContainer<>(consumerFactory, properties);
+        this.container.setBeanName("ppReplyListener");
+    }
+
+    /** Completes when replies published from now on will be read. Never completes exceptionally. */
+    public CompletableFuture<Void> ready() {
+        return ready;
+    }
+
+    @Override
+    public void start() {
+        if (container != null) {
+            container.start();
+        }
+    }
+
+    @Override
+    public void stop() {
+        if (container != null) {
+            container.stop();
+        }
+    }
+
+    @Override
+    public boolean isRunning() {
+        return container != null && container.isRunning();
+    }
+}
