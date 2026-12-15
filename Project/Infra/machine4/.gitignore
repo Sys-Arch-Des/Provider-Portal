@@ -1,0 +1,2 @@
+# Real values live in .env, never in Git.
+.env

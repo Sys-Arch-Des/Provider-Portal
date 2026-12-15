@@ -1,0 +1,7 @@
+# Local test only: builds the two images from source instead of pulling them.
+#   docker compose -f machine4/pp-compose.yml -f machine4/pp-compose.build.yml --env-file machine4/.env up --build
+services:
+  discovery:
+    build: { context: ../../Backend, dockerfile: infrastructure/discovery/Dockerfile }
+  gateway:
+    build: { context: ../../Backend, dockerfile: infrastructure/gateway/Dockerfile }

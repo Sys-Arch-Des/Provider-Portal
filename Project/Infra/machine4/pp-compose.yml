@@ -1,0 +1,33 @@
+# PP Eureka and PP Gateway on Machine 4 (Team 14's VM, tailnet only). Ports: Gateway 8081, Eureka 8762.
+# Run it as its own Compose project next to Team 14's file, or merge the two services into theirs.
+#   cp machine4/.env.example machine4/.env    # set the tailnet address, image tag and Eureka login
+#   docker compose -f machine4/pp-compose.yml --env-file machine4/.env up -d
+# Both ports are published on the VM's Tailscale address only, never on 0.0.0.0 or a public address.
+
+name: pp-machine4
+
+# Eureka asks for a login (BE-U06); clients send it in the URL.
+x-eureka-url: &eureka-url http://${EUREKA_USERNAME:?set EUREKA_USERNAME}:${EUREKA_PASSWORD:?set EUREKA_PASSWORD}@discovery:8761/eureka
+
+services:
+  discovery:
+    image: ${PP_IMAGE_PREFIX:-ghcr.io/sys-arch-des/provider-portal}/discovery:${PP_IMAGE_TAG:?set PP_IMAGE_TAG}
+    restart: unless-stopped
+    environment:
+      EUREKA_USERNAME: ${EUREKA_USERNAME:?set EUREKA_USERNAME}
+      EUREKA_PASSWORD: ${EUREKA_PASSWORD:?set EUREKA_PASSWORD}
+    ports:
+      - "${MACHINE4_TAILNET_IP:?set MACHINE4_TAILNET_IP}:8762:8761"
+
+  gateway:
+    image: ${PP_IMAGE_PREFIX:-ghcr.io/sys-arch-des/provider-portal}/gateway:${PP_IMAGE_TAG:?set PP_IMAGE_TAG}
+    restart: unless-stopped
+    environment:
+      EUREKA_URL: *eureka-url
+      # The Eureka client logs the whole EUREKA_URL (login included) at INFO while discovery is unreachable.
+      LOGGING_LEVEL_COM_NETFLIX_DISCOVERY_SHARED_TRANSPORT_DECORATOR: WARN
+    depends_on:
+      discovery:
+        condition: service_healthy
+    ports:
+      - "${MACHINE4_TAILNET_IP:?set MACHINE4_TAILNET_IP}:8081:8080"
