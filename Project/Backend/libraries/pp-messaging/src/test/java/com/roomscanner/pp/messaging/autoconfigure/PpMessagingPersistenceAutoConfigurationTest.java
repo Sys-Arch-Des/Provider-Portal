@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -20,6 +21,7 @@ import org.springframework.boot.autoconfigure.jdbc.JdbcTemplateAutoConfiguration
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -61,11 +63,11 @@ class PpMessagingPersistenceAutoConfigurationTest {
         runner().withPropertyValues("pp.messaging.outbox.enabled=true", "pp.messaging.outbox.poll-interval=100ms").run(context -> {
             assertThat(context).hasSingleBean(OutboxWriter.class).hasSingleBean(InboxDeduplicator.class)
                     .hasSingleBean(OutboxRelay.class).hasSingleBean(OutboxRelayScheduler.class);
-            TransactionTemplate transaction = new TransactionTemplate(context.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+            TransactionTemplate transaction = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
             transaction.executeWithoutResult(status ->
                     context.getBean(OutboxWriter.class).enqueueEvent("pp.room.events", "room-9", "room.upserted", Map.of()));
 
-            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
             while (sentKeys.isEmpty() && System.nanoTime() < deadline) {
                 Thread.sleep(50);
             }

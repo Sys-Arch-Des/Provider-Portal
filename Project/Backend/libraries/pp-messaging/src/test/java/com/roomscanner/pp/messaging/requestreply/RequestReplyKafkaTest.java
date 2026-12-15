@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClientConfig;
@@ -66,7 +67,7 @@ class RequestReplyKafkaTest {
                 .on(ASKED, payload -> Reply.ok(Map.of("echo", payload.get("providerId").asText())));
         requestListener = new RequestListener(clients.consumerFactory(), responder, "rs.pp.test-" + UUID.randomUUID());
         requestListener.start();
-        replyListener.ready().get(30, java.util.concurrent.TimeUnit.SECONDS);
+        replyListener.ready().get(30, TimeUnit.SECONDS);
     }
 
     @AfterAll
@@ -85,7 +86,7 @@ class RequestReplyKafkaTest {
     void aRequestIsAnsweredThroughKafkaAndMatchedByCorrelationId() throws Exception {
         try (RequestReplyClient client = client(RetryPolicy.DEFAULT)) {
             RequestOutcome<JsonNode> outcome = client.request(ASKED, "provider-1", Map.of("providerId", "p-1"))
-                    .get(20, java.util.concurrent.TimeUnit.SECONDS);
+                    .get(20, TimeUnit.SECONDS);
 
             assertThat(outcome).isInstanceOfSatisfying(RequestOutcome.Success.class, success -> {
                 assertThat(success.attemptsSent()).isEqualTo(1);
@@ -98,7 +99,7 @@ class RequestReplyKafkaTest {
     void aRequestNobodyAnswersEndsAsUnknownAfterFourSends() throws Exception {
         try (RequestReplyClient client = client(new RetryPolicy(3, Duration.ofMillis(500)))) {
             RequestOutcome<JsonNode> outcome = client.request(UNANSWERED, "room-1", Map.of("roomId", "r-1"))
-                    .get(20, java.util.concurrent.TimeUnit.SECONDS);
+                    .get(20, TimeUnit.SECONDS);
 
             assertThat(outcome).isInstanceOf(RequestOutcome.Unknown.class);
             assertThat(outcome.attemptsSent()).isEqualTo(4);

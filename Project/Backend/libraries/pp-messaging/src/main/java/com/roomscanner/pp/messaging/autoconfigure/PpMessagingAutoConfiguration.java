@@ -34,6 +34,8 @@ import org.springframework.kafka.core.KafkaTemplate;
 @EnableConfigurationProperties(PpMessagingProperties.class)
 public class PpMessagingAutoConfiguration {
 
+    private static final String APPLICATION_NAME = "${spring.application.name:pp-service}";
+
     @Bean
     @ConditionalOnMissingBean
     PpKafkaClients ppKafkaClients(KafkaProperties kafka, ObjectProvider<SslBundles> sslBundles,
@@ -62,12 +64,11 @@ public class PpMessagingAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     ReplyListener ppReplyListener(PpKafkaClients kafka, ReplyCorrelator correlator, PpMessagingProperties properties,
-                                  @Value("${spring.application.name:pp-service}") String applicationName,
+                                  @Value(APPLICATION_NAME) String applicationName,
                                   @Value("${INSTANCE:}") String instance) {
         String groupId = properties.getReplyConsumerGroup();
         if (groupId == null) {
-            // One group per instance: stable when INSTANCE is set (Compose or Eureka instance number), random if not.
-            groupId = applicationName + ".replies." + (instance.isBlank() ? UUID.randomUUID() : instance);
+            groupId = defaultReplyGroup(applicationName, instance);
         }
         return new ReplyListener(kafka.consumerFactory(), properties.getReplyTopics(), groupId, correlator);
     }
@@ -90,11 +91,21 @@ public class PpMessagingAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     RequestListener ppRequestListener(PpKafkaClients kafka, RequestResponder responder, PpMessagingProperties properties,
-                                      @Value("${spring.application.name:pp-service}") String applicationName) {
+                                      @Value(APPLICATION_NAME) String applicationName) {
         String groupId = properties.getRequestConsumerGroup();
         if (groupId == null) {
-            groupId = "rs.pp." + applicationName.replaceFirst("-service$", "");
+            groupId = defaultRequestGroup(applicationName);
         }
         return new RequestListener(kafka.consumerFactory(), responder, groupId);
+    }
+
+    /** One group per instance: stable when INSTANCE is set (Compose or Eureka instance number), random if not. */
+    private static String defaultReplyGroup(String applicationName, String instance) {
+        return applicationName + ".replies." + (instance.isBlank() ? UUID.randomUUID() : instance);
+    }
+
+    /** One group per service, shared by its instances: {@code rs.pp.<app without -service>}. */
+    private static String defaultRequestGroup(String applicationName) {
+        return "rs.pp." + applicationName.replaceFirst("-service$", "");
     }
 }

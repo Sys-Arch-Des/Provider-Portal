@@ -125,21 +125,27 @@ public final class RequestReplyClient implements AutoCloseable {
             correlator.expire(correlationId);
             return outcome;
         }
+        transmitWhenReady(request, first);
+        return outcome;
+    }
+
+    /** Holds the first send until the reply listener is positioned (or {@code readyTimeout} passes). */
+    private void transmitWhenReady(InFlight request, MessageEnvelope<Object> first) {
         if (ready.isDone()) {
             transmit(request, first);
-        } else {
-            // copy(): orTimeout must not complete the listener's own future
-            ready.copy().orTimeout(readyTimeout.toMillis(), TimeUnit.MILLISECONDS).whenComplete((done, failure) -> {
-                if (failure != null) {
-                    log.warn("Reply listener not ready after {}; sending {} anyway (correlationId {})",
-                            readyTimeout, operation.id(), correlationId);
-                }
-                if (inFlight.containsKey(correlationId)) { // not settled or closed while waiting
-                    transmit(request, first);
-                }
-            });
+            return;
         }
-        return outcome;
+        String correlationId = first.correlationId();
+        // copy(): orTimeout must not complete the listener's own future
+        ready.copy().orTimeout(readyTimeout.toMillis(), TimeUnit.MILLISECONDS).whenComplete((done, failure) -> {
+            if (failure != null) {
+                log.warn("Reply listener not ready after {}; sending {} anyway (correlationId {})",
+                        readyTimeout, request.operation.id(), correlationId);
+            }
+            if (inFlight.containsKey(correlationId)) { // not settled or closed while waiting
+                transmit(request, first);
+            }
+        });
     }
 
     private <T> CompletableFuture<RequestOutcome<T>> typed(CompletableFuture<RequestOutcome<JsonNode>> untyped,

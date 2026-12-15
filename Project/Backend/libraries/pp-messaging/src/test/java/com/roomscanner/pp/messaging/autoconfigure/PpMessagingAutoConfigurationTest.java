@@ -2,6 +2,7 @@ package com.roomscanner.pp.messaging.autoconfigure;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.roomscanner.pp.messaging.EnvelopeCodec;
 import com.roomscanner.pp.messaging.requestreply.RequestReplyClient;
 import com.roomscanner.pp.messaging.requestreply.RequestResponder;
 import org.junit.jupiter.api.Test;
@@ -41,7 +42,7 @@ class PpMessagingAutoConfigurationTest {
 
     @Test
     void aServiceCanReplaceTheResponder() {
-        RequestResponder own = new RequestResponder((topic, key, json) -> null, new com.roomscanner.pp.messaging.EnvelopeCodec());
+        RequestResponder own = new RequestResponder((topic, key, json) -> null, new EnvelopeCodec());
         runner.withBean(RequestResponder.class, () -> own)
                 .run(context -> assertThat(context.getBean(RequestResponder.class)).isSameAs(own));
     }

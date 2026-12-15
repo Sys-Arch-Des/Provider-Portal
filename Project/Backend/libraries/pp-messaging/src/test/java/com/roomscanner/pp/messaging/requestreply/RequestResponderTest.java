@@ -11,6 +11,7 @@ import com.roomscanner.pp.messaging.MessageEnvelope;
 import com.roomscanner.pp.messaging.Reply;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
 
@@ -29,14 +30,14 @@ class RequestResponderTest {
     }
 
     private String request(String type, int attempt) {
-        MessageEnvelope<Object> first = MessageEnvelope.request(type, "corr-1", java.util.Map.of("providerId", "p-1"));
+        MessageEnvelope<Object> first = MessageEnvelope.request(type, "corr-1", Map.of("providerId", "p-1"));
         MessageEnvelope<Object> envelope = attempt == 1 ? first : first.resend();
         return codec.encode(envelope);
     }
 
     @Test
     void repliesOnTheReplyTopicEchoingKeyCorrelationIdAndAttempt() {
-        responder.on(OPERATION, payload -> Reply.ok(java.util.Map.of("echo", payload.get("providerId").asText())));
+        responder.on(OPERATION, payload -> Reply.ok(Map.of("echo", payload.get("providerId").asText())));
 
         responder.onRecord("provider-1", request(OPERATION.requestType(), 2)).join();
 

@@ -2,11 +2,13 @@ package com.roomscanner.pp.messaging.requestreply;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.roomscanner.pp.messaging.EnvelopeCodec;
 import com.roomscanner.pp.messaging.KafkaOperations;
 import com.roomscanner.pp.messaging.RetryPolicy;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -38,7 +40,7 @@ class RequestReplyClientReadyGateTest {
     void nothingIsSentUntilTheListenerIsReady() throws Exception {
         CompletableFuture<Void> ready = new CompletableFuture<>();
         try (RequestReplyClient client = client(ready, Duration.ofSeconds(30))) {
-            client.request(KafkaOperations.PP_02_LIST_ROOMS, "k", java.util.Map.of());
+            client.request(KafkaOperations.PP_02_LIST_ROOMS, "k", Map.of());
             Thread.sleep(200);
             assertThat(sentJson).isEmpty();
 
@@ -51,7 +53,7 @@ class RequestReplyClientReadyGateTest {
     @Test
     void aListenerThatNeverGetsReadyDoesNotBlockTheRequestForever() throws Exception {
         try (RequestReplyClient client = client(new CompletableFuture<>(), Duration.ofMillis(300))) {
-            client.request(KafkaOperations.PP_02_LIST_ROOMS, "k", java.util.Map.of());
+            client.request(KafkaOperations.PP_02_LIST_ROOMS, "k", Map.of());
 
             waitForSends(1);
             assertThat(sentJson).hasSize(1);
@@ -62,8 +64,8 @@ class RequestReplyClientReadyGateTest {
     void closingWhileWaitingSettlesTheRequestAndSendsNothing() throws Exception {
         CompletableFuture<Void> ready = new CompletableFuture<>();
         RequestReplyClient client = client(ready, Duration.ofSeconds(30));
-        CompletableFuture<RequestOutcome<com.fasterxml.jackson.databind.JsonNode>> outcome =
-                client.request(KafkaOperations.PP_02_LIST_ROOMS, "k", java.util.Map.of());
+        CompletableFuture<RequestOutcome<JsonNode>> outcome =
+                client.request(KafkaOperations.PP_02_LIST_ROOMS, "k", Map.of());
 
         client.close();
         ready.complete(null);

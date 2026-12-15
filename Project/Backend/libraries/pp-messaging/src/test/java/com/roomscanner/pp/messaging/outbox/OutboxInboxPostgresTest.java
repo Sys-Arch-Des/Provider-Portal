@@ -9,6 +9,7 @@ import com.roomscanner.pp.messaging.MessageEnvelope;
 import com.roomscanner.pp.messaging.inbox.InboxDeduplicator;
 import com.roomscanner.pp.messaging.outbox.OutboxPostgresSupport.Database;
 import com.roomscanner.pp.messaging.schema.MessagingSchema;
+import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
@@ -191,7 +192,7 @@ class OutboxInboxPostgresTest {
         Database database = OutboxPostgresSupport.migratedDatabase(POSTGRES);
         InboxDeduplicator inbox = new InboxDeduplicator(database.jdbc(), database.transaction());
         MessageEnvelope<Map<String, String>> fromCp = new MessageEnvelope<>("cp-msg-0001", "corr-1", "booking.outcome.changed",
-                java.time.Instant.now(), null, Map.of());
+                Instant.now(), null, Map.of());
 
         assertThat(inbox.processOnce("booking-service", fromCp, () -> { })).isTrue();
         assertThat(inbox.processOnce("booking-service", fromCp, () -> { })).isFalse();
