@@ -13,6 +13,8 @@ x-pp-service: &pp-service
   restart: unless-stopped
   environment:
     EUREKA_URL: *eureka-url
+    # The Eureka client logs the whole EUREKA_URL (login included) at INFO while discovery is unreachable.
+    LOGGING_LEVEL_COM_NETFLIX_DISCOVERY_SHARED_TRANSPORT_DECORATOR: WARN
     KAFKA_BOOTSTRAP_SERVERS: kafka:9092
   depends_on:
     discovery:

@@ -57,6 +57,11 @@ eureka:
   instance:
     prefer-ip-address: true
 
+logging:
+  level:
+    # While discovery is unreachable the Eureka client logs the whole EUREKA_URL, login included, at INFO.
+    com.netflix.discovery.shared.transport.decorator: WARN
+
 management:
   endpoints:
     web:
