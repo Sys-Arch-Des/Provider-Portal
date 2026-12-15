@@ -1,8 +1,5 @@
 package com.roomscanner.pp.messaging.requestreply;
 
-import static java.lang.System.Logger.Level.DEBUG;
-import static java.lang.System.Logger.Level.WARNING;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.roomscanner.pp.messaging.EnvelopeCodec;
 import com.roomscanner.pp.messaging.EnvelopeCodec.InvalidEnvelopeException;
@@ -12,6 +9,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.IntSupplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Matches replies to outstanding requests by correlationId and expected reply type (contract §1.3). The first
@@ -22,7 +21,7 @@ import java.util.function.IntSupplier;
  */
 public final class ReplyCorrelator {
 
-    private static final System.Logger log = System.getLogger(ReplyCorrelator.class.getName());
+    private static final Logger log = LoggerFactory.getLogger(ReplyCorrelator.class);
 
     private record Pending(String replyType, IntSupplier attemptsSent,
                            CompletableFuture<RequestOutcome<JsonNode>> future) {
@@ -55,17 +54,17 @@ public final class ReplyCorrelator {
         try {
             reply = codec.decode(json);
         } catch (InvalidEnvelopeException e) {
-            log.log(WARNING, "Ignoring malformed reply: {0}", e.getMessage());
+            log.warn("Ignoring malformed reply: {}", e.getMessage());
             return false;
         }
         Pending waiting = outstanding.get(reply.correlationId());
         if (waiting == null) {
-            log.log(DEBUG, "Ignoring reply {0} for correlationId {1}: no outstanding request here",
+            log.debug("Ignoring reply {} for correlationId {}: no outstanding request here",
                     reply.messageId(), reply.correlationId());
             return false;
         }
         if (!waiting.replyType().equals(reply.type())) {
-            log.log(WARNING, "Ignoring reply {0} for correlationId {1}: expected {2}, received {3}",
+            log.warn("Ignoring reply {} for correlationId {}: expected {}, received {}",
                     reply.messageId(), reply.correlationId(), waiting.replyType(), reply.type());
             return false;
         }
@@ -101,7 +100,7 @@ public final class ReplyCorrelator {
         boolean hasData = payload.has("data");
         boolean hasError = payload.hasNonNull("error");
         if (hasData == hasError) {
-            log.log(WARNING, "Ignoring reply {0} for correlationId {1}: payload must carry exactly one of data or error",
+            log.warn("Ignoring reply {} for correlationId {}: payload must carry exactly one of data or error",
                     reply.messageId(), reply.correlationId());
             return null;
         }
@@ -114,7 +113,7 @@ public final class ReplyCorrelator {
             ReplyError error = codec.convert(payload.get("error"), ReplyError.class);
             return new RequestOutcome.ErrorReply<>(reply.correlationId(), attemptsSent, repliedAttempt, error);
         } catch (InvalidEnvelopeException e) {
-            log.log(WARNING, "Ignoring reply {0} for correlationId {1}: {2}", reply.messageId(), reply.correlationId(), e.getMessage());
+            log.warn("Ignoring reply {} for correlationId {}: {}", reply.messageId(), reply.correlationId(), e.getMessage());
             return null;
         }
     }

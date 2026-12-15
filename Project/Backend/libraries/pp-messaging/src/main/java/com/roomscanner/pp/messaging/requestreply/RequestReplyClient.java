@@ -1,8 +1,5 @@
 package com.roomscanner.pp.messaging.requestreply;
 
-import static java.lang.System.Logger.Level.INFO;
-import static java.lang.System.Logger.Level.WARNING;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.roomscanner.pp.messaging.EnvelopeCodec;
 import com.roomscanner.pp.messaging.KafkaOperation;
@@ -20,6 +17,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Sends a request and waits for the reply matching its correlationId and the operation's reply type
@@ -39,7 +38,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class RequestReplyClient implements AutoCloseable {
 
-    private static final System.Logger log = System.getLogger(RequestReplyClient.class.getName());
+    private static final Logger log = LoggerFactory.getLogger(RequestReplyClient.class);
 
     private final EnvelopeSender sender;
     private final ReplyCorrelator correlator;
@@ -202,13 +201,13 @@ public final class RequestReplyClient implements AutoCloseable {
             return;
         }
         if (policy.canResend(envelope.attempt())) {
-            log.log(INFO, "{0} attempt {1} timed out; resending (correlationId {2})",
+            log.info("{} attempt {} timed out; resending (correlationId {})",
                     request.operation.id(), envelope.attempt(), envelope.correlationId());
             transmit(request, envelope.resend());
             return;
         }
         if (correlator.expire(envelope.correlationId())) {
-            log.log(WARNING, "{0} got no reply after {1} attempts; outcome UNKNOWN, reconcile (correlationId {2})",
+            log.warn("{} got no reply after {} attempts; outcome UNKNOWN, reconcile (correlationId {})",
                     request.operation.id(), envelope.attempt(), envelope.correlationId());
         }
     }
@@ -222,7 +221,7 @@ public final class RequestReplyClient implements AutoCloseable {
     }
 
     private static void logNotSent(KafkaOperation operation, MessageEnvelope<Object> envelope, Throwable failure) {
-        log.log(WARNING, "{0} attempt {1} (correlationId {2}) was not sent: {3}",
+        log.warn("{} attempt {} (correlationId {}) was not sent: {}",
                 operation.id(), envelope.attempt(), envelope.correlationId(), failure.toString());
     }
 
