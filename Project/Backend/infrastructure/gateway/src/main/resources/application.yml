@@ -47,6 +47,8 @@ spring:
 pp:
   gateway:
     retry-after-seconds: ${GATEWAY_RETRY_AFTER_SECONDS:5}  # Retry-After on a 503 when a service cannot be reached (BE-U07)
+    # Only read when the dev profile is active: the test provider every request is treated as coming from.
+    dev-provider-id: ${DEV_PROVIDER_ID:}
 
 eureka:
   client:
