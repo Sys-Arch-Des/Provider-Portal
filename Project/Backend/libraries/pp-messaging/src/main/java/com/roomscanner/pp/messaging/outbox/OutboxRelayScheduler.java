@@ -5,14 +5,15 @@ import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.SmartLifecycle;
 
 /**
- * Runs a service's relays on one daemon thread: every {@code pollInterval} each relay publishes until it has nothing
- * due. A service with one database passes one relay, a sharded service one per shard. A relay that throws does not
- * stop the others, and is tried again at the next tick.
+ * Runs a service's relays, each on a thread of its own: every {@code pollInterval} a relay publishes until it has
+ * nothing more it can send. A service with one database passes one relay, a sharded service one per shard, so a shard
+ * whose broker calls stall cannot hold up the others. A relay that throws is tried again at its next tick.
  */
 public final class OutboxRelayScheduler implements SmartLifecycle {
 
@@ -27,16 +28,18 @@ public final class OutboxRelayScheduler implements SmartLifecycle {
         this.pollInterval = pollInterval;
     }
 
-    /** One pass over every relay; also what the schedule runs. */
+    /** One pass over every relay, one after the other; tests and tools call this, the schedule uses {@link #drain}. */
     public void runOnce() {
-        for (OutboxRelay relay : relays) {
-            try {
-                while (relay.publishPending() > 0) {
-                    // keep going while rows were sent: per-key order lets each run send one row per key
-                }
-            } catch (RuntimeException e) {
-                log.error("Outbox relay failed; the other databases and the next tick are unaffected", e);
+        relays.forEach(this::drain);
+    }
+
+    private void drain(OutboxRelay relay) {
+        try {
+            while (relay.publishPending() > 0) {
+                // keep going while rows were published: per-key order lets each run send one row per key
             }
+        } catch (RuntimeException e) {
+            log.error("Outbox relay failed; the other databases and the next tick are unaffected", e);
         }
     }
 
@@ -45,12 +48,16 @@ public final class OutboxRelayScheduler implements SmartLifecycle {
         if (executor != null) {
             return;
         }
-        executor = Executors.newSingleThreadScheduledExecutor(runnable -> {
-            Thread thread = new Thread(runnable, "pp-messaging-outbox-relay");
+        AtomicInteger threads = new AtomicInteger();
+        executor = Executors.newScheduledThreadPool(Math.max(1, relays.size()), runnable -> {
+            Thread thread = new Thread(runnable, "pp-messaging-outbox-relay-" + threads.incrementAndGet());
             thread.setDaemon(true);
             return thread;
         });
-        executor.scheduleWithFixedDelay(this::runOnce, pollInterval.toMillis(), pollInterval.toMillis(), TimeUnit.MILLISECONDS);
+        for (OutboxRelay relay : relays) {
+            // fixed delay: one relay never overlaps with itself
+            executor.scheduleWithFixedDelay(() -> drain(relay), pollInterval.toMillis(), pollInterval.toMillis(), TimeUnit.MILLISECONDS);
+        }
     }
 
     @Override

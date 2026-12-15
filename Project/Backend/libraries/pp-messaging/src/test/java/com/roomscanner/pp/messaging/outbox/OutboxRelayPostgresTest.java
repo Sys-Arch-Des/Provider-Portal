@@ -8,7 +8,9 @@ import com.roomscanner.pp.messaging.MessageEnvelope;
 import com.roomscanner.pp.messaging.outbox.OutboxPostgresSupport.Database;
 import com.roomscanner.pp.messaging.requestreply.EnvelopeSender;
 import java.sql.Connection;
+import java.sql.Statement;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -53,8 +55,16 @@ class OutboxRelayPostgresTest {
     private record Sent(String topic, String key, String json) {
     }
 
-    private OutboxRelay relay(Database database, FakeSender sender) {
-        return new OutboxRelay(database.jdbc(), database.transaction(), sender, 100, Duration.ofSeconds(5));
+    private OutboxRelay relay(Database database, EnvelopeSender sender) {
+        return relay(database, sender, 100, Duration.ofSeconds(5));
+    }
+
+    private OutboxRelay relay(Database database, EnvelopeSender sender, int batchSize, Duration sendTimeout) {
+        return new OutboxRelay(database.jdbc(), database.transaction(), sender, batchSize, sendTimeout);
+    }
+
+    private static Integer countRows(Database database, String condition) {
+        return database.jdbc().queryForObject("SELECT count(*) FROM outbox_event WHERE " + condition, Integer.class);
     }
 
     private MessageEnvelope<Map<String, String>> enqueue(Database database, String key) {
@@ -120,7 +130,7 @@ class OutboxRelayPostgresTest {
         enqueue(database, "room-1");
         OutboxRelay relay = relay(database, sender);
 
-        List<Long> delays = new CopyOnWriteArrayList<>();
+        List<Long> delays = new ArrayList<>();
         for (int attempt = 0; attempt < 12; attempt++) {
             database.jdbc().update("UPDATE outbox_event SET next_attempt_at = now()");
             relay.publishPending();
@@ -144,7 +154,7 @@ class OutboxRelayPostgresTest {
 
         assertThat(sender.keys()).as("room-1 first row failed, its second row must wait, room-2 goes out")
                 .containsExactly("room-1", "room-2");
-        assertThat(database.jdbc().queryForObject("SELECT count(*) FROM outbox_event WHERE published_at IS NULL", Integer.class)).isEqualTo(2);
+        assertThat(countRows(database, "published_at IS NULL")).isEqualTo(2);
     }
 
     @Test
@@ -181,7 +191,7 @@ class OutboxRelayPostgresTest {
         sender.hanging.add("room-1");
         enqueue(database, "room-1");
 
-        new OutboxRelay(database.jdbc(), database.transaction(), sender, 100, Duration.ofMillis(300)).publishPending();
+        relay(database, sender, 100, Duration.ofMillis(300)).publishPending();
 
         assertThat(database.jdbc().queryForObject("SELECT last_error FROM outbox_event", String.class)).contains("no acknowledgement");
         assertThat(database.jdbc().queryForObject("SELECT published_at IS NULL FROM outbox_event", Boolean.class)).isTrue();
@@ -195,7 +205,7 @@ class OutboxRelayPostgresTest {
 
         try (Connection other = database.dataSource().getConnection()) {
             other.setAutoCommit(false);
-            try (var statement = other.createStatement()) {
+            try (Statement statement = other.createStatement()) {
                 statement.execute("SELECT pg_advisory_xact_lock(hashtext('pp_messaging_outbox_relay'))");
             }
             assertThat(relay(database, sender).publishPending()).isZero();
@@ -214,10 +224,69 @@ class OutboxRelayPostgresTest {
         enqueue(database, "b");
         enqueue(database, "c");
 
-        int sent = new OutboxRelay(database.jdbc(), database.transaction(), sender, 2, Duration.ofSeconds(5)).publishPending();
+        int sent = relay(database, sender, 2, Duration.ofSeconds(5)).publishPending();
 
         assertThat(sent).isEqualTo(2);
         assertThat(sender.keys()).containsExactly("a", "b");
+    }
+
+    // ---- bounds on a run (a slow or dead broker) ----
+
+    @Test
+    void aRunStopsStartingSendsOnceTheSendTimeoutHasPassedAndLeavesTheRestUntouched() {
+        Database database = OutboxPostgresSupport.migratedDatabase(POSTGRES);
+        for (int i = 0; i < 10; i++) {
+            enqueue(database, "room-" + i);
+        }
+        List<String> started = new CopyOnWriteArrayList<>();
+        EnvelopeSender blockingSend = (topic, key, json) -> { // the send call itself blocks, like max.block.ms
+            started.add(key);
+            try {
+                Thread.sleep(200);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return CompletableFuture.completedFuture(null);
+        };
+
+        long begin = System.nanoTime();
+        int published = relay(database, blockingSend, 100, Duration.ofMillis(500)).publishPending();
+        long tookMillis = Duration.ofNanos(System.nanoTime() - begin).toMillis();
+
+        assertThat(started).as("about 500 ms / 200 ms sends, not all ten").hasSizeBetween(2, 4);
+        assertThat(tookMillis).isLessThan(1500);
+        assertThat(published).isEqualTo(started.size());
+        assertThat(countRows(database, "published_at IS NULL AND publish_attempts = 0"))
+                .as("rows that were never started keep zero attempts").isEqualTo(10 - started.size());
+    }
+
+    @Test
+    void whenATopicFailsAtOnceItsOtherRowsAreSkippedForThisRunWithoutCountingAnAttempt() {
+        Database database = OutboxPostgresSupport.migratedDatabase(POSTGRES);
+        for (int i = 0; i < 5; i++) {
+            enqueue(database, "room-" + i);
+        }
+        FakeSender sender = new FakeSender();
+        sender.failing.addAll(Set.of("room-0", "room-1", "room-2", "room-3", "room-4")); // every send fails on return
+
+        int published = relay(database, sender).publishPending();
+
+        assertThat(published).isZero();
+        assertThat(sender.sent).as("only the first row of the topic was tried").hasSize(1);
+        assertThat(countRows(database, "publish_attempts = 0")).isEqualTo(4);
+        assertThat(countRows(database, "publish_attempts = 1")).isEqualTo(1);
+    }
+
+    @Test
+    void aBrokenBrokerEndsTheSchedulersLoopInsteadOfSpinning() {
+        Database database = OutboxPostgresSupport.migratedDatabase(POSTGRES);
+        enqueue(database, "room-1");
+        FakeSender sender = new FakeSender();
+        sender.failing.add("room-1");
+
+        new OutboxRelayScheduler(List.of(relay(database, sender)), Duration.ofSeconds(1)).runOnce();
+
+        assertThat(sender.sent).hasSize(1);
     }
 
     // ---- two shards ----
@@ -232,7 +301,7 @@ class OutboxRelayPostgresTest {
 
         assertThat(relay(vn, sender).publishPending()).isEqualTo(1);
         assertThat(sender.keys()).containsExactly("room-vn");
-        assertThat(us.jdbc().queryForObject("SELECT count(*) FROM outbox_event WHERE published_at IS NULL", Integer.class)).isEqualTo(1);
+        assertThat(countRows(us, "published_at IS NULL")).isEqualTo(1);
 
         new OutboxRelayScheduler(List.of(relay(vn, sender), relay(us, sender)), Duration.ofSeconds(1)).runOnce();
         assertThat(sender.keys()).containsExactly("room-vn", "room-us");

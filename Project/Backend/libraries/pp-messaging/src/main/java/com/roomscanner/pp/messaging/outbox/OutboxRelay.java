@@ -3,7 +3,9 @@ package com.roomscanner.pp.messaging.outbox;
 import com.roomscanner.pp.messaging.requestreply.EnvelopeSender;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -29,8 +31,13 @@ import org.springframework.transaction.support.TransactionTemplate;
  * </ul>
  *
  * The envelope is sent exactly as stored, so a retry keeps the same {@code messageId}, {@code correlationId} and
- * {@code attempt}. The run holds its transaction, and so the lock, while it waits for the broker, at most
- * {@code sendTimeout}.
+ * {@code attempt}.
+ *
+ * <p>A run holds its transaction, and so the lock, while it talks to the broker. {@code sendTimeout} bounds the whole
+ * run, including the time a send call itself blocks (the producer's {@code max.block.ms}): no new send starts once it
+ * has passed, rows not started are left untouched for the next run, and after a topic's first send fails at once
+ * (missing topic, broker down) its other rows are skipped for this run instead of each blocking in turn. A run can
+ * overrun {@code sendTimeout} by at most one send's blocking time, so keep that below it.
  */
 public final class OutboxRelay {
 
@@ -68,6 +75,8 @@ public final class OutboxRelay {
             WHERE seq = ?
             """;
 
+    private static final String ATTEMPTS = "SELECT publish_attempts FROM outbox_event WHERE seq = ?";
+
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
     private final EnvelopeSender sender;
@@ -83,13 +92,16 @@ public final class OutboxRelay {
         this.sendTimeout = sendTimeout;
     }
 
-    /** Publishes what is due. Returns the number of rows sent, so a caller can run again while it is above 0. */
+    /**
+     * Publishes what is due. Returns the number of rows the broker acknowledged, so a caller can run again while it
+     * is above 0; failed or skipped rows do not count, so a broker outage ends the loop instead of spinning.
+     */
     public int publishPending() {
         Integer sent = transaction.execute(status -> {
             if (!Boolean.TRUE.equals(jdbc.queryForObject(LOCK, Boolean.class))) {
                 return 0; // another instance is publishing this database
             }
-            List<Row> rows = jdbc.query(CLAIM, (rs, n) ->
+            List<Row> rows = jdbc.query(CLAIM, (rs, rowNum) ->
                     new Row(rs.getLong("seq"), rs.getString("topic"), rs.getString("aggregate_id"), rs.getString("payload")),
                     batchSize);
             return rows.isEmpty() ? 0 : send(rows);
@@ -98,15 +110,36 @@ public final class OutboxRelay {
     }
 
     private int send(List<Row> rows) {
-        List<CompletableFuture<Void>> futures = new ArrayList<>(rows.size());
-        for (Row row : rows) {
-            futures.add(start(row));
-        }
         long deadline = System.nanoTime() + sendTimeout.toNanos();
-        for (int i = 0; i < rows.size(); i++) {
-            settle(rows.get(i), futures.get(i), deadline);
+        int published = 0;
+        for (Send send : startSends(rows, deadline)) {
+            if (settle(send.row(), send.ack(), deadline)) {
+                published++;
+            }
         }
-        return rows.size();
+        return published;
+    }
+
+    /** Starts a send per row until the deadline; rows not started are left untouched for the next run. */
+    private List<Send> startSends(List<Row> rows, long deadline) {
+        List<Send> started = new ArrayList<>(rows.size());
+        Set<String> failedTopics = new HashSet<>();
+        for (Row row : rows) {
+            if (System.nanoTime() >= deadline) {
+                log.warn("Outbox run hit the send timeout of {}; {} of {} rows left for the next run",
+                        sendTimeout, rows.size() - started.size(), rows.size());
+                break;
+            }
+            if (failedTopics.contains(row.topic())) {
+                continue; // this topic just failed; its other rows wait for the next run, with no attempt counted
+            }
+            CompletableFuture<Void> ack = start(row);
+            if (ack.isCompletedExceptionally()) {
+                failedTopics.add(row.topic());
+            }
+            started.add(new Send(row, ack));
+        }
+        return started;
     }
 
     private CompletableFuture<Void> start(Row row) {
@@ -117,10 +150,12 @@ public final class OutboxRelay {
         }
     }
 
-    private void settle(Row row, CompletableFuture<Void> future, long deadline) {
+    /** @return true if the broker acknowledged the row and it is marked published */
+    private boolean settle(Row row, CompletableFuture<Void> ack, long deadline) {
         try {
-            future.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+            ack.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
             jdbc.update(MARK_PUBLISHED, row.seq());
+            return true;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             markFailed(row, e);
@@ -129,11 +164,12 @@ public final class OutboxRelay {
         } catch (TimeoutException e) {
             markFailed(row, new TimeoutException("no acknowledgement from Kafka within " + sendTimeout));
         }
+        return false;
     }
 
     private void markFailed(Row row, Throwable cause) {
         jdbc.update(MARK_FAILED, cause.toString(), row.seq());
-        Integer attempts = jdbc.queryForObject("SELECT publish_attempts FROM outbox_event WHERE seq = ?", Integer.class, row.seq());
+        Integer attempts = jdbc.queryForObject(ATTEMPTS, Integer.class, row.seq());
         if (attempts != null && attempts >= ERROR_AFTER_ATTEMPTS) {
             log.error("Outbox event {} on {} failed {} times: {}", row.seq(), row.topic(), attempts, cause.toString());
         } else {
@@ -142,5 +178,9 @@ public final class OutboxRelay {
     }
 
     private record Row(long seq, String topic, String key, String payload) {
+    }
+
+    /** A row whose send has started, with the broker's acknowledgement to wait for. */
+    private record Send(Row row, CompletableFuture<Void> ack) {
     }
 }
