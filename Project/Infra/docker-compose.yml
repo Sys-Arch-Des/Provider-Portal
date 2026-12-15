@@ -118,16 +118,6 @@ services:
     build: { <<: *backend, dockerfile: services/booking-service/Dockerfile }
     image: provider-portal/booking-service
 
-  rating-service:
-    <<: *pp-service
-    build: { <<: *backend, dockerfile: services/rating-service/Dockerfile }
-    image: provider-portal/rating-service
-
-  discount-service:
-    <<: *pp-service
-    build: { <<: *backend, dockerfile: services/discount-service/Dockerfile }
-    image: provider-portal/discount-service
-
   pms-service:
     <<: *pp-service
     build: { <<: *backend, dockerfile: services/pms-service/Dockerfile }
@@ -137,6 +127,38 @@ services:
     <<: *pp-service
     build: { <<: *backend, dockerfile: services/event-service/Dockerfile }
     image: provider-portal/event-service
+
+  # Rating and discount are standalone Maven projects for now: their Dockerfiles expect
+  # the service folder as the build context. They use the shared PostgreSQL and no Kafka yet.
+  rating-service:
+    <<: *pp-service
+    build: ../Backend/services/rating-service
+    image: provider-portal/rating-service
+    environment:
+      EUREKA_URL: http://discovery:8761/eureka
+      RATING_DB_URL: jdbc:postgresql://postgres:5432/rating
+      RATING_DB_USER: ${POSTGRES_USER}
+      RATING_DB_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      discovery:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  discount-service:
+    <<: *pp-service
+    build: ../Backend/services/discount-service
+    image: provider-portal/discount-service
+    environment:
+      EUREKA_URL: http://discovery:8761/eureka
+      DISCOUNT_DB_URL: jdbc:postgresql://postgres:5432/discount
+      DISCOUNT_DB_USER: ${POSTGRES_USER}
+      DISCOUNT_DB_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      discovery:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
 
 volumes:
   kafka-data:

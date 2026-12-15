@@ -106,7 +106,7 @@ Its API is created in `app/AppProviders.tsx`, mock or HTTP depending on `VITE_US
 
 ## Docker
 
-`Dockerfile` builds the bundle with Node 22 and serves it with Nginx (`nginx/default.conf.template`):
+`Dockerfile` builds the bundle with Node 24 and serves it with Nginx (`nginx/default.conf.template`):
 
 ```bash
 docker build -t provider-portal/web .                               # mocks on

@@ -4,7 +4,7 @@
 # Build args (baked into the bundle): VITE_API_BASE_URL (default: same origin), VITE_USE_MOCK_API (default: true).
 # Runtime env: API_UPSTREAM, where Nginx forwards /api (default: http://gateway:8080, the compose gateway).
 
-FROM node:22-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
