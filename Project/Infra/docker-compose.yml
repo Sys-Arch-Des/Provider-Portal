@@ -144,6 +144,7 @@ services:
     image: provider-portal/rating-service
     environment:
       EUREKA_URL: *eureka-url
+      LOGGING_LEVEL_COM_NETFLIX_DISCOVERY_SHARED_TRANSPORT_DECORATOR: WARN # this block replaces the shared environment
       RATING_DB_URL: jdbc:postgresql://postgres:5432/rating
       RATING_DB_USER: ${POSTGRES_USER}
       RATING_DB_PASSWORD: ${POSTGRES_PASSWORD}
@@ -159,6 +160,7 @@ services:
     image: provider-portal/discount-service
     environment:
       EUREKA_URL: *eureka-url
+      LOGGING_LEVEL_COM_NETFLIX_DISCOVERY_SHARED_TRANSPORT_DECORATOR: WARN # this block replaces the shared environment
       DISCOUNT_DB_URL: jdbc:postgresql://postgres:5432/discount
       DISCOUNT_DB_USER: ${POSTGRES_USER}
       DISCOUNT_DB_PASSWORD: ${POSTGRES_PASSWORD}
