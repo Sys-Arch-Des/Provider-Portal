@@ -31,6 +31,14 @@ public interface RoomPolicyRepository extends JpaRepository<RoomPolicy, UUID> {
     int upsertForProvider(@Param("roomId") UUID roomId, @Param("packageId") UUID packageId,
                           @Param("providerId") UUID providerId, @Param("assignedAt") Instant assignedAt);
 
+    /**
+     * Removes a room's package only if the room belongs to this provider, in one statement. Returns 0 if there was
+     * nothing of this provider's to remove, so two removals at the same time give one 1 and one 0, never an error.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("delete from RoomPolicy r where r.roomId = :roomId and r.providerId = :providerId")
+    int deleteForProvider(@Param("roomId") UUID roomId, @Param("providerId") UUID providerId);
+
     /** Removes the package from all its rooms; used when the package ends. */
     @Modifying(flushAutomatically = true)
     @Query("delete from RoomPolicy r where r.packageId = :packageId")

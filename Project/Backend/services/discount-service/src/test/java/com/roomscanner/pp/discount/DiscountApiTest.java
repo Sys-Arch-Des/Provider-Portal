@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.roomscanner.pp.discount.repository.RoomPolicyRepository;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -287,6 +288,46 @@ class DiscountApiTest {
     }
 
     @Test
+    void aDoubleClickOnUnassignGivesNoContentThenNotFound() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            clean();
+            String id = createPackage(providerA, "A " + round, "10", false);
+            assign(providerA, room101, id).andExpect(status().isOk());
+
+            List<Integer> statuses = runTogether(() -> unassign(providerA, room101), () -> unassign(providerA, room101));
+
+            assertThat(statuses).containsExactlyInAnyOrder(204, 404);
+            assertThat(policies.findById(room101)).isEmpty();
+        }
+    }
+
+    @Test
+    void editingAndStartingAtOnceNeverLosesTheEdit() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            clean();
+            String id = createPackage(providerA, "Draft " + round, "5", true);
+
+            List<Integer> statuses = runTogether(
+                    () -> mvc.perform(as(providerA, put(BASE + "/packages/" + id)).content(body("Edited", "12.5", false)))
+                            .andReturn().getResponse().getStatus(),
+                    () -> mvc.perform(as(providerA, post(BASE + "/packages/" + id + "/start")))
+                            .andReturn().getResponse().getStatus());
+
+            // Start always wins. The edit either ran first (200, and the started package keeps it) or after (409).
+            assertThat(statuses.get(1)).isEqualTo(200);
+            Map<String, Object> saved = jdbc.queryForMap(
+                    "SELECT name, status FROM discount_package WHERE package_id = ?", UUID.fromString(id));
+            assertThat(saved.get("status")).isEqualTo("ACTIVE");
+            if (statuses.get(0) == 200) {
+                assertThat(saved.get("name")).isEqualTo("Edited");
+            } else {
+                assertThat(statuses.get(0)).isEqualTo(409);
+                assertThat(saved.get("name")).isEqualTo("Draft " + round);
+            }
+        }
+    }
+
+    @Test
     void endingAndAssigningAtOnceNeverLeavesARoomOnAnEndedPackage() throws Exception {
         for (int round = 0; round < 5; round++) {
             clean();
@@ -318,6 +359,10 @@ class DiscountApiTest {
             throws Exception {
         return mvc.perform(as(provider, put(BASE + "/rooms/" + room + "/package"))
                 .content("{\"packageId\":\"" + packageId + "\"}"));
+    }
+
+    private int unassign(UUID provider, UUID room) throws Exception {
+        return mvc.perform(as(provider, delete(BASE + "/rooms/" + room + "/package"))).andReturn().getResponse().getStatus();
     }
 
     /** Starts the calls at the same moment on two threads and returns their HTTP statuses in call order. */

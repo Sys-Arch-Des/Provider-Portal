@@ -21,7 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
  * ({@link DiscountPackageRepository#findByIdForUpdate}). So an edit and a start, or an end and an assign, on the
  * same package run one after the other: the second one sees the new status and gets 409 instead of undoing the
  * first. Assigning a room is one {@code INSERT ... ON CONFLICT} statement, so two assigns at the same time never
- * give a duplicate-key 500 or overwrite another provider's room.
+ * give a duplicate-key 500 or overwrite another provider's room. Removing a room's package is one
+ * {@code DELETE ... WHERE room_id AND provider_id}, so two removals at the same time give 204 and 404.
  */
 @Service
 @Transactional
@@ -105,14 +106,18 @@ public class DiscountService {
         return policies.findById(roomId).orElseThrow();
     }
 
-    /** Remove the package from a room. */
+    /**
+     * Remove the package from a room. The delete checks the provider in the same statement, so a double click gives
+     * {@code 204} then {@code 404} instead of a lock error. If nothing was removed, the reason decides the status:
+     * 403 if another provider's room still has a package, otherwise 404.
+     */
     public void unassignPackage(UUID providerId, UUID roomId) {
-        RoomPolicy policy = policies.findById(roomId)
-                .orElseThrow(() -> DiscountException.notFound("This room has no package"));
-        if (!policy.getProviderId().equals(providerId)) {
-            throw DiscountException.forbidden("This room belongs to another provider");
+        if (policies.deleteForProvider(roomId, providerId) == 0) {
+            if (policies.existsById(roomId)) {
+                throw DiscountException.forbidden("This room belongs to another provider");
+            }
+            throw DiscountException.notFound("This room has no package");
         }
-        policies.delete(policy);
     }
 
     // ---- Helpers ----
