@@ -1,7 +1,7 @@
 package com.roomscanner.pp.messaging;
 
 /**
- * Kafka topic names. {@code rs.*} topics are shared with CP (PP API contract v0.5 §2): PP provisions {@code rs.pp.*},
+ * Kafka topic names. {@code rs.*} topics are shared with CP (PP API contract v0.6 §2): PP provisions {@code rs.pp.*},
  * CP provisions {@code rs.cp.*}. {@code pp.*} topics are internal to PP.
  */
 public final class Topics {

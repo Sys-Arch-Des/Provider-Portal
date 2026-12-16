@@ -1,0 +1,23 @@
+# Kafka settings for a PP service that talks to the shared broker on Machine 4 (Team 14 runs it).
+# Source: Customer-Portal deploy/machine4/team13.md. Reachable only over the squad tailnet, test hours
+# 08:00-01:00 Vietnam time. The password comes from the operator through the approved secret channel:
+# put it in the service's .env as KAFKA_PP_PASSWORD, never in this file or in git.
+#
+# Use as an extra Spring config file, for example SPRING_CONFIG_IMPORT=optional:file:./pp-messaging-machine4.yml
+spring:
+  kafka:
+    bootstrap-servers: machine4:9094
+    properties:
+      security.protocol: SASL_PLAINTEXT          # Tailscale encrypts the path; there is no Kafka TLS layer
+      sasl.mechanism: SCRAM-SHA-512
+      sasl.jaas.config: >-
+        org.apache.kafka.common.security.scram.ScramLoginModule required
+        username="pp" password="${KAFKA_PP_PASSWORD}";
+
+pp:
+  messaging:
+    # One consumer group per independent subscription, always with the rs.pp. prefix (the broker's ACL checks it).
+    # The default is rs.pp.<spring.application.name without -service>; set it only to use another name.
+    # request-consumer-group: rs.pp.booking
+    # Topics this service waits for replies on (the reply topics of the operations it asks):
+    reply-topics: []
