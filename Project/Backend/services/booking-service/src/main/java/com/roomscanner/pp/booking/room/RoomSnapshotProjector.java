@@ -57,7 +57,7 @@ public class RoomSnapshotProjector implements RoomSnapshotApi {
                 ON CONFLICT (room_id) DO UPDATE
                 SET branch_id = excluded.branch_id, source_version = excluded.source_version, updated_at = now()
                 WHERE room_locator.source_version < excluded.source_version
-                """, room.roomId(), room.branchId(), version(room));
+                """, room.roomId(), room.branchId(), room.sourceVersion());
     }
 
     private int upsertSnapshot(ShardId shard, RoomUpserted room) {
@@ -77,11 +77,6 @@ public class RoomSnapshotProjector implements RoomSnapshotApi {
                 """,
                 room.roomId(), room.providerId(), room.branchId(), room.name(), room.status(), room.bookable(),
                 room.availableFrom(), room.availableUntil(), room.quantity(), room.capacity(),
-                room.pricePerNight().amount(), room.pricePerNight().currency(), room.timezone(), version(room));
-    }
-
-    // The tables keep the version as an int; the Room Service counts from 1, so this fails only after 2 billion edits.
-    private static int version(RoomUpserted room) {
-        return Math.toIntExact(room.sourceVersion());
+                room.pricePerNight().amount(), room.pricePerNight().currency(), room.timezone(), room.sourceVersion());
     }
 }

@@ -12,7 +12,7 @@ CREATE INDEX branch_shard_map_shard_idx ON branch_shard_map (shard_id);
 CREATE TABLE room_locator (
     room_id         uuid        PRIMARY KEY,
     branch_id       uuid        NOT NULL REFERENCES branch_shard_map (branch_id),
-    source_version  int         NOT NULL,
+    source_version  bigint      NOT NULL,
     updated_at      timestamptz NOT NULL DEFAULT now()
 );
 

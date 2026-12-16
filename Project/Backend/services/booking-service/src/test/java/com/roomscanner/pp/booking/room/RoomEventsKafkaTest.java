@@ -87,7 +87,7 @@ class RoomEventsKafkaTest extends BookingDatabasesTestSupport {
 
         publish(room, roomEvent(room, branch, "Deluxe Double River View", 5, 3));
         awaitName(room, "Deluxe Double River View");
-        assertThat(snapshot(room)).containsEntry("quantity", 5).containsEntry("source_version", 3);
+        assertThat(snapshot(room)).containsEntry("quantity", 5).containsEntry("source_version", 3L);
     }
 
     private void awaitName(UUID room, String name) {

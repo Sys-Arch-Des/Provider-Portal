@@ -17,7 +17,7 @@ CREATE TABLE room_snapshot (
     price_amount     bigint       NOT NULL CHECK (price_amount >= 0),
     currency         char(3)      NOT NULL,
     timezone         varchar(64)  NOT NULL,
-    source_version   int          NOT NULL,
+    source_version   bigint       NOT NULL,
     updated_at       timestamptz  NOT NULL DEFAULT now(),
     CHECK (available_until IS NULL OR available_from IS NULL OR available_until >= available_from)
 );

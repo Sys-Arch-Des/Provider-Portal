@@ -40,9 +40,10 @@ public record RoomUpserted(
         Objects.requireNonNull(sourceVersion, "sourceVersion");
     }
 
-    public record Money(long amount, String currency) {
+    public record Money(Long amount, String currency) {
 
         public Money {
+            Objects.requireNonNull(amount, "amount");
             Objects.requireNonNull(currency, "currency");
         }
     }

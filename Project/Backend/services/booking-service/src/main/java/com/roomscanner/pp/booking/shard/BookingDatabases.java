@@ -9,6 +9,7 @@ import java.util.Set;
 
 import javax.sql.DataSource;
 
+import com.roomscanner.pp.messaging.schema.MessagingSchema;
 import com.zaxxer.hikari.HikariDataSource;
 import org.flywaydb.core.Flyway;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -29,8 +30,11 @@ public class BookingDatabases implements AutoCloseable {
                     "booking-directory");
             for (BookingDatabaseProperties.ShardConnection shard : properties.shards()) {
                 ShardId id = ShardId.of(shard.id());
-                shards.put(id, migrated(shard.connection(), properties.pool(), "classpath:db/shard",
-                        "booking-shard-" + shard.id()));
+                JdbcTemplate database = migrated(shard.connection(), properties.pool(), "classpath:db/shard",
+                        "booking-shard-" + shard.id());
+                // Outbox and inbox of this shard: the event row must be in the same database as the change.
+                MessagingSchema.migrate(database.getDataSource());
+                shards.put(id, database);
             }
         } catch (RuntimeException e) {
             close(); // do not leave the pools of the databases that did start

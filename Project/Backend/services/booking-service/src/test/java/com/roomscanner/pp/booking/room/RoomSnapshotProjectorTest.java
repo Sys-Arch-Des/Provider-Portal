@@ -65,7 +65,7 @@ class RoomSnapshotProjectorTest extends BookingDatabasesTestSupport {
         assertThat(snapshot(router.shardForRoom(room)))
                 .containsEntry("name", "Deluxe Double River View")
                 .containsEntry("quantity", 5)
-                .containsEntry("source_version", 2);
+                .containsEntry("source_version", 2L);
         assertThat(locatorVersion()).isEqualTo(2);
     }
 
@@ -105,9 +105,9 @@ class RoomSnapshotProjectorTest extends BookingDatabasesTestSupport {
                 "SELECT name, quantity, source_version, updated_at FROM room_snapshot WHERE room_id = ?", room);
     }
 
-    private int locatorVersion() {
+    private long locatorVersion() {
         return DATABASES_UNDER_TEST.directory().queryForObject(
-                "SELECT source_version FROM room_locator WHERE room_id = ?", Integer.class, room);
+                "SELECT source_version FROM room_locator WHERE room_id = ?", Long.class, room);
     }
 
     private int branchCount() {

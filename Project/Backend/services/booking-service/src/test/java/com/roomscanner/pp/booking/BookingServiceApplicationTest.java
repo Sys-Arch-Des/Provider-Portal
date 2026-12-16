@@ -2,6 +2,9 @@ package com.roomscanner.pp.booking;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.HashSet;
+import java.util.Set;
+
 import com.roomscanner.pp.booking.shard.BookingDatabaseProperties;
 import com.roomscanner.pp.booking.shard.BookingDatabases;
 import com.roomscanner.pp.booking.shard.ShardId;
@@ -41,17 +44,26 @@ class BookingServiceApplicationTest extends BookingDatabasesTestSupport {
     @Test
     void startsWithTwoMigratedShardsAndADirectoryAndReportsUp() {
         assertThat(databases.shardIds()).containsExactly(SHARD_1, SHARD_2);
-        assertThat(bookingTables(databases.directory())).isEqualTo(6);
+        assertThat(tables(databases.directory())).contains("branch_shard_map", "room_locator", "booking_locator",
+                "order_locator", "command_dispatch", "customer_booking_index");
         for (ShardId shard : databases.shardIds()) {
-            assertThat(bookingTables(databases.shard(shard))).isEqualTo(10);
+            assertThat(tables(databases.shard(shard))).contains("room_snapshot", "room_inventory_day", "booking_quote",
+                    "quote_hold_night", "booking", "order_decision", "payment", "payment_operation",
+                    "booking_status_history", "cancellation_command");
         }
         assertThat(health.health().getStatus()).isEqualTo(Status.UP);
     }
 
-    private static int bookingTables(JdbcTemplate database) {
-        return database.queryForObject("""
-                SELECT count(*) FROM information_schema.tables
-                WHERE table_schema = 'public' AND table_name <> 'flyway_schema_history'
-                """, Integer.class);
+    @Test
+    void everyShardHasTheOutboxAndInboxOfPpMessaging() {
+        for (ShardId shard : databases.shardIds()) {
+            assertThat(tables(databases.shard(shard))).contains("outbox_event", "inbox_message");
+        }
+        assertThat(tables(databases.directory())).doesNotContain("outbox_event");
+    }
+
+    private static Set<String> tables(JdbcTemplate database) {
+        return new HashSet<>(database.queryForList(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'", String.class));
     }
 }
