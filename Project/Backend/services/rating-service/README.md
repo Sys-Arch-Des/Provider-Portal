@@ -13,7 +13,21 @@ Schema: `src/main/resources/db/migration` (Flyway). Hibernate only validates it.
 The outbox for `pp.rating.events` (rating changes for Search) is added with the shared
 `pp-messaging` library (M2-10), so its table matches the library.
 
-## Run
+## Run and deploy
+
+Deployment facts for the Azure machines (#104, M2-26):
+
+| | |
+|---|---|
+| Machine | `pp-m2` |
+| Image | `Dockerfile` in this folder, built on its own (not in the parent pom yet): `docker build -t provider-portal/rating-service Project/Backend/services/rating-service` |
+| Port and health check | `8087`, `GET /actuator/health` (the image's `HEALTHCHECK` waits for `"status":"UP"`) |
+| Database | `rating` on the shared PostgreSQL, created by `Project/Infra/postgres/init-databases.sql`; tables `rating_request` and `provider_rating_cache` created by Flyway (V1) |
+| Kafka | None yet |
+| Memory | About 412 MiB idle (`docker stats`, no limit); suggested `mem_limit: 768m` |
+| Depends on | PostgreSQL healthy; Eureka (Machine 4) to register |
+
+### Run locally
 
 ```bash
 ../../mvnw -B verify # tests start PostgreSQL with Testcontainers (Docker needed)
@@ -21,10 +35,14 @@ docker compose -f ../../../Infra/docker-compose.rating-discount.yml --env-file .
 curl http://localhost:8087/actuator/health
 ```
 
-| Variable | Default |
-|---|---|
-| `RATING_DB_URL` | `jdbc:postgresql://localhost:5432/rating` |
-| `RATING_DB_USER` | `rating` |
-| `RATING_DB_PASSWORD` | (empty) |
-| `EUREKA_ENABLED` / `EUREKA_URL` | `true` / `http://localhost:8761/eureka/` |
-| `SERVER_PORT` | `8087` |
+It works when the health check returns `{"status":"UP"}`.
+
+| Variable | Default | Secret |
+|---|---|---|
+| `RATING_DB_URL` | `jdbc:postgresql://localhost:5432/rating` | |
+| `RATING_DB_USER` | `rating` | |
+| `RATING_DB_PASSWORD` | (empty) | yes |
+| `EUREKA_ENABLED` / `EUREKA_URL` | `true` / `http://localhost:8761/eureka/` | `EUREKA_URL` holds the Eureka login |
+| `SERVER_PORT` | `8087` | |
+
+Secrets go to the machine's `.env` through the private channel, never into Git, issues or PRs.
