@@ -1,0 +1,88 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { RouterProvider, createMemoryRouter } from 'react-router';
+import { describe, expect, it } from 'vitest';
+import { RoomServiceProvider, createMockRoomService, type RoomService } from '../features/rooms';
+import { RoomsPage } from './RoomsPage';
+
+function renderPage(overrides: Partial<RoomService> = {}) {
+  const router = createMemoryRouter(
+    [
+      { path: '/rooms', element: <RoomsPage /> },
+      { path: '*', element: <p>other page</p> },
+    ],
+    { initialEntries: ['/rooms'] },
+  );
+  render(
+    <RoomServiceProvider service={{ ...createMockRoomService(0), ...overrides }}>
+      <RouterProvider router={router} />
+    </RoomServiceProvider>,
+  );
+  return router;
+}
+
+describe('RoomsPage', () => {
+  it('opens the edit page of the clicked room, and Back returns to the same property', async () => {
+    const user = userEvent.setup();
+    const router = renderPage();
+
+    await user.click(await screen.findByRole('tab', { name: /^Old Town.*Hoi An 12$/ }));
+    await user.click(screen.getByRole('link', { name: /Courtyard Twin.*sleeps 2/ }));
+    expect(router.state.location.pathname).toBe('/rooms/courtyard-twin/edit');
+
+    await router.navigate(-1);
+    const tab = await screen.findByRole('tab', { name: /^Old Town.*Hoi An 12$/ });
+    expect(tab.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('shows the facilities of the room being pointed at', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    const first = await screen.findByRole('complementary', { name: 'Deluxe Double summary' });
+    expect(within(first).getByRole('link', { name: 'Kitchen (off)' })).toBeTruthy();
+
+    await user.hover(screen.getByRole('link', { name: /River View Double.*sleeps 2/ }));
+    const second = screen.getByRole('complementary', { name: 'River View Double summary' });
+    expect(within(second).getByRole('link', { name: 'Kitchen (on)' })).toBeTruthy();
+  });
+
+  it('does not invent booked nights when there are none to show', async () => {
+    renderPage({ getOccupancy: async () => null });
+
+    expect(await screen.findAllByText('Bookings not available yet')).toHaveLength(3);
+    expect(screen.queryByText('New request')).toBeNull();
+  });
+
+  it('sums up tonight in words for phones', async () => {
+    renderPage();
+
+    expect((await screen.findByRole('link', { name: /Deluxe Double.*sleeps/ })).textContent).toContain('10 rooms · 4 booked tonight');
+    expect(screen.getByRole('link', { name: /River View Double.*sleeps/ }).textContent).toContain('6 rooms · 1 new request');
+    expect(screen.getByRole('link', { name: /Garden Twin.*sleeps/ }).textContent).toContain('8 rooms · all free');
+  });
+
+  it('lists the archived rooms of the open property, read-only', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    const archive = await screen.findByRole('region', { name: 'Archived rooms' });
+    expect(within(archive).getByText('Attic Twin')).toBeTruthy();
+    expect(within(archive).queryByRole('link')).toBeNull();
+
+    await user.click(screen.getByRole('tab', { name: /Old Town/ }));
+    expect(screen.getByText('No archived rooms in this property.')).toBeTruthy();
+  });
+
+  it('keeps the archive visible when every room is archived, and says when it is unavailable', async () => {
+    renderPage({ listRooms: async () => [], listArchivedRooms: async () => null });
+
+    expect(await screen.findByText('This property has no rooms yet.')).toBeTruthy();
+    expect(screen.getByText('Archived rooms are not available right now.')).toBeTruthy();
+  });
+
+  it('says so when the provider has no properties', async () => {
+    renderPage({ listBranches: async () => [] });
+    expect(await screen.findByText(/You have no properties yet/)).toBeTruthy();
+  });
+});
