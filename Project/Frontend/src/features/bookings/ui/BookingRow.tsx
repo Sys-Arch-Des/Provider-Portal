@@ -21,8 +21,11 @@ function State({ booking, tab, now }: { booking: BookingListItem; tab: BookingTa
       );
     case 'checked-out':
       return <Status tone="muted">Checked out</Status>;
-    case 'archived':
-      return <Status tone="muted">Archived {timeAgo(booking.archivedAt ?? booking.receivedAt, now, booking.propertyTimeZone)}</Status>;
+    case 'archived': {
+      const when = timeAgo(booking.archivedAt ?? booking.receivedAt, now, booking.propertyTimeZone);
+      // "Archived yesterday", not "Archived Yesterday": the word is capitalised only at the start of a sentence.
+      return <Status tone="muted">Archived {when === 'Yesterday' ? 'yesterday' : when}</Status>;
+    }
   }
 }
 
@@ -72,9 +75,12 @@ export function BookingRow({ booking, tab, now }: { booking: BookingListItem; ta
       <div className="bk-row__state">
         <State booking={booking} tab={tab} now={now} />
       </div>
-      <div className="bk-row__actions">
-        <Actions tab={tab} guest={guestName(booking)} />
-      </div>
+      {/* Only rows with buttons get the area, so the other rows have no empty space under them. */}
+      {(tab === 'new' || tab === 'archived') && (
+        <div className="bk-row__actions">
+          <Actions tab={tab} guest={guestName(booking)} />
+        </div>
+      )}
     </li>
   );
 }

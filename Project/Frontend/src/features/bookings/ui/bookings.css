@@ -1,5 +1,6 @@
 /* Page-specific styles for Bookings (Figma 2.6 New requests; mobile: M · 2.6 New requests).
- *   >= 768px   table: Check-in 110 · Guest flex · Property 210 · Total 150 · Received 120 · Actions 200, gap 20
+ *   >= 1280px  table: Check-in 110 · Guest flex · Property 210 · Total 150 · Received 120 · Actions 200, gap 20
+ *   768-1279px the same columns without the actions column, which goes on a line of its own
  *   <= 767px   cards: date and guest on top, total and status under them, the actions on the last line
  */
 .bk-page { font-family: var(--pp-font-text); }
@@ -34,7 +35,9 @@
 
 .bk-footer { margin: 14px 0 0; padding-top: 14px; border-top: 1px solid var(--pp-border-subtle); font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-ink-soft); }
 
-@media (max-width: 1023px) {
+/* The full table needs about 1190 px; just above 1024 px its guest column was 73 px wide. Below 1280 px the actions
+ * go on their own line and the guest column keeps the room. */
+@media (max-width: 1279px) {
   .bk-list__head, .bk-row { grid-template-columns: 96px minmax(0, 1fr) 150px 130px 100px; }
   .bk-row__actions { grid-column: 2 / -1; padding-top: 10px; }
 }

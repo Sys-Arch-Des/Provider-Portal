@@ -35,7 +35,8 @@ public abstract class BookingDatabasesTestSupport {
 
     protected static void emptyAllTables() {
         truncate(DATABASES_UNDER_TEST.directory(),
-                "customer_booking_index, command_dispatch, order_locator, booking_locator, room_locator, branch_shard_map");
+                "room_event_failure, customer_booking_index, command_dispatch, order_locator, booking_locator, room_locator, "
+                        + "branch_shard_map");
         for (ShardId shard : DATABASES_UNDER_TEST.shardIds()) {
             truncate(DATABASES_UNDER_TEST.shard(shard),
                     "cancellation_command, booking_status_history, payment_operation, payment, "
