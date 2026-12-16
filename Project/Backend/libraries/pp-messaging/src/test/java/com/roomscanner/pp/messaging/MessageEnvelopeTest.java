@@ -1,6 +1,7 @@
 package com.roomscanner.pp.messaging;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.roomscanner.pp.common.error.ErrorCode;
 import org.junit.jupiter.api.Test;
@@ -29,10 +30,33 @@ class MessageEnvelopeTest {
     }
 
     @Test
-    void eventsHaveNoCorrelationOrAttempt() {
-        MessageEnvelope<String> event = MessageEnvelope.event("booking.outcome.changed", "payload");
+    void eventsAlwaysCarryACorrelationIdAndNoAttempt() {
+        MessageEnvelope<String> linked = MessageEnvelope.event("booking.outcome.changed", "corr-1", "payload");
+        MessageEnvelope<String> unlinked = MessageEnvelope.event("booking.outcome.changed", "payload");
 
-        assertThat(event.correlationId()).isNull();
-        assertThat(event.attempt()).isNull();
+        assertThat(linked.correlationId()).isEqualTo("corr-1");
+        assertThat(unlinked.correlationId()).isNotBlank();
+        assertThat(linked.attempt()).isNull();
+        assertThat(unlinked.attempt()).isNull();
+    }
+
+    @Test
+    void requestUnderAKnownCorrelationIdStartsAtAttemptOne() {
+        MessageEnvelope<String> request = MessageEnvelope.request("booking.quote.request", "corr-1", "payload");
+
+        assertThat(request.correlationId()).isEqualTo("corr-1");
+        assertThat(request.attempt()).isEqualTo(1);
+    }
+
+    @Test
+    void resendOfAnEnvelopeWithoutAttemptCountsFromOne() {
+        MessageEnvelope<String> event = MessageEnvelope.event("booking.outcome.changed", "corr-1", "payload");
+
+        assertThat(event.resend().attempt()).isEqualTo(2);
+    }
+
+    @Test
+    void okReplyRejectsNullData() {
+        assertThatThrownBy(() -> Reply.ok(null)).isInstanceOf(NullPointerException.class);
     }
 }

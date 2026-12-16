@@ -1,7 +1,8 @@
-/* Shared UI styles (FE-M01). Values come from src/styles/tokens.css; override via the className props or the tokens. */
+/* Shared UI styles (FE-M01). Values come from src/styles/tokens.css; override via the className props or the tokens.
+ * Type follows the Figma ramp: Inter for brand/nav/buttons/section titles, Funnel Sans for text, Funnel Display for titles. */
 
 .ui-btn {
-  font: inherit; font-size: 1rem; font-weight: 500; cursor: pointer;
+  font-family: var(--pp-font-ui); font-size: var(--e-type-button-size); line-height: var(--e-type-button-line); font-weight: 500; cursor: pointer;
   padding: 0.75rem 1.4rem; border-radius: var(--pp-radius); border: 1px solid var(--pp-border);
   background: var(--pp-surface); color: var(--pp-ink);
 }
@@ -15,10 +16,10 @@
   outline: 2px solid var(--pp-focus); outline-offset: 2px;
 }
 
-.ui-field { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
-.ui-field__label { font-size: 0.85rem; font-weight: 500; color: var(--pp-ink); padding: 0; }
+.ui-field { display: flex; flex-direction: column; gap: var(--pp-space-xs); min-width: 0; }
+.ui-field__label { font-family: var(--pp-font-text); font-size: var(--e-type-label-size); line-height: var(--e-type-label-line); font-weight: 500; color: var(--pp-ink); padding: 0; }
 .ui-field__input {
-  font: inherit; font-size: 1rem; color: var(--pp-ink);
+  font-family: var(--pp-font-text); font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--pp-ink);
   padding: 0.85rem 0.9rem; background: var(--pp-surface);
   border: 1px solid var(--pp-border); border-radius: var(--pp-radius); width: 100%; box-sizing: border-box;
 }
@@ -26,18 +27,60 @@
 .ui-field__input::placeholder { color: var(--pp-ink-soft); opacity: 0.7; }
 .ui-field__select { appearance: none; background-image: none; }
 .ui-field--error .ui-field__input { border-color: var(--pp-danger); }
-.ui-field__hint { margin: 0; font-size: 0.8rem; color: var(--pp-ink-soft); }
-.ui-field__error { margin: 0; font-size: 0.8rem; color: var(--pp-danger); }
+.ui-field__hint { margin: 0; font-family: var(--pp-font-text); font-size: var(--e-type-caption-size); line-height: var(--e-type-caption-line); color: var(--pp-ink-soft); }
+.ui-field__error { margin: 0; font-family: var(--pp-font-text); font-size: var(--e-type-caption-size); line-height: var(--e-type-caption-line); color: var(--pp-danger); }
 
 .ui-chips { border: 0; padding: 0; margin: 0; }
-.ui-chips__row { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.6rem; }
+.ui-chips__row { display: flex; flex-wrap: wrap; gap: var(--pp-space-xs); margin-top: var(--pp-space-xs); }
 .ui-chip {
-  font: inherit; font-size: 0.95rem; cursor: pointer; padding: 0.6rem 1rem;
+  font-family: var(--pp-font-ui); font-size: var(--e-type-button-size); line-height: var(--e-type-button-line); cursor: pointer; padding: 0.6rem 1rem;
   background: transparent; color: var(--pp-ink-soft);
   border: 1px solid var(--pp-border); border-radius: var(--pp-radius);
 }
 .ui-chip--selected { background: var(--pp-primary); border-color: var(--pp-primary); color: var(--pp-primary-ink); }
 .ui-chip:disabled { cursor: not-allowed; opacity: 0.6; }
+
+/* App shell: header, routed page, phone tab bar. */
+.ui-shell { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+.ui-shell__main { flex: 1; min-width: 0; }
+
+/* Generic page (placeholders and simple pages); feature pages bring their own layout. */
+.ui-page {
+  max-width: var(--pp-content-max); margin: 0 auto;
+  padding: clamp(1.5rem, 4vw, 3.5rem) var(--pp-gutter) 4rem; color: var(--pp-text);
+}
+.ui-page__heading { display: flex; flex-direction: column; gap: var(--pp-space-sm); }
+/* Figma page title: Funnel Display 42/1, -3.5 %; scales down to 32px on phones. */
+.ui-page__title { font-family: var(--pp-font-display); font-size: clamp(32px, 1.4rem + 2.2vw, var(--e-type-title-size)); line-height: var(--e-type-title-line); letter-spacing: var(--e-type-title-tracking); font-weight: 500; color: var(--pp-ink); margin: 0; }
+.ui-page__lede { margin: 0; color: var(--pp-ink-soft); }
+.ui-page__lede a, .ui-link-list a { color: var(--pp-ink); text-underline-offset: 3px; }
+.ui-link-list { list-style: none; margin: 1.5rem 0 0; padding: 0; border-top: 1px solid var(--pp-border-subtle); }
+.ui-link-list a {
+  display: flex; align-items: center; min-height: 56px; font-family: var(--pp-font-text); font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); text-decoration: none;
+  border-bottom: 1px solid var(--pp-border-subtle);
+}
+
+/* Phone tab bar (Figma 63:149): fixed to the bottom, phones only. */
+.ui-tabbar { display: none; }
+@media (max-width: 767px) {
+  .ui-shell__main { padding-bottom: calc(var(--pp-tabbar-height) + env(safe-area-inset-bottom)); }
+  .ui-tabbar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+    height: var(--pp-tabbar-height); padding-bottom: env(safe-area-inset-bottom);
+    background: var(--pp-surface); border-top: 1px solid var(--pp-border-subtle);
+  }
+  .ui-tabbar__item {
+    position: relative; display: flex; align-items: center; justify-content: center; min-width: 0;
+    font-family: var(--pp-font-ui); font-size: var(--e-type-nav-size); line-height: var(--e-type-nav-line); color: var(--pp-ink-soft); text-decoration: none; white-space: nowrap;
+  }
+  .ui-tabbar__item[aria-current='page'] { color: var(--pp-accent-ink); font-weight: 600; }
+  .ui-tabbar__item[aria-current='page']::before {
+    content: ''; position: absolute; top: 0; left: 50%; width: 28px; height: 3px;
+    transform: translateX(-50%); background: var(--pp-accent);
+  }
+  .ui-tabbar__item:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: -4px; }
+}
 
 /* Header content lines up with the page content (same max width and gutter). */
 .ui-header {
@@ -45,7 +88,7 @@
   padding: 0 max(var(--pp-gutter), calc((100% - var(--pp-content-max)) / 2));
   background: var(--pp-surface); border-bottom: 1px solid var(--pp-border-subtle); color: var(--pp-ink);
 }
-.ui-header__brand { flex: none; font-weight: 600; font-size: 1.15rem; color: inherit; text-decoration: none; white-space: nowrap; }
+.ui-header__brand { flex: none; font-family: var(--pp-font-ui); font-size: var(--e-type-brand-size); line-height: var(--e-type-brand-line); font-weight: 600; color: inherit; text-decoration: none; white-space: nowrap; }
 .ui-header__brand span { font-weight: 400; color: var(--pp-ink-soft); }
 /* The nav scrolls sideways instead of wrapping or pushing the page wider. */
 .ui-header nav {
@@ -54,11 +97,11 @@
 }
 .ui-header nav::-webkit-scrollbar { display: none; }
 .ui-header nav a {
-  display: flex; align-items: center; flex: none; white-space: nowrap;
+  display: flex; align-items: center; flex: none; white-space: nowrap; font-family: var(--pp-font-ui); font-size: var(--e-type-nav-size); line-height: var(--e-type-nav-line);
   color: var(--pp-ink-soft); text-decoration: none; border-bottom: 3px solid transparent;
 }
 .ui-header nav a[aria-current='page'] { color: var(--pp-ink); font-weight: 600; border-bottom-color: var(--pp-accent); }
-.ui-header__property { color: var(--pp-ink); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ui-header__property { font-family: var(--pp-font-text); font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-ink); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Burger button: phones only. */
 .ui-header__menu {
   display: none; flex: none; align-items: center; justify-content: center;
@@ -70,14 +113,14 @@
 /* Tablets: brand + property on the first row, the nav on its own scrollable row. */
 @media (min-width: 768px) and (max-width: 1023px) {
   .ui-header { flex-wrap: wrap; height: auto; column-gap: 1rem; row-gap: 0; padding-top: 0.75rem; }
-  .ui-header__property { flex: 1; text-align: right; font-size: 0.9rem; }
+  .ui-header__property { flex: 1; text-align: right; }
   .ui-header nav { order: 1; flex-basis: 100%; height: 44px; margin-top: 0.25rem; }
 }
 
 /* Phones: brand, property and a burger button; the nav opens as a panel under the header. */
 @media (max-width: 767px) {
-  .ui-header { gap: 0.75rem; }
-  .ui-header__property { flex: 1; text-align: right; font-size: 0.95rem; }
+  .ui-header { gap: var(--pp-space-sm); }
+  .ui-header__property { flex: 1; text-align: right; }
   .ui-header__menu { display: flex; }
   .ui-header nav {
     display: none; position: absolute; top: 100%; left: 0; right: 0; z-index: 20;
@@ -88,7 +131,7 @@
   }
   .ui-header[data-menu-open] nav { display: flex; }
   .ui-header nav a {
-    min-height: 48px; font-size: 1.05rem;
+    min-height: 48px; font-size: var(--e-type-body-size); line-height: var(--e-type-body-line);
     border-bottom: 0; border-left: 3px solid transparent; padding-left: 0.75rem;
   }
   .ui-header nav a[aria-current='page'] { border-left-color: var(--pp-accent); }

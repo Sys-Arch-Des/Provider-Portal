@@ -1,3 +1,5 @@
+import type { Money } from '../../utils/money';
+
 // Shapes and constants for the Provider profile feature (SRS 2.3).
 // Shapes follow design/profile-rooms/profile-rooms-design.md §4.3 (ProfileView,
 // ProfilePatchRequest, LogoView). Enum values follow api-contract.md §1.
@@ -68,11 +70,8 @@ export interface Country {
   dialCode: string;
 }
 
-/** Minor units, as in api-contract.md. VND has no minor unit. */
-export interface Money {
-  amount: number;
-  currency: string;
-}
+/** Minor units, as in api-contract.md. Shared with other features, so it lives in utils/. */
+export type { Money };
 
 /** Read-only data for the "How guests see you" card. [GUESS] endpoint, see README. */
 export interface GuestPreviewStats {

@@ -1,6 +1,6 @@
 # pms-service: 2.9 PMS
 server:
-  port: ${PORT:8087}
+  port: ${PORT:8085}
 
 spring:
   application:

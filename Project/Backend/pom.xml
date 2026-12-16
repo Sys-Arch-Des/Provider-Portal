@@ -24,8 +24,6 @@
         <module>services/room-service</module>
         <module>services/search-service</module>
         <module>services/booking-service</module>
-        <module>services/rating-service</module>
-        <module>services/discount-service</module>
         <module>services/pms-service</module>
         <module>services/event-service</module>
         <module>infrastructure/discovery</module>

@@ -1,29 +1,20 @@
-// Top navigation from the design. Skip it if your app shell already has one.
+// Top navigation from the design. The current page comes from the route (NavLink sets aria-current="page").
 import { useEffect, useId, useRef, useState } from 'react';
+import { Link, NavLink, useLocation } from 'react-router';
 
 export interface NavItem {
   label: string;
-  href: string;
+  /** Route path, for example "/bookings". */
+  to: string;
 }
-
-const DEFAULT_ITEMS: NavItem[] = [
-  { label: 'Bookings', href: '/bookings' },
-  { label: 'Guest view', href: '/guest-view' },
-  { label: 'Rooms', href: '/rooms' },
-  { label: 'Reviews', href: '/reviews' },
-  { label: 'Promotions', href: '/promotions' },
-  { label: 'Events', href: '/events' },
-  { label: 'Profile', href: '/profile' },
-];
 
 export interface PortalHeaderProps {
-  /** Label of the current page's nav item. */
-  active?: string;
   propertyName: string;
-  items?: NavItem[];
+  items: NavItem[];
 }
 
-export function PortalHeader({ active, propertyName, items = DEFAULT_ITEMS }: PortalHeaderProps) {
+export function PortalHeader({ propertyName, items }: PortalHeaderProps) {
+  const { pathname } = useLocation();
   const headerRef = useRef<HTMLElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -31,14 +22,14 @@ export function PortalHeader({ active, propertyName, items = DEFAULT_ITEMS }: Po
   // Phones show the nav behind a burger button; wider screens ignore this state.
   const [menuOpen, setMenuOpen] = useState(false);
 
-  // On narrow screens the nav scrolls sideways; keep the current page's link in view.
+  // On tablets the nav scrolls sideways; keep the current page's link in view.
   useEffect(() => {
     const nav = navRef.current;
     const current = nav?.querySelector<HTMLElement>('[aria-current="page"]');
     if (!nav || !current) return;
     const overflowRight = current.offsetLeft + current.offsetWidth - (nav.scrollLeft + nav.clientWidth);
     if (overflowRight > 0) nav.scrollLeft += overflowRight;
-  }, [active]);
+  }, [pathname]);
 
   // Close the menu on Escape or on a click outside the header.
   useEffect(() => {
@@ -61,19 +52,14 @@ export function PortalHeader({ active, propertyName, items = DEFAULT_ITEMS }: Po
 
   return (
     <header className="ui-header" ref={headerRef} data-menu-open={menuOpen || undefined}>
-      <a className="ui-header__brand" href="/">
+      <Link className="ui-header__brand" to="/">
         RoomScanner <span>Partner</span>
-      </a>
+      </Link>
       <nav aria-label="Main" id={navId} ref={navRef}>
         {items.map((i) => (
-          <a
-            key={i.href}
-            href={i.href}
-            aria-current={i.label === active ? 'page' : undefined}
-            onClick={() => setMenuOpen(false)}
-          >
+          <NavLink key={i.to} to={i.to} onClick={() => setMenuOpen(false)}>
             {i.label}
-          </a>
+          </NavLink>
         ))}
       </nav>
       <span className="ui-header__property">{propertyName}</span>

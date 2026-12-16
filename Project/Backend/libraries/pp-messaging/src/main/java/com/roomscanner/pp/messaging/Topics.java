@@ -1,7 +1,7 @@
 package com.roomscanner.pp.messaging;
 
 /**
- * Kafka topic names from the PP API contract v0.5 §2. PP provisions {@code rs.pp.*}; CP provisions {@code rs.cp.*}.
+ * Kafka topic names from the PP API contract v0.6 §2. PP provisions {@code rs.pp.*}; CP provisions {@code rs.cp.*}.
  */
 public final class Topics {
 
