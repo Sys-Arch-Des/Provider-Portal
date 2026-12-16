@@ -10,6 +10,7 @@ import {
 import { BookingServiceProvider, createHttpBookingService, createMockBookingService } from '../features/bookings';
 import { RoomServiceProvider, createHttpRoomService, createMockRoomService } from '../features/rooms';
 import { HttpClient } from '../services/http/httpClient';
+import { sessionStore } from '../services/http/sessionStore';
 import { env } from '../config/env';
 
 declare global {
@@ -19,8 +20,10 @@ declare global {
   }
 }
 
+const httpClient = new HttpClient({ baseUrl: env.apiBaseUrl, sessionStore });
+
 function createProfileApi(): ProfileApi {
-  if (!env.useMockApi) return createHttpProfileApi(new HttpClient({ baseUrl: env.apiBaseUrl }));
+  if (!env.useMockApi) return createHttpProfileApi(httpClient);
   const mock = createMockProfileApi();
   window.profileApi = mock; // lets you trigger error cases from the browser console
   return mock;
@@ -29,11 +32,11 @@ function createProfileApi(): ProfileApi {
 const profileApi = createProfileApi();
 const roomService = env.useMockApi
   ? createMockRoomService()
-  : createHttpRoomService(new HttpClient({ baseUrl: env.apiBaseUrl }));
+  : createHttpRoomService(httpClient);
 
 const bookingService = env.useMockApi
   ? createMockBookingService()
-  : createHttpBookingService(new HttpClient({ baseUrl: env.apiBaseUrl }));
+  : createHttpBookingService(httpClient);
 
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
