@@ -18,9 +18,6 @@ export default defineConfig(({ mode }) => {
         '/api': {
           target: env.DEV_API_TARGET || 'http://localhost:8080', // the Gateway
           changeOrigin: true,
-          // Stands in for the Gateway, which doesn't set X-Provider-Id yet (M2-02). Keep it here and out of
-          // src/: a header sent by the app itself would let any visitor pose as any provider.
-          headers: env.DEV_PROVIDER_ID ? { 'X-Provider-Id': env.DEV_PROVIDER_ID } : undefined,
         },
       },
     },
