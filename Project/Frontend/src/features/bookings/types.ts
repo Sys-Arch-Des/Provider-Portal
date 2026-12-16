@@ -1,0 +1,66 @@
+// Booking data for the Bookings page. `BookingSummary` follows the PP API contract v0.6 (PP-06a and PP-06b); the fields the
+// list never reads (platformId, reviewEligibleFrom, …) are left out. `BookingListItem` adds what the provider's list
+// needs and the contract's summary does not carry yet: the guest's name (sent in PP-04), when the request arrived
+// (paidAt in PP-04) and the provider's own archive flag. Logged in DESIGN-CHANGES.
+import type { Money } from '../../utils/money';
+
+export type BookingStatus =
+  | 'PENDING'
+  | 'APPROVED'
+  | 'CANCELLED_BY_CUSTOMER'
+  | 'CANCELLED_BY_PROVIDER'
+  | 'COMPLETED';
+
+export interface BookingSummary {
+  bookingId: string;
+  orderId: string;
+  providerId: string;
+  providerName: string;
+  branchId: string;
+  /** The property column shows this, for example "Riverside, Da Nang". */
+  branchAddress: string;
+  roomId: string;
+  roomName: string;
+  /** Dates as `YYYY-MM-DD`, in the property's time zone. */
+  checkIn: string;
+  checkOut: string;
+  quantity: number;
+  adults: number;
+  children: number;
+  reservationVersion: number;
+  bookingStatus: BookingStatus;
+  totalAmount: Money;
+  propertyTimeZone: string;
+}
+
+export interface BookingListItem extends BookingSummary {
+  customerName: string;
+  /** When the guest paid and the request arrived (ISO 8601). */
+  receivedAt: string;
+  /** Set when the provider archived the booking; archiving changes nothing for the guest or the money. */
+  archivedAt: string | null;
+}
+
+export type BookingTab = 'new' | 'confirmed' | 'cancelled' | 'checked-out' | 'archived';
+
+/** Tab names are Figma's (they replace the design doc's Pending / Approved / … names). */
+export const BOOKING_TABS: readonly { value: BookingTab; label: string }[] = [
+  { value: 'new', label: 'New requests' },
+  { value: 'confirmed', label: 'Confirmed' },
+  { value: 'cancelled', label: 'Cancelled' },
+  { value: 'checked-out', label: 'Checked out' },
+  { value: 'archived', label: 'Archived' },
+];
+
+const TAB_OF_STATUS: Record<BookingStatus, Exclude<BookingTab, 'archived'>> = {
+  PENDING: 'new',
+  APPROVED: 'confirmed',
+  CANCELLED_BY_CUSTOMER: 'cancelled',
+  CANCELLED_BY_PROVIDER: 'cancelled',
+  COMPLETED: 'checked-out',
+};
+
+/** An archived booking is only in the Archived tab, whatever its status. */
+export function tabOf(booking: BookingListItem): BookingTab {
+  return booking.archivedAt ? 'archived' : TAB_OF_STATUS[booking.bookingStatus];
+}
