@@ -50,13 +50,22 @@ Every error, including Spring's own (unknown path, wrong method) and unexpected 
 
 ### Calculation and eligibility (used by Booking's PP-08 quote)
 
-- **Premium only:** the discount applies only when CP-04 returns `membership = PREMIUM` and `premiumUntil` is later than the quote time. Otherwise the discount is `0` and `discountPackageId` is `null`.
+- **Premium only** (agreed with Team 14 in #107): the discount applies only when CP-04 returns `membership = PREMIUM` **and** `premiumUntil` is not null **and** later than the quote time. Otherwise the discount is `0` and `discountPackageId` is `null`.
+
+  | `membership` | `premiumUntil` | Discount |
+  |---|---|---|
+  | `STANDARD` | `null` | No |
+  | `PREMIUM` | later than the quote time | Yes |
+  | `PREMIUM` | earlier than or equal to the quote time | No |
+  | `PREMIUM` | `null` | No (Premium is a yearly subscription; a null expiry never means lifetime) |
+
+  If CP-04 times out, PP-08 returns `TEMPORARILY_UNAVAILABLE`; Booking must not treat the customer as `STANDARD`. Until CP-04 is live (Integration 2, M2-35), Booking uses a CP-04 mock that follows the contract.
 - **The room needs an active package.** A room with no package, or a package that is not `ACTIVE`, gets no discount.
 - **Minor units:** all amounts are integers in the currency's minor unit (`Money`, contract §1.4).
   `totalAmount = subtotalAmount − discountAmount`.
-- **Rounding (not agreed yet):** PP API contract v0.6 §4.3 (PP-08 · Quote and hold inventory) shows `subtotalAmount 13334`, `discountAmount 1334`, `totalAmount 12000`, but gives no percentage and no rounding rule, so both "round up" and "round half up" can explain it depending on the percentage. Proposal: round the discount **up** to the minor unit, in the customer's favour:
+- **Rounding** (agreed with Team 14 in #107): round the discount **up** once, on the full subtotal, to the minor unit:
   `discountAmount = ceil(subtotalAmount × discountPercent / 100)`, in Java `subtotal.multiply(percent).divide(BigDecimal.valueOf(100), 0, RoundingMode.CEILING)`.
-  The rule will be added to §4.3 through a contract PR that Team 14 reviews (v0.6 is still pending joint approval); until then Booking and this README follow the proposal.
+  Example (contract §4.3, 10 %): subtotal `13334` → discount `1334` → total `12000`. The rule is being written into §4.3 of the PP API contract.
 - The quote freezes `discount_package_id` and `discount_percent`, so later changes don't move its price.
 
 ## Quote lookup over Kafka (M2-15 part 2)
@@ -73,7 +82,7 @@ Booking asks for a room's discount while it builds a PP-08 quote. It is an inter
 - A payload without valid UUIDs gets `{ "error": { "code": "VALIDATION_ERROR", "retryable": false } }`; an unexpected failure gets a retryable `TEMPORARILY_UNAVAILABLE` (pp-messaging).
 - Read only, so a request delivered twice gets the same answer. No inbox needed.
 - Booking checks Premium (CP-04), computes the amounts and freezes `discountPackageId` and `discountPercent` in the quote.
-- Consumer group `rs.pp.discount` (pp-messaging default). The `pp.discount.*` topics are internal and not yet in the Machine 4 provisioning script (pp-messaging README, open point G3).
+- Consumer group `rs.pp.discount` (pp-messaging default). The `pp.discount.*` topics are PP-internal and live on the Machine 4 broker, with read/write for the `pp` user only (agreed with Team 14 in #107; checked on 16 Dec: both topics exist and `rs.pp.discount` gets `pp.discount.request-0`).
 - `DISCOUNT_RESPONDER_ENABLED=false` turns the responder off (the REST tests use it, as they run without Kafka).
 
 ## Run and deploy
@@ -86,7 +95,7 @@ Deployment facts for the Azure machines (#104, M2-26):
 | Image | `services/discount-service/Dockerfile`, build context `Project/Backend` (parent pom and `pp-messaging`): `cd Project/Backend && docker build -f services/discount-service/Dockerfile -t provider-portal/discount-service .` |
 | Port and health check | `8088`, `GET /actuator/health` (the image's `HEALTHCHECK` waits for `"status":"UP"`) |
 | Database | `discount` on the shared PostgreSQL, created by `Project/Infra/postgres/init-databases.sql`; tables `discount_package` and `room_policy` created by Flyway (V1, V2) |
-| Kafka | Consumes `pp.discount.request`, produces `pp.discount.response` (PP-DISCOUNT-QUOTE); consumer group `rs.pp.discount`. `pp-messaging` never creates topics, so the broker operator must create both |
+| Kafka | Consumes `pp.discount.request`, produces `pp.discount.response` (PP-DISCOUNT-QUOTE); consumer group `rs.pp.discount`. Both topics are provisioned on Machine 4 (`pp-messaging` never creates topics) |
 | Memory | About 490 MiB idle (`docker stats`, no limit); suggested `mem_limit: 768m` |
 | Depends on | PostgreSQL and Kafka healthy; Eureka (Machine 4) to register |
 
