@@ -61,7 +61,7 @@ Every error, including Spring's own (unknown path, wrong method) and unexpected 
 
 ## Quote lookup over Kafka (M2-15 part 2)
 
-Booking asks for a room's discount while it builds a PP-08 quote. It is an internal request/reply (2.5-2.6 design §7), sent with `pp-messaging` (`RequestReplyClient` on Booking's side, `RequestResponder` here). Use the constant `DiscountOperations.QUOTE` instead of writing the strings.
+Booking asks for a room's discount while it builds a PP-08 quote. It is an internal request/reply (2.5-2.6 design §7), sent with `pp-messaging` (`RequestReplyClient` on Booking's side, `RequestResponder` here). Inside this service the strings live in `DiscountOperations.QUOTE`. Booking can't depend on another service, so it copies the topic names and types from the table below, which is the agreed source (a shared constant can move to a library later).
 
 | | Topic | Envelope `type` | Payload |
 |---|---|---|---|

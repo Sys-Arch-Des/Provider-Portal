@@ -5,7 +5,8 @@ import com.roomscanner.pp.messaging.KafkaOperation;
 /**
  * The internal request/reply Booking uses to price a quote (PP-08): Booking → Discounts.
  * Not part of the CP contract, so it is not in {@code KafkaOperations}; topic names as proposed in
- * the 2.5-2.6 design (§7 internal requests). Booking uses the same constant.
+ * the 2.5-2.6 design (§7 internal requests). Booking can't depend on this service, so it copies the topic names and
+ * types from the table in this service's README (the agreed source); a shared constant can move to a library later.
  */
 public final class DiscountOperations {
 

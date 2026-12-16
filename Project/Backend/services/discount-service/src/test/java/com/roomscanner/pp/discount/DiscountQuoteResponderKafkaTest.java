@@ -3,10 +3,12 @@ package com.roomscanner.pp.discount;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.roomscanner.pp.discount.messaging.DiscountOperations;
 import com.roomscanner.pp.messaging.requestreply.RequestOutcome;
 import com.roomscanner.pp.messaging.requestreply.RequestReplyClient;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -15,6 +17,10 @@ import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -93,7 +99,6 @@ class DiscountQuoteResponderKafkaTest {
         RequestOutcome<JsonNode> outcome = ask(Map.of("roomId", room.toString(), "providerId", providerA.toString()));
 
         assertThat(outcome).isInstanceOfSatisfying(RequestOutcome.Success.class, success -> {
-            assertThat(success.correlationId()).isNotBlank();
             assertThat(success.repliedAttempt()).isEqualTo(1);
             JsonNode data = (JsonNode) success.data();
             assertThat(data.get("roomId").asText()).isEqualTo(room.toString());
@@ -101,6 +106,11 @@ class DiscountQuoteResponderKafkaTest {
             assertThat(data.get("discountPackageId").asText()).isEqualTo(pkg.toString());
             assertThat(data.get("discountPercent").decimalValue()).isEqualByComparingTo(new BigDecimal("15"));
         });
+
+        // Read the raw reply off pp.discount.response: it carries the request's own correlationId and the reply type.
+        JsonNode reply = rawReply(outcome.correlationId());
+        assertThat(reply.get("correlationId").asText()).isEqualTo(outcome.correlationId());
+        assertThat(reply.get("type").asText()).isEqualTo("discount.quote.response");
     }
 
     @Test
@@ -120,6 +130,15 @@ class DiscountQuoteResponderKafkaTest {
     void aPackageThatIsNotActiveGivesNoDiscount() throws Exception {
         // Ending removes the room policies; this row simulates one left behind, to show the status check holds.
         UUID pkg = insertPackage(providerA, "10.00", "DRAFT");
+        jdbc.update("INSERT INTO room_policy (room_id, package_id, provider_id) VALUES (?, ?, ?)", room, pkg, providerA);
+
+        assertNoDiscount(ask(Map.of("roomId", room.toString(), "providerId", providerA.toString())));
+    }
+
+    @Test
+    void anEndedPackageGivesNoDiscount() throws Exception {
+        // Same as above for CANCELLED, the status ending a package sets.
+        UUID pkg = insertPackage(providerA, "10.00", "CANCELLED");
         jdbc.update("INSERT INTO room_policy (room_id, package_id, provider_id) VALUES (?, ?, ?)", room, pkg, providerA);
 
         assertNoDiscount(ask(Map.of("roomId", room.toString(), "providerId", providerA.toString())));
@@ -154,6 +173,29 @@ class DiscountQuoteResponderKafkaTest {
         jdbc.update("INSERT INTO discount_package (package_id, provider_id, name, discount_percent, status)"
                 + " VALUES (?, ?, 'Test', ?, ?)", id, provider, new BigDecimal(percent), status);
         return id;
+    }
+
+    /** Reads pp.discount.response from the start with its own group and returns the envelope with that correlationId. */
+    private static JsonNode rawReply(String correlationId) throws Exception {
+        Properties properties = adminProperties();
+        properties.put(ConsumerConfig.GROUP_ID_CONFIG, "test-raw-reply-" + UUID.randomUUID());
+        properties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        properties.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
+        properties.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
+        ObjectMapper mapper = new ObjectMapper();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+        try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(properties)) {
+            consumer.subscribe(List.of(DiscountOperations.QUOTE_RESPONSE_TOPIC));
+            while (System.nanoTime() < deadline) {
+                for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofMillis(200))) {
+                    JsonNode envelope = mapper.readTree(record.value());
+                    if (correlationId.equals(envelope.path("correlationId").asText())) {
+                        return envelope;
+                    }
+                }
+            }
+        }
+        throw new IllegalStateException("no reply with correlationId " + correlationId + " on the response topic");
     }
 
     private static Properties adminProperties() {
