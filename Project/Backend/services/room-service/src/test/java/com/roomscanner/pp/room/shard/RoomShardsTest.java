@@ -33,6 +33,16 @@ class RoomShardsTest extends RoomServiceTestSupport {
         assertThat(count(country, "service_city")).isEqualTo(6);
     }
 
+    /** Hibernate validates the entities against the first shard only, so the other one must have the same columns. */
+    @Test
+    void bothShardsHaveTheSameColumns() {
+        String columns = """
+                SELECT table_name, column_name, data_type, character_maximum_length, is_nullable
+                FROM information_schema.columns WHERE table_schema = 'public' ORDER BY table_name, column_name""";
+
+        assertThat(shard("US").queryForList(columns)).isNotEmpty().isEqualTo(shard("VN").queryForList(columns));
+    }
+
     @Test
     void aShardRejectsABranchOfTheOtherCountry() {
         assertThatThrownBy(() -> insertBranch("US", "hcmc", "VN"))

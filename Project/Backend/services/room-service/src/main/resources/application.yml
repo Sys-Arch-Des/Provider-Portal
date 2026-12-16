@@ -20,7 +20,7 @@ spring:
       acks: all
       properties:
         # Fail fast when Kafka is down: the outbox keeps the event and the relay tries again.
-        max.block.ms: 5000
+        # max.block.ms is not set here: pp-messaging overrides it with pp.messaging.producer-max-block (default 5s).
         request.timeout.ms: 5000
         delivery.timeout.ms: 10000
 

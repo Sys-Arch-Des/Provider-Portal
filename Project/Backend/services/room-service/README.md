@@ -9,7 +9,7 @@ Owns the provider's branches and rooms, and publishes every change on `pp.room.e
 | `room_directory` | `branch_route` and `room_route`: the country and owner of each ID |
 | `room_vn`, `room_us` | One shard per squad country, same schema: `branch`, `room`, `room_image`, `amenity`, `room_amenity`, `branch_archive`, `room_archive`, `provider_snapshot`, `service_city`, plus `outbox_event` and `inbox_message` from `pp-messaging` |
 
-- **Migrations:** `db/directory` and `db/shard` (Flyway), run by the service on every database at startup. `pp-messaging` adds its own outbox and inbox tables to each shard (`MessagingSchema.migrate`, its own history table). Hibernate only validates.
+- **Migrations:** `db/directory` and `db/shard` (Flyway), run by the service on every database at startup. `pp-messaging` adds its own outbox and inbox tables to each shard (`MessagingSchema.migrate`, its own history table). Hibernate changes nothing; at startup it validates the entities against the first shard (VN), and `RoomShardsTest` checks that the other shard has the same columns.
 - **Writes:** the city gives the country, and the country gives the shard. A CHECK on each shard refuses the other country's branches.
 - **Reads:** the directory gives the country of an ID, then only that shard is read. A provider's branch list reads only the countries where it has branches.
 - **In code:** all shard work goes through `Shards.read(country, ...)` or `Shards.write(country, ...)`, one transaction on one shard. Work without a shard fails.
@@ -30,7 +30,7 @@ Through the Gateway. Every request needs `X-Provider-Id` (a UUID, set by the Gat
 
 | Status | When |
 |---|---|
-| `400 VALIDATION_ERROR` | A field is missing or wrong; the message names it |
+| `400 VALIDATION_ERROR` | A field is missing or wrong, or an ID (`X-Provider-Id` included) is not a UUID; the message names it |
 | `401 UNAUTHORIZED` | No `X-Provider-Id` |
 | `403 FORBIDDEN` | The branch or room belongs to another provider |
 | `404 NOT_FOUND` | No such branch or room |
@@ -41,7 +41,7 @@ Errors use the contract's shape: `{ "error": { "code", "message", "retryable" } 
 
 ## Events on `pp.room.events`
 
-The event row is saved in the same transaction as the change, in the shard's `outbox_event` table, through the `pp-messaging` `OutboxWriter`. One `OutboxRelay` per shard (run by `OutboxRelayScheduler`) then publishes it in the `pp-messaging` envelope. The wiring is in `RoomOutboxConfig`. Each event carries a `correlationId`, as the contract requires.
+The event row is saved in the same transaction as the change, in the shard's `outbox_event` table, through the `pp-messaging` `OutboxWriter`. One `OutboxRelay` per shard (run by `OutboxRelayScheduler`) then publishes it in the `pp-messaging` envelope. The wiring is in `RoomOutboxConfig`. Each event carries a `correlationId`. This is a documented deviation (D-1) from contract §1.2, which doesn't ask for one on events: CP's decoder rejects a message without it.
 
 | Type | Key | Payload |
 |---|---|---|
@@ -67,3 +67,33 @@ For consumers:
 | `ROOM_SHARD_VN_URL`, `ROOM_SHARD_US_URL` | `jdbc:postgresql://localhost:5432/room_vn`, `.../room_us` |
 | `ROOM_DB_USER`, `ROOM_DB_PASSWORD` | `pp`, empty |
 | `KAFKA_BOOTSTRAP_SERVERS`, `EUREKA_URL`, `PORT` | `localhost:9092`, `http://localhost:8761/eureka`, `8082` |
+
+Discovery refuses clients without its login, so the `EUREKA_URL` default can't register. Set `http://<EUREKA_USERNAME>:<EUREKA_PASSWORD>@localhost:8761/eureka`.
+
+### Try it through the Gateway
+
+The Gateway removes any `X-Provider-Id` a client sends, and Compose runs it without the `dev` profile, so every call gets `401`. To try the API before login exists, replace it with a dev Gateway that treats every request as one test provider. From `Project/Infra`, with `.env` filled in:
+
+```bash
+docker compose up -d --build --wait room-service gateway
+docker compose stop gateway
+docker compose run --rm --service-ports -e SPRING_PROFILES_ACTIVE=dev \
+  -e DEV_PROVIDER_ID=11111111-1111-1111-1111-111111111111 gateway
+```
+
+Then, in another terminal, once the Gateway has found room-service (up to a minute; until then it answers `503`):
+
+```bash
+curl -i -X POST localhost:8080/api/v1/branches -H 'Content-Type: application/json' \
+  -d '{"name":"Lotus Riverside","addressLine":"1 River Road","cityCode":"hcmc","postcode":"700000","phone":"+84 28 1234 5678"}'
+```
+
+The dev Gateway runs inside the Compose network because room-service registers its container address, which Docker Desktop doesn't make reachable from your machine.
+
+### Existing Postgres volumes
+
+Recreate the volume if it is older than this version. `init-databases.sql` runs only on an empty volume, so `room_directory`, `room_vn` and `room_us` would be missing. A volume from an earlier build of this branch also fails, because the old `V3__outbox_event.sql` migration is gone. This deletes **all** local data, the other services' included:
+
+```bash
+docker compose down -v   # from Project/Infra
+```

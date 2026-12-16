@@ -9,6 +9,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
@@ -98,6 +101,19 @@ class BranchAndRoomApiTest extends RoomServiceTestSupport {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(errorCode(response)).isEqualTo("UNAUTHORIZED");
+    }
+
+    @Test
+    void aProviderIdThatIsNotAUuidGets400() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-Provider-Id", "alice");
+
+        ResponseEntity<JsonNode> response =
+                rest.exchange("/api/v1/branches", HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(errorCode(response)).isEqualTo("VALIDATION_ERROR");
+        assertThat(response.getBody().at("/error/message").asText()).contains("X-Provider-Id");
     }
 
     @Test

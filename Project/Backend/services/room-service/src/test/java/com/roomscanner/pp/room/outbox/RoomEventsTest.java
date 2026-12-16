@@ -5,7 +5,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.roomscanner.pp.messaging.EnvelopeCodec;
+import com.roomscanner.pp.messaging.MessageEnvelope;
 import com.roomscanner.pp.messaging.outbox.OutboxRelay;
 import com.roomscanner.pp.messaging.outbox.OutboxRelayScheduler;
 import com.roomscanner.pp.room.RoomServiceTestSupport;
@@ -34,7 +35,7 @@ class RoomEventsTest extends RoomServiceTestSupport {
     private OutboxRelayScheduler relays;
 
     @Autowired
-    private ObjectMapper json;
+    private EnvelopeCodec codec;
 
     @MockitoSpyBean
     private RoomEventOutbox outbox;
@@ -66,7 +67,7 @@ class RoomEventsTest extends RoomServiceTestSupport {
     }
 
     @Test
-    void theRelayPublishesFullSnapshotsFromBothShardsOnce() throws Exception {
+    void theRelayPublishesFullSnapshotsFromBothShardsOnce() {
         String branch = createBranch(alice, "hcmc");
         String room = createRoom(branch);
         String usBranch = createBranch(alice, "new-york");
@@ -80,12 +81,13 @@ class RoomEventsTest extends RoomServiceTestSupport {
         List<ConsumerRecord<String, String>> records = recordsFor(List.of(branch, room, usBranch));
         assertThat(records).extracting(ConsumerRecord::key).containsExactlyInAnyOrder(branch, room, usBranch);
 
-        JsonNode message = json.readTree(records.stream().filter(r -> r.key().equals(room)).findFirst().get().value());
-        assertThat(message.get("messageId").asText()).isEqualTo(roomMessageId);
-        assertThat(message.get("type").asText()).isEqualTo("room.upserted");
-        assertThat(message.get("timestamp").isTextual()).isTrue();
-        assertThat(message.get("correlationId").asText()).isNotBlank(); // events always carry one (deviation D-1)
-        JsonNode payload = message.get("payload");
+        // Decoding as a consumer does also checks the timestamp and the correlationId (deviation D-1).
+        MessageEnvelope<JsonNode> message = codec.decode(
+                records.stream().filter(r -> r.key().equals(room)).findFirst().orElseThrow().value());
+        assertThat(message.messageId()).isEqualTo(roomMessageId);
+        assertThat(message.type()).isEqualTo("room.upserted");
+        assertThat(message.attempt()).isNull(); // only requests and replies have one
+        JsonNode payload = message.payload();
         assertThat(payload.get("sourceVersion").asLong()).isEqualTo(1);
         assertThat(payload.get("roomId").asText()).isEqualTo(room);
         assertThat(payload.get("branchId").asText()).isEqualTo(branch);
