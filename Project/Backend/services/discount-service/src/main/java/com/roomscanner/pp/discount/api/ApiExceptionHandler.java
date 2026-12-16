@@ -63,11 +63,14 @@ public class ApiExceptionHandler {
         return badRequest("Request body is not valid JSON");
     }
 
-    /** Another request holds the package's row lock for too long; the caller can try again. */
+    /**
+     * PostgreSQL refused a row lock (for example it broke a deadlock). No lock timeout is set, so a request normally
+     * waits for the other one to finish; this is the rare case where it can't. The caller can try again.
+     */
     @ExceptionHandler(PessimisticLockingFailureException.class)
     ResponseEntity<ErrorResponse> busy(PessimisticLockingFailureException e) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(ErrorResponse.of("CONCURRENT_UPDATE", "The package is being changed; try again", true));
+                .body(ErrorResponse.of("CONCURRENT_UPDATE", "Another request changed this at the same time; try again", true));
     }
 
     /** A database constraint the service checks did not catch first. */
