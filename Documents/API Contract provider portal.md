@@ -155,7 +155,8 @@ Request (same as CP v0.5 §8.2):
 PP behaviour:
 1. Claim `(platformId, PP-08, quoteRequestId)`. The same body returns the stored quote, the same `expiresAt` and the same hold, even after the hold expired or became a booking. A different body returns `IDEMPOTENCY_CONFLICT`.
 2. Resolve `roomId → branchId → shard`; check the room is active, bookable and inside its availability window; apply the guest rules of §3.1.
-3. Ask CP for the membership (CP-04) and the Discount Service for the room's package. The percentage applies to Premium only (PP-DISCOUNT-S01).
+3. Ask CP for the membership (CP-04) and the Discount Service for the room's package. The percentage applies to Premium only (PP-DISCOUNT-S01): `membership == PREMIUM && premiumUntil != null && premiumUntil.isAfter(quoteTime)`. A `STANDARD` customer, an expired Premium and a Premium with `premiumUntil: null` get no discount (Premium is a yearly subscription; a null expiry never means lifetime). If CP-04 times out, PP-08 returns `TEMPORARILY_UNAVAILABLE`; PP never treats the customer as `STANDARD` on a timeout.
+   The discount is rounded **up** once, on the full subtotal, to the minor currency unit: `discountAmount = ceil(subtotalAmount × discountPercent / 100)` and `totalAmount = subtotalAmount − discountAmount`. In the reply below the percentage is 10 %: `13334` → `1334` → `12000`. CP pays the `totalAmount` PP-08 quotes.
 4. In one transaction: lock the inventory nights `[checkIn, checkOut)`, add `held_quantity`, write one `quote_hold_night` per night and the quote (`HELD`). Two requests for the last unit cannot both succeed.
 
 Reply:
