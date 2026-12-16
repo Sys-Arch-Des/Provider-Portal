@@ -33,7 +33,7 @@ booking:
         password: ${BOOKING_DB_PASSWORD:booking}
   room-events:
     topic: pp.room.events
-    group: booking-service.room-events
+    group: rs.pp.booking.room-events  # Machine 4 lets the pp user read only groups that start with rs.pp.
 
 eureka:
   client:

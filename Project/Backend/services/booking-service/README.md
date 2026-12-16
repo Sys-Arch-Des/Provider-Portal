@@ -1,0 +1,48 @@
+# Booking Service (2.6) · shards and router (M2-12)
+
+Booking data is sharded by `branch_id` (BE-M07): every row of one branch lives on one shard, so hold → booking → decision → payment stays one local transaction. A single **Booking Directory DB** finds the shard.
+
+| Database | Schema | Tables |
+|---|---|---|
+| Booking shard × 2 | `src/main/resources/db/shard` | `room_snapshot`, `room_inventory_day`, `booking_quote`, `quote_hold_night`, `booking`, `order_decision`, `payment`, `payment_operation`, `booking_status_history`, `cancellation_command` (outbox and inbox come from `pp-messaging`, M2-10) |
+| Booking Directory | `src/main/resources/db/directory` | `branch_shard_map`, `room_locator`, `booking_locator`, `order_locator`, `command_dispatch`, `customer_booking_index` |
+
+Flyway migrates the directory and every shard at startup. Shards are listed under `booking.databases.shards` in `application.yml`.
+
+## ShardRouter
+
+| Call | Path |
+|---|---|
+| `shardForRoom(roomId)` | `room_locator` → `branch_shard_map` (PP-08 sends only `roomId`). Unknown room → `UnknownRoomException` (PP-08 `ROOM_NOT_FOUND`) |
+| `shardForQuote(quoteId)`, `shardForBooking(bookingId)` | `booking_locator` (PP-04, approve, cancel, PP-05). Unknown → `UnknownBookingReferenceException` |
+| `assignShard(branchId)` | Existing shard, or the shard with the fewest branches for a new branch (ties: lowest id). A branch never moves |
+
+A directory row that names a shard this instance has no database for gives `ShardUnavailableException` (to be answered as the retryable `TEMPORARILY_UNAVAILABLE`), not an internal error.
+
+Pools: `booking.databases.pool.max-size` (5) and `connection-timeout` (5 s, below the 5 s reply timeout of decision D1). `/actuator/health` checks the directory and each shard with a 2 s test; details show only to authorised callers.
+
+## Room events (`pp.room.events`)
+
+The Room Service (M2-04) publishes `room.upserted` with the whole room, key `roomId`, in the `pp-messaging` envelope. `RoomEventListener` decodes it with `EnvelopeCodec` and `RoomSnapshotProjector` fills `branch_shard_map`, `room_locator` (directory) and `room_snapshot` (the branch's shard). Fields Booking does not store (`description`, `amenities`, `images`, …) are ignored.
+
+Rules:
+
+- **Older or repeated events change nothing.** An event is applied only if its `sourceVersion` is newer than the stored one (`room.upserted` can arrive in any order and more than once).
+- **A missing field is an error, not a default.** `bookable`, `quantity`, `capacity`, `sourceVersion` and the price must be present; a payload without them is logged and dropped.
+- **A room never changes branch.** An event for a stored room with a different `branchId` is ignored and logged (its snapshot would otherwise stay on the old branch's shard).
+- **A lowered quantity is stored as is.** Held and reserved nights are not cancelled; availability is `max(0, quantity − held − reserved)` when PP-08 computes it.
+- **Consumer group:** `rs.pp.booking.room-events`. The Machine 4 broker lets the `pp` user read only groups that start with `rs.pp.`.
+- A message that is not a valid envelope is dropped; a database error is not, so Kafka delivers the event again.
+
+## Run and test
+
+```bash
+cd Project/Backend
+./mvnw -pl services/booking-service -am verify                    # Testcontainers: PostgreSQL (2 shards + directory) and Kafka; needs Docker
+docker compose -f services/booking-service/compose.yaml up -d --build # 2 shard DBs, 1 directory DB, local Kafka, booking-service
+curl -s localhost:8084/actuator/health                      # status UP (details need authorisation)
+```
+
+`RoomEventsKafkaTest` is the whole path: an event in the Room Service's shape through a real Kafka, the listener and the projector into the directory and the shard, and an older event changing nothing.
+
+`compose.yaml` runs a local Kafka as a stand-in for Machine 4. `Project/Infra` has one `booking` DB only, so this stack stays separate for now.
