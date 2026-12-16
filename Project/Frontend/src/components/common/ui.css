@@ -58,7 +58,7 @@ a.ui-btn { text-decoration: none; }
   font-family: var(--pp-font-text); font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--pp-text);
 }
 .ui-tab__count { font-weight: 400; color: var(--pp-ink-soft); }
-.ui-tab[aria-selected='true'] { font-weight: 600; color: var(--pp-ink); border-bottom-color: var(--pp-accent); }
+.ui-tab[aria-selected='true'] { font-weight: 600; line-height: 1.4; color: var(--pp-ink); border-bottom-color: var(--pp-accent); }
 .ui-tab:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: -2px; }
 
 .ui-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -159,3 +159,17 @@ a.ui-btn { text-decoration: none; }
   }
   .ui-header nav a[aria-current='page'] { border-left-color: var(--pp-accent); }
 }
+
+/* Status (Figma 2:122): 8x8 square dot (no radius), gap 8, body-small 14/1.4 ink. */
+.ui-status { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-family: var(--e-font-text, 'Funnel Sans', var(--pp-font)); font-size: 14px; line-height: 1.4; color: var(--pp-ink); }
+.ui-status__dot { flex: none; width: 8px; height: 8px; background: var(--pp-ink-soft); }
+.ui-status--new-request .ui-status__dot { background: var(--e-new-request, #795b14); }
+.ui-status--ok .ui-status__dot { background: var(--e-ok, #28613d); }
+.ui-status--danger .ui-status__dot { background: var(--e-danger, #a33326); }
+.ui-status--muted .ui-status__dot { background: var(--pp-ink-soft); }
+.ui-status--field .ui-status__dot { background: var(--pp-border); }
+
+/* Empty state (Figma 4:88). */
+.ui-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 56px 0; border-top: 1px solid var(--pp-border-subtle); }
+.ui-empty__title { margin: 0; font-family: var(--pp-font-ui); font-size: 20px; line-height: 26px; font-weight: 600; color: var(--pp-ink); }
+.ui-empty__text { margin: 0 0 8px; max-width: 520px; font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--e-body, var(--pp-text)); }

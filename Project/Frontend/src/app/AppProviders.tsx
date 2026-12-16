@@ -7,6 +7,7 @@ import {
   type MockProfileApi,
   type ProfileApi,
 } from '../features/profile';
+import { BookingServiceProvider, createHttpBookingService, createMockBookingService } from '../features/bookings';
 import { RoomServiceProvider, createHttpRoomService, createMockRoomService } from '../features/rooms';
 import { HttpClient } from '../services/http/httpClient';
 import { env } from '../config/env';
@@ -30,10 +31,16 @@ const roomService = env.useMockApi
   ? createMockRoomService()
   : createHttpRoomService(new HttpClient({ baseUrl: env.apiBaseUrl }));
 
+const bookingService = env.useMockApi
+  ? createMockBookingService()
+  : createHttpBookingService(new HttpClient({ baseUrl: env.apiBaseUrl }));
+
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <ProfileApiProvider api={profileApi}>
-      <RoomServiceProvider service={roomService}>{children}</RoomServiceProvider>
+      <RoomServiceProvider service={roomService}>
+        <BookingServiceProvider service={bookingService}>{children}</BookingServiceProvider>
+      </RoomServiceProvider>
     </ProfileApiProvider>
   );
 }
