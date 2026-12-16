@@ -1,0 +1,96 @@
+// Shapes for branches and rooms (SRS 2.4). BranchView and RoomView mirror the room-service
+// records of the same name; see Project/Backend/services/room-service/README.md.
+import type { Money } from '../../utils/money';
+
+export type RoomType = 'BUNK_BED' | 'SINGLE_TWIN_BED' | 'DOUBLE_BED';
+
+/** One property. GET /api/v1/branches */
+export interface BranchView {
+  branchId: string;
+  name: string;
+  addressLine: string;
+  cityCode: string;
+  cityName: string;
+  countryCode: string;
+  postcode: string;
+  phone: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RoomImageView {
+  url: string;
+  thumbUrl: string;
+  /** 0 is the cover. */
+  sortOrder: number;
+  altText: string | null;
+}
+
+/** One room listing. GET /api/v1/branches/{branchId}/rooms */
+export interface RoomView {
+  roomId: string;
+  branchId: string;
+  name: string;
+  description: string;
+  roomType: RoomType;
+  maxGuests: number;
+  /** Total units of this room, not the free ones. */
+  quantity: number;
+  pricePerNight: Money;
+  /** YYYY-MM-DD; null means no limit. */
+  availableFrom: string | null;
+  availableUntil: string | null;
+  bookable: boolean;
+  /** Amenity codes, see AMENITIES. */
+  amenities: string[];
+  images: RoomImageView[];
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type NightStatus = 'BOOKED' | 'NEW_REQUEST' | 'FREE';
+
+/** The next nights of every room in one branch. */
+export interface Occupancy {
+  /** First night, YYYY-MM-DD. */
+  from: string;
+  nightsByRoom: Record<string, NightStatus[]>;
+  tonightByRoom: Record<string, Tonight>;
+}
+
+/** How many units of one room are taken tonight. */
+export interface Tonight {
+  booked: number;
+  /** Booking requests the provider hasn't answered yet. */
+  newRequests: number;
+}
+
+/** A deleted room, from the room_archive table (ERD 2.4). */
+export interface ArchivedRoomView {
+  roomId: string;
+  branchId: string;
+  name: string;
+  roomType: RoomType;
+  pricePerNight: Money;
+  archivedAt: string;
+}
+
+// room-service sends codes only and has no /reference endpoints yet, so the labels live here.
+export const ROOM_TYPE_LABELS: Record<RoomType, string> = {
+  BUNK_BED: 'Bunk bed',
+  SINGLE_TWIN_BED: 'Two single beds',
+  DOUBLE_BED: 'Double bed',
+};
+
+/** The fixed amenity list of room-service, in display order. */
+export const AMENITIES: readonly { code: string; label: string }[] = [
+  { code: 'FREE_WIFI', label: 'Free WiFi' },
+  { code: 'PRIVATE_BATHROOM', label: 'Private bathroom' },
+  { code: 'AIR_CONDITIONING', label: 'Air-conditioning' },
+  { code: 'KITCHEN', label: 'Kitchen' },
+  { code: 'PETS_ALLOWED', label: 'Pets allowed' },
+  { code: 'WASHING_MACHINE', label: 'Washing machine' },
+  { code: 'DISABLED_FACILITIES', label: 'Disabled facilities' },
+];
