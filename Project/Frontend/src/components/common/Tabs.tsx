@@ -5,7 +5,7 @@ import { useTabs } from '../headless/useTabs';
 
 export interface TabItem<V extends string = string> {
   value: V;
-  label: string;
+  label: ReactNode;
   count?: number;
 }
 
