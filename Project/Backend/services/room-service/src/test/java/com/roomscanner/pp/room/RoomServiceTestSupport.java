@@ -28,7 +28,7 @@ import org.testcontainers.kafka.KafkaContainer;
  * The containers are shared by all tests. The relay's timer is off, so tests decide when events are published.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"eureka.client.enabled=false", "room.outbox.poll-interval=1h"})
+        properties = {"eureka.client.enabled=false", "pp.messaging.outbox.poll-interval=1h"})
 public abstract class RoomServiceTestSupport {
 
     protected static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");

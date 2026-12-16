@@ -40,8 +40,6 @@ room:
         url: ${ROOM_SHARD_US_URL:jdbc:postgresql://localhost:5432/room_us}
         username: ${ROOM_DB_USER:pp}
         password: ${ROOM_DB_PASSWORD:}
-  outbox:
-    poll-interval: 500ms
 
 eureka:
   client:

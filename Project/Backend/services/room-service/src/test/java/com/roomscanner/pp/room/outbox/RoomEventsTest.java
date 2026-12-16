@@ -2,15 +2,14 @@ package com.roomscanner.pp.room.outbox;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.roomscanner.pp.messaging.outbox.OutboxRelay;
+import com.roomscanner.pp.messaging.outbox.OutboxRelayScheduler;
 import com.roomscanner.pp.room.RoomServiceTestSupport;
-import com.roomscanner.pp.room.shard.Shards;
+import com.roomscanner.pp.room.shard.RoomDatabases;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,15 +22,16 @@ import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
-import org.springframework.kafka.KafkaException;
-import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /** Room and branch changes reach {@code pp.room.events} through the outbox. */
 class RoomEventsTest extends RoomServiceTestSupport {
 
     @Autowired
-    private OutboxRelay relay;
+    private OutboxRelayScheduler relays;
 
     @Autowired
     private ObjectMapper json;
@@ -40,10 +40,7 @@ class RoomEventsTest extends RoomServiceTestSupport {
     private RoomEventOutbox outbox;
 
     @Autowired
-    private Shards shards;
-
-    @Autowired
-    private OutboxRepository events;
+    private RoomDatabases databases;
 
     @Test
     void theOutboxRowIsWrittenInTheSameTransactionAsTheRoom() {
@@ -51,7 +48,7 @@ class RoomEventsTest extends RoomServiceTestSupport {
 
         // xmin is the PostgreSQL transaction that inserted a row.
         assertThat(shard("VN").queryForObject("""
-                SELECT r.xmin = o.xmin FROM room r JOIN outbox_event o ON o.aggregate_id = r.room_id
+                SELECT r.xmin = o.xmin FROM room r JOIN outbox_event o ON o.aggregate_id = r.room_id::text
                 WHERE r.room_id = ?""", Boolean.class, UUID.fromString(room))).isTrue();
         assertThat(count("US", "outbox_event")).isZero();
     }
@@ -76,8 +73,8 @@ class RoomEventsTest extends RoomServiceTestSupport {
         String roomMessageId = shard("VN").queryForObject(
                 "SELECT event_id FROM outbox_event WHERE event_type = 'room.upserted'", String.class);
 
-        relay.publishAll();
-        relay.publishAll(); // nothing is left to send
+        relays.runOnce();
+        relays.runOnce(); // nothing is left to send
 
         assertThat(unpublished("VN") + unpublished("US")).isZero();
         List<ConsumerRecord<String, String>> records = recordsFor(List.of(branch, room, usBranch));
@@ -87,6 +84,7 @@ class RoomEventsTest extends RoomServiceTestSupport {
         assertThat(message.get("messageId").asText()).isEqualTo(roomMessageId);
         assertThat(message.get("type").asText()).isEqualTo("room.upserted");
         assertThat(message.get("timestamp").isTextual()).isTrue();
+        assertThat(message.get("correlationId").asText()).isNotBlank(); // events always carry one (deviation D-1)
         JsonNode payload = message.get("payload");
         assertThat(payload.get("sourceVersion").asLong()).isEqualTo(1);
         assertThat(payload.get("roomId").asText()).isEqualTo(room);
@@ -106,14 +104,19 @@ class RoomEventsTest extends RoomServiceTestSupport {
     @Test
     void eventsStayInTheOutboxWhileKafkaIsDown() {
         createRoom(createBranch(alice, "hcmc"));
-        KafkaTemplate<String, String> brokenKafka = mock();
-        when(brokenKafka.send(anyString(), anyString(), anyString()))
-                .thenReturn(CompletableFuture.failedFuture(new KafkaException("broker is down")));
+        OutboxRelayScheduler brokenKafka = new OutboxRelayScheduler(databases.shards().values().stream()
+                .map(shard -> new OutboxRelay(new JdbcTemplate(shard),
+                        new TransactionTemplate(new DataSourceTransactionManager(shard)),
+                        (topic, key, message) -> CompletableFuture.failedFuture(new IllegalStateException("broker is down")),
+                        100, Duration.ofSeconds(5)))
+                .toList(), Duration.ofHours(1));
 
-        new OutboxRelay(shards, events, brokenKafka, json).publishAll();
+        brokenKafka.runOnce();
         assertThat(unpublished("VN")).isEqualTo(2);
 
-        relay.publishAll();
+        // A refused row waits 1 s before its next try; make it due now instead of sleeping.
+        shard("VN").update("UPDATE outbox_event SET next_attempt_at = now()");
+        relays.runOnce();
         assertThat(unpublished("VN")).isZero();
     }
 
