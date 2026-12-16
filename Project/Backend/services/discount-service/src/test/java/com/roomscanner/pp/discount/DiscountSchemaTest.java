@@ -119,6 +119,15 @@ class DiscountSchemaTest {
     }
 
     @Test
+    void statusIsDraftActiveOrCancelled() {
+        // V2 adds DRAFT to the CHECK; anything else is refused.
+        jdbc.update("UPDATE discount_package SET status = 'DRAFT' WHERE package_id = ?", packageOfA);
+        assertThatThrownBy(() -> jdbc.update(
+                "UPDATE discount_package SET status = 'ENDED' WHERE package_id = ?", packageOfA))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
     void packageUsedByARoomCannotBeDeleted() {
         jdbc.update("INSERT INTO room_policy (room_id, package_id, provider_id) VALUES (?, ?, ?)",
                 room101, packageOfA, providerA);

@@ -9,7 +9,6 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,6 +16,12 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Discount packages and room policies of one provider (PP-DISCOUNT-S01, S02).
  * Every method takes the provider from the request identity, never from the body.
+ *
+ * <p>Concurrency: every change to a package, and every assign that uses it, first locks the package row
+ * ({@link DiscountPackageRepository#findByIdForUpdate}). So an edit and a start, or an end and an assign, on the
+ * same package run one after the other: the second one sees the new status and gets 409 instead of undoing the
+ * first. Assigning a room is one {@code INSERT ... ON CONFLICT} statement, so two assigns at the same time never
+ * give a duplicate-key 500 or overwrite another provider's room.
  */
 @Service
 @Transactional
@@ -41,7 +46,7 @@ public class DiscountService {
 
     @Transactional(readOnly = true)
     public DiscountPackage getPackage(UUID providerId, UUID packageId) {
-        return ownedPackage(providerId, packageId);
+        return owned(providerId, packages.findById(packageId).orElse(null));
     }
 
     /** Create a package. {@code draft = true} saves it without starting it. */
@@ -52,36 +57,28 @@ public class DiscountService {
         return packages.save(created);
     }
 
-    /** Save changes to a draft. */
+    /** Save changes to a draft. The entity refuses any other status (409 PACKAGE_NOT_DRAFT). */
     public DiscountPackage updateDraft(UUID providerId, UUID packageId, String name, BigDecimal percent) {
-        DiscountPackage pkg = ownedPackage(providerId, packageId);
-        if (pkg.getStatus() != PackageStatus.DRAFT) {
-            throw DiscountException.conflict("PACKAGE_NOT_DRAFT", "Only a draft can be edited");
-        }
+        DiscountPackage pkg = lockOwnedPackage(providerId, packageId);
         pkg.updateDraft(name.trim(), percent, now());
         return pkg;
     }
 
+    /** DRAFT to ACTIVE. The entity refuses any other status (409 PACKAGE_NOT_DRAFT). */
     public DiscountPackage startPackage(UUID providerId, UUID packageId) {
-        DiscountPackage pkg = ownedPackage(providerId, packageId);
-        if (pkg.getStatus() != PackageStatus.DRAFT) {
-            throw DiscountException.conflict("PACKAGE_NOT_DRAFT", "Only a draft can be started");
-        }
+        DiscountPackage pkg = lockOwnedPackage(providerId, packageId);
         pkg.start(now());
         return pkg;
     }
 
     /**
-     * End a package. Rooms that used it lose it, so new quotes stop applying it.
+     * End a package (ACTIVE to CANCELLED). Rooms that used it lose it, so new quotes stop applying it.
      * The package row stays, and quotes and bookings keep the percentage they already froze.
      */
     public DiscountPackage endPackage(UUID providerId, UUID packageId) {
-        DiscountPackage pkg = ownedPackage(providerId, packageId);
-        if (!pkg.isActive()) {
-            throw DiscountException.conflict("PACKAGE_NOT_ACTIVE", "Only an active package can be ended");
-        }
-        policies.deleteAll(policies.findByPackageId(packageId));
+        DiscountPackage pkg = lockOwnedPackage(providerId, packageId);
         pkg.cancel(now());
+        policies.deleteByPackageId(packageId);
         return pkg;
     }
 
@@ -97,15 +94,15 @@ public class DiscountService {
      * so this replaces the package it had before.
      */
     public RoomPolicy assignPackage(UUID providerId, UUID roomId, UUID packageId) {
-        DiscountPackage pkg = ownedPackage(providerId, packageId);
+        DiscountPackage pkg = lockOwnedPackage(providerId, packageId);
         if (!pkg.isActive()) {
             throw DiscountException.conflict("PACKAGE_NOT_ACTIVE", "Only an active package can be given to a room");
         }
-        Optional<RoomPolicy> existing = policies.findById(roomId);
-        if (existing.isPresent() && !existing.get().getProviderId().equals(providerId)) {
+        int changed = policies.upsertForProvider(roomId, packageId, providerId, now());
+        if (changed == 0) {
             throw DiscountException.forbidden("This room belongs to another provider");
         }
-        return policies.save(new RoomPolicy(roomId, packageId, providerId, now()));
+        return policies.findById(roomId).orElseThrow();
     }
 
     /** Remove the package from a room. */
@@ -120,10 +117,15 @@ public class DiscountService {
 
     // ---- Helpers ----
 
-    /** 404 if the package doesn't exist, 403 if it belongs to another provider. */
-    private DiscountPackage ownedPackage(UUID providerId, UUID packageId) {
-        DiscountPackage pkg = packages.findById(packageId)
-                .orElseThrow(() -> DiscountException.notFound("Package not found"));
+    /** Reads the package with a row lock: 404 if it doesn't exist, 403 if it belongs to another provider. */
+    private DiscountPackage lockOwnedPackage(UUID providerId, UUID packageId) {
+        return owned(providerId, packages.findByIdForUpdate(packageId).orElse(null));
+    }
+
+    private static DiscountPackage owned(UUID providerId, DiscountPackage pkg) {
+        if (pkg == null) {
+            throw DiscountException.notFound("Package not found");
+        }
         if (!pkg.belongsTo(providerId)) {
             throw DiscountException.forbidden("This package belongs to another provider");
         }

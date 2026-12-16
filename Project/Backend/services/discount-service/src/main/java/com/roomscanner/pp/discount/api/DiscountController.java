@@ -59,7 +59,7 @@ public class DiscountController {
     @PutMapping("/packages/{packageId}")
     public PackageResponse updateDraft(@RequestHeader(PROVIDER_HEADER) UUID providerId,
                                        @PathVariable UUID packageId,
-                                       @Valid @RequestBody PackageRequest body) {
+                                       @Valid @RequestBody PackageDraftRequest body) {
         return PackageResponse.from(service.updateDraft(providerId, packageId, body.name(), body.discountPercent()));
     }
 

@@ -18,7 +18,7 @@ Reached through the Gateway on `/api/v1/discounts/**`. Every request needs the `
 | `GET /packages` | | My packages, newest first |
 | `GET /packages/{id}` | | One package |
 | `POST /packages` | `{ name, discountPercent, draft }` | `201`. `draft: true` saves a draft, otherwise the package starts now |
-| `PUT /packages/{id}` | `{ name, discountPercent }` | Save changes to a draft |
+| `PUT /packages/{id}` | `{ name, discountPercent }` | Save changes to a draft (no `draft` field; use `/start` to start it) |
 | `POST /packages/{id}/start` | | `DRAFT` → `ACTIVE` |
 | `POST /packages/{id}/end` | | `ACTIVE` → `CANCELLED`, and the rooms that used it lose it |
 | `GET /rooms` | | The package of each of my rooms |
@@ -33,8 +33,11 @@ Reached through the Gateway on `/api/v1/discounts/**`. Every request needs the `
 | `404 NOT_FOUND` | No such package, or the room has no package to remove |
 | `409 PACKAGE_NOT_DRAFT` | Editing or starting a package that is not a draft |
 | `409 PACKAGE_NOT_ACTIVE` | Ending a package that is not active, or giving a room a draft or ended package |
+| `409 CONCURRENT_UPDATE` (retryable) | Another request held the package too long; try again |
+| `409 CONFLICT` | A database constraint refused the change |
+| `500 INTERNAL_ERROR` (retryable) | Unexpected error |
 
-Errors use the contract's shape: `{ "error": { "code", "message", "retryable" } }`.
+Every error, including Spring's own (unknown path, wrong method) and unexpected ones, uses the contract's shape: `{ "error": { "code", "message", "retryable" } }` (PP contract v0.6 §1).
 
 ## Rules
 
@@ -42,6 +45,7 @@ Errors use the contract's shape: `{ "error": { "code", "message", "retryable" } 
 - **One package per room:** `room_policy.room_id` is the primary key. Giving a room another package replaces the old one.
 - **Same provider:** a room can only use an active package of its own provider (service check plus the composite FK).
 - **Ending a package** removes it from its rooms, so new quotes stop using it. Quotes and bookings that already froze its ID and percentage keep their price (PP-08: an accepted booking keeps the quoted amount).
+- **Requests at the same time:** edit, start, end and assign lock the package row first (`SELECT ... FOR UPDATE`), so they run one after the other on the same package and the second one sees the new status (no lost edits, no room left on an ended package). Assigning a room is one `INSERT ... ON CONFLICT (room_id) DO UPDATE ... WHERE provider_id = ...`: a double click succeeds twice, and two providers assigning the same new room give one `200` and one `403`, never a `500`.
 - **Room ownership:** the service can't yet check that a room ID belongs to the provider, because it has no copy of the rooms. It does stop a provider from changing another provider's room policy. A local room copy from room events (M2-04) can close this in Sprint 2.
 
 ### Calculation and eligibility (used by Booking's PP-08 quote)
@@ -49,12 +53,13 @@ Errors use the contract's shape: `{ "error": { "code", "message", "retryable" } 
 - **Premium only:** the discount applies only when CP-04 returns `membership = PREMIUM` and `premiumUntil` is later than the quote time. Otherwise the discount is `0` and `discountPackageId` is `null`.
 - **The room needs an active package.** A room with no package, or a package that is not `ACTIVE`, gets no discount.
 - **Minor units:** all amounts are integers in the currency's minor unit (`Money`, contract §1.4).
-  `discountAmount = ceil(subtotalAmount × discountPercent / 100)` (any fraction of a minor unit is rounded up, in the customer's favour) and `totalAmount = subtotalAmount − discountAmount`.
-  Example (contract PP-08 §4.3): subtotal `13334`, 10 % → `1333.4` → discount `1334`, total `12000`.
-  In Java: `subtotal.multiply(percent).divide(BigDecimal.valueOf(100), 0, RoundingMode.CEILING)`.
+  `totalAmount = subtotalAmount − discountAmount`.
+- **Rounding (not agreed yet):** PP API contract v0.6 §4.3 (PP-08 · Quote and hold inventory) shows `subtotalAmount 13334`, `discountAmount 1334`, `totalAmount 12000`, but gives no percentage and no rounding rule, so both "round up" and "round half up" can explain it depending on the percentage. Proposal: round the discount **up** to the minor unit, in the customer's favour:
+  `discountAmount = ceil(subtotalAmount × discountPercent / 100)`, in Java `subtotal.multiply(percent).divide(BigDecimal.valueOf(100), 0, RoundingMode.CEILING)`.
+  The rule will be added to §4.3 through a contract PR that Team 14 reviews (v0.6 is still pending joint approval); until then Booking and this README follow the proposal.
 - The quote freezes `discount_package_id` and `discount_percent`, so later changes don't move its price.
 
-The Kafka responder on `pp.discount.request` / `.response` (returns a room's active package and percentage to Booking) comes in a second PR, once `pp-messaging` (M2-10) is merged.
+The Kafka responder on `pp.discount.request` / `.response` (returns a room's active package and percentage to Booking) comes in a second PR, using `pp-messaging` (M2-10, merged in #100).
 
 ## Run
 

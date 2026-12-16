@@ -11,7 +11,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.roomscanner.pp.discount.repository.RoomPolicyRepository;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,7 +33,10 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-/** REST API of M2-15 against a real PostgreSQL: CRUD, draft/start/end, ownership 403, one package per room. */
+/**
+ * REST API of M2-15 against a real PostgreSQL: CRUD, draft/start/end, ownership 403, one package per room,
+ * edge values, the contract error shape, and requests that arrive at the same time.
+ */
 @SpringBootTest(properties = "eureka.client.enabled=false")
 @AutoConfigureMockMvc
 @Testcontainers
@@ -54,6 +64,7 @@ class DiscountApiTest {
     private final UUID providerA = UUID.randomUUID();
     private final UUID providerB = UUID.randomUUID();
     private final UUID room101 = UUID.randomUUID();
+    private final UUID room102 = UUID.randomUUID();
 
     @BeforeEach
     void clean() {
@@ -136,6 +147,42 @@ class DiscountApiTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test
+    void edgeValuesAreAccepted() throws Exception {
+        String hundredChars = "x".repeat(100);
+        for (String percent : new String[] {"0.01", "100"}) {
+            mvc.perform(as(providerA, post(BASE + "/packages")).content(body("Edge " + percent, percent, false)))
+                    .andExpect(status().isCreated());
+        }
+        mvc.perform(as(providerA, post(BASE + "/packages")).content(body(hundredChars, "10", false)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.name").value(hundredChars));
+        mvc.perform(as(providerA, post(BASE + "/packages")).content(body(hundredChars + "y", "10", false)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void endingOnlyFreesThatPackagesRooms() throws Exception {
+        String first = createPackage(providerA, "First", "10", false);
+        String second = createPackage(providerA, "Second", "15", false);
+        assign(providerA, room101, first).andExpect(status().isOk());
+        assign(providerA, room102, second).andExpect(status().isOk());
+
+        mvc.perform(as(providerA, post(BASE + "/packages/" + first + "/end"))).andExpect(status().isOk());
+
+        assertThat(policies.findById(room101)).isEmpty();
+        assertThat(policies.findById(room102)).get()
+                .extracting(p -> p.getPackageId().toString()).isEqualTo(second);
+    }
+
+    @Test
+    void unknownPathUsesTheContractErrorShape() throws Exception {
+        mvc.perform(as(providerA, get(BASE + "/nothing-here")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.error.retryable").value(false));
+    }
+
     // ---- Ownership ----
 
     @Test
@@ -210,6 +257,53 @@ class DiscountApiTest {
         mvc.perform(as(providerA, delete(BASE + "/rooms/" + room101 + "/package"))).andExpect(status().isNotFound());
     }
 
+    // ---- Concurrency ----
+
+    @Test
+    void twoProvidersAssigningANewRoomAtOnceGiveOneWinnerAndNo500() throws Exception {
+        String packageOfA = createPackage(providerA, "A", "10", false);
+        String packageOfB = createPackage(providerB, "B", "20", false);
+
+        List<Integer> statuses = runTogether(
+                () -> assign(providerA, room101, packageOfA).andReturn().getResponse().getStatus(),
+                () -> assign(providerB, room101, packageOfB).andReturn().getResponse().getStatus());
+
+        assertThat(statuses).containsExactlyInAnyOrder(200, 403);
+        UUID owner = policies.findById(room101).orElseThrow().getProviderId();
+        String winnersPackage = owner.equals(providerA) ? packageOfA : packageOfB;
+        assertThat(policies.findById(room101).orElseThrow().getPackageId().toString()).isEqualTo(winnersPackage);
+    }
+
+    @Test
+    void aDoubleClickOnAssignSucceedsTwice() throws Exception {
+        String id = createPackage(providerA, "A", "10", false);
+
+        List<Integer> statuses = runTogether(
+                () -> assign(providerA, room101, id).andReturn().getResponse().getStatus(),
+                () -> assign(providerA, room101, id).andReturn().getResponse().getStatus());
+
+        assertThat(statuses).containsExactly(200, 200);
+        assertThat(policies.findByProviderId(providerA)).hasSize(1);
+    }
+
+    @Test
+    void endingAndAssigningAtOnceNeverLeavesARoomOnAnEndedPackage() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            clean();
+            String id = createPackage(providerA, "Race " + round, "10", false);
+
+            runTogether(
+                    () -> mvc.perform(as(providerA, post(BASE + "/packages/" + id + "/end")))
+                            .andReturn().getResponse().getStatus(),
+                    () -> assign(providerA, room101, id).andReturn().getResponse().getStatus());
+
+            Integer roomsOnEndedPackages = jdbc.queryForObject("""
+                    SELECT count(*) FROM room_policy r JOIN discount_package p ON p.package_id = r.package_id
+                    WHERE p.status <> 'ACTIVE'""", Integer.class);
+            assertThat(roomsOnEndedPackages).isZero();
+        }
+    }
+
     // ---- Helpers ----
 
     private String createPackage(UUID provider, String name, String percent, boolean draft) throws Exception {
@@ -224,6 +318,30 @@ class DiscountApiTest {
             throws Exception {
         return mvc.perform(as(provider, put(BASE + "/rooms/" + room + "/package"))
                 .content("{\"packageId\":\"" + packageId + "\"}"));
+    }
+
+    /** Starts the calls at the same moment on two threads and returns their HTTP statuses in call order. */
+    @SafeVarargs
+    private static List<Integer> runTogether(Callable<Integer>... calls) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(calls.length);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<Integer>> futures = new ArrayList<>();
+            for (Callable<Integer> call : calls) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    return call.call();
+                }));
+            }
+            start.countDown();
+            List<Integer> statuses = new ArrayList<>();
+            for (Future<Integer> f : futures) {
+                statuses.add(f.get());
+            }
+            return statuses;
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     private static MockHttpServletRequestBuilder as(UUID provider, MockHttpServletRequestBuilder request) {

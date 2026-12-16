@@ -9,9 +9,9 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 
 /**
- * Body to create a package or edit a draft. A package has a name and a percentage only.
+ * Body to create a package. A package has a name and a percentage only.
  *
- * @param draft on create, {@code true} saves a draft instead of starting the package; ignored on edit
+ * @param draft {@code true} saves a draft instead of starting the package
  */
 public record PackageRequest(
         @NotBlank @Size(max = 100) String name,

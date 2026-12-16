@@ -1,8 +1,14 @@
 package com.roomscanner.pp.discount.api;
 
+import com.roomscanner.pp.discount.domain.PackageStateException;
 import com.roomscanner.pp.discount.service.DiscountException;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -11,13 +17,24 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-/** Turns errors into {@code { "error": { code, message, retryable } }} with the right status. */
+/**
+ * Turns every error into {@code { "error": { code, message, retryable } }} (PP contract v0.6 §1), including
+ * Spring's own errors (unknown path, wrong method) and unexpected ones, which would otherwise use Spring's default body.
+ */
 @RestControllerAdvice
 public class ApiExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
     @ExceptionHandler(DiscountException.class)
     ResponseEntity<ErrorResponse> business(DiscountException e) {
         return ResponseEntity.status(e.getStatus()).body(ErrorResponse.of(e.getCode(), e.getMessage()));
+    }
+
+    /** The package's status does not allow the action (edit or start a non-draft, end a non-active package). */
+    @ExceptionHandler(PackageStateException.class)
+    ResponseEntity<ErrorResponse> packageState(PackageStateException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(ErrorResponse.of(e.getCode(), e.getMessage()));
     }
 
     /** No provider identity: the request did not come through the Gateway. */
@@ -44,6 +61,34 @@ public class ApiExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ResponseEntity<ErrorResponse> unreadable(HttpMessageNotReadableException e) {
         return badRequest("Request body is not valid JSON");
+    }
+
+    /** Another request holds the package's row lock for too long; the caller can try again. */
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    ResponseEntity<ErrorResponse> busy(PessimisticLockingFailureException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ErrorResponse.of("CONCURRENT_UPDATE", "The package is being changed; try again", true));
+    }
+
+    /** A database constraint the service checks did not catch first. */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ResponseEntity<ErrorResponse> constraint(DataIntegrityViolationException e) {
+        log.warn("Constraint violation", e);
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(ErrorResponse.of("CONFLICT", "The change conflicts with existing data"));
+    }
+
+    /** Spring's own errors (404 unknown path, 405 wrong method, ...) and anything unexpected (500). */
+    @ExceptionHandler(Exception.class)
+    ResponseEntity<ErrorResponse> fallback(Exception e) {
+        if (e instanceof org.springframework.web.ErrorResponse spring) {
+            HttpStatusCode status = spring.getStatusCode();
+            HttpStatus known = HttpStatus.resolve(status.value());
+            String code = known != null ? known.name() : "ERROR";
+            return ResponseEntity.status(status).body(ErrorResponse.of(code, e.getMessage()));
+        }
+        log.error("Unexpected error", e);
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(ErrorResponse.of("INTERNAL_ERROR", "Unexpected error", true));
     }
 
     private ResponseEntity<ErrorResponse> badRequest(String message) {

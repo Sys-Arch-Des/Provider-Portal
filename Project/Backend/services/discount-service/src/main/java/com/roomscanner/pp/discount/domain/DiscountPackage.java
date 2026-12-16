@@ -68,7 +68,7 @@ public class DiscountPackage {
 
     /** Edit a draft. Once a package has started, its name and percentage are fixed. */
     public void updateDraft(String name, BigDecimal discountPercent, Instant now) {
-        requireStatus(PackageStatus.DRAFT, "Only a draft can be edited");
+        requireStatus(PackageStatus.DRAFT, "PACKAGE_NOT_DRAFT", "Only a draft can be edited");
         this.name = name;
         this.discountPercent = discountPercent;
         this.updatedAt = now;
@@ -76,14 +76,14 @@ public class DiscountPackage {
 
     /** Start a draft: from now on rooms can use it and quotes can apply it. */
     public void start(Instant now) {
-        requireStatus(PackageStatus.DRAFT, "Only a draft can be started");
+        requireStatus(PackageStatus.DRAFT, "PACKAGE_NOT_DRAFT", "Only a draft can be started");
         this.status = PackageStatus.ACTIVE;
         this.updatedAt = now;
     }
 
     /** End the package. The row stays, so quotes and bookings that already froze it keep their price. */
     public void cancel(Instant now) {
-        requireStatus(PackageStatus.ACTIVE, "Only an active package can be ended");
+        requireStatus(PackageStatus.ACTIVE, "PACKAGE_NOT_ACTIVE", "Only an active package can be ended");
         this.status = PackageStatus.CANCELLED;
         this.cancelledAt = now;
         this.updatedAt = now;
@@ -97,9 +97,10 @@ public class DiscountPackage {
         return providerId.equals(provider);
     }
 
-    private void requireStatus(PackageStatus expected, String message) {
+    /** The only status check for edit, start and end; the API turns it into 409 with {@code code}. */
+    private void requireStatus(PackageStatus expected, String code, String message) {
         if (status != expected) {
-            throw new IllegalStateException(message + " (status is " + status + ")");
+            throw new PackageStateException(code, message + " (status is " + status + ")");
         }
     }
 

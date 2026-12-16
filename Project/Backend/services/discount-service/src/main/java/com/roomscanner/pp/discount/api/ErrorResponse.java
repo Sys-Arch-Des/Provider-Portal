@@ -7,6 +7,10 @@ public record ErrorResponse(ErrorBody error) {
     }
 
     static ErrorResponse of(String code, String message) {
-        return new ErrorResponse(new ErrorBody(code, message, false));
+        return of(code, message, false);
+    }
+
+    static ErrorResponse of(String code, String message, boolean retryable) {
+        return new ErrorResponse(new ErrorBody(code, message, retryable));
     }
 }
