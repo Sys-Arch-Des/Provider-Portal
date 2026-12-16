@@ -255,7 +255,10 @@ class DiscountApiTest {
         mvc.perform(as(providerA, delete(BASE + "/rooms/" + room101 + "/package"))).andExpect(status().isNoContent());
         assertThat(policies.findById(room101)).isEmpty();
 
-        mvc.perform(as(providerA, delete(BASE + "/rooms/" + room101 + "/package"))).andExpect(status().isNotFound());
+        mvc.perform(as(providerA, delete(BASE + "/rooms/" + room101 + "/package")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.error.retryable").value(false));
     }
 
     // ---- Concurrency ----
