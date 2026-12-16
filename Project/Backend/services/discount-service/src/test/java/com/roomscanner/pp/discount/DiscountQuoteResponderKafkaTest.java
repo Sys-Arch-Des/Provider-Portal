@@ -170,8 +170,10 @@ class DiscountQuoteResponderKafkaTest {
 
     private UUID insertPackage(UUID provider, String percent, String status) {
         UUID id = UUID.randomUUID();
-        jdbc.update("INSERT INTO discount_package (package_id, provider_id, name, discount_percent, status)"
-                + " VALUES (?, ?, 'Test', ?, ?)", id, provider, new BigDecimal(percent), status);
+        // A CANCELLED row needs cancelled_at (ck_discount_package_cancelled); every other status must leave it null.
+        jdbc.update("INSERT INTO discount_package (package_id, provider_id, name, discount_percent, status, cancelled_at)"
+                + " VALUES (?, ?, 'Test', ?, ?, CASE WHEN ? = 'CANCELLED' THEN now() END)",
+                id, provider, new BigDecimal(percent), status, status);
         return id;
     }
 
