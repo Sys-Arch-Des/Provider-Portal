@@ -37,20 +37,20 @@ You need a JDK 21 or newer. Maven is not needed; use the wrapper.
 **Everything in Docker** (from `Project/Infra`):
 
 ```bash
-cp .env.example .env   # set POSTGRES_PASSWORD and REDIS_PASSWORD
+cp .env.example .env   # set POSTGRES_PASSWORD, REDIS_PASSWORD, EUREKA_USERNAME and EUREKA_PASSWORD
 docker compose up --build
 ```
 
 This starts Kafka, PostgreSQL (one database per service), Redis, discovery, the gateway and the eight services. Rating and discount use the shared PostgreSQL (databases `rating` and `discount`).
 
-**One service on your machine:** start `discovery` first, then the service:
+**One service on your machine:** start `discovery` first, then the service. Discovery asks for a login (`EUREKA_USERNAME`, `EUREKA_PASSWORD`, BE-U06) and does not start without both; services send the same login inside `EUREKA_URL` (`http://user:password@localhost:8761/eureka`).
 
 ```bash
-./mvnw -pl infrastructure/discovery spring-boot:run
+EUREKA_USERNAME=pp EUREKA_PASSWORD=<letters-and-digits> ./mvnw -pl infrastructure/discovery spring-boot:run
 ./mvnw -pl services/account-service spring-boot:run
 ```
 
-Each service reads these environment variables (with local defaults): `PORT`, `EUREKA_URL` (`http://localhost:8761/eureka`), `KAFKA_BOOTSTRAP_SERVERS` (`localhost:9092`). Kafka is only contacted once a service sends or listens.
+Each service reads these environment variables (with local defaults): `PORT`, `EUREKA_URL` (`http://localhost:8761/eureka`, add the login as above), `KAFKA_BOOTSTRAP_SERVERS` (`localhost:9092`). Kafka is only contacted once a service sends or listens.
 
 ## Adding a service
 

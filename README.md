@@ -30,6 +30,15 @@ Open `.drawio` files with [draw.io](https://app.diagrams.net) or the draw.io ext
 - The grand ERD and the C4 diagrams in `merged.drawio` do not include the PMS integration (2.9); PMS design is owned separately.
 - Bookings are sharded by `branch_id`; payments run in the Customer Portal (PP decides, CP executes).
 
+## Checks (CI)
+
+GitHub Actions (`.github/workflows/ci.yml`) runs two jobs on every pull request into `staging` and `main`. Both must be green, and the pull request needs one approval, before it can merge.
+
+| Job | Run the same checks locally |
+|---|---|
+| `backend` | `cd Project/Backend && ./mvnw -B verify`, then `cd services/rating-service && ../../mvnw -B verify` and the same in `services/discount-service` (they are not in the parent build yet). Needs JDK 21 and a running Docker: the tests start PostgreSQL and Kafka with Testcontainers. |
+| `frontend` | `cd Project/Frontend && npm ci && npm run typecheck && npm run lint && npm run build && npm test` (Node 24). |
+
 ## Working process
 
 Tasks are tracked on the [Provider-Portal project board](https://github.com/orgs/Sys-Arch-Des/projects/2). Each member works on their own branch and merges into `main`.
