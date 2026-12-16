@@ -76,7 +76,21 @@ Booking asks for a room's discount while it builds a PP-08 quote. It is an inter
 - Consumer group `rs.pp.discount` (pp-messaging default). The `pp.discount.*` topics are internal and not yet in the Machine 4 provisioning script (pp-messaging README, open point G3).
 - `DISCOUNT_RESPONDER_ENABLED=false` turns the responder off (the REST tests use it, as they run without Kafka).
 
-## Run
+## Run and deploy
+
+Deployment facts for the Azure machines (#104, M2-26):
+
+| | |
+|---|---|
+| Machine | `pp-m2` |
+| Image | `services/discount-service/Dockerfile`, build context `Project/Backend` (parent pom and `pp-messaging`): `cd Project/Backend && docker build -f services/discount-service/Dockerfile -t provider-portal/discount-service .` |
+| Port and health check | `8088`, `GET /actuator/health` (the image's `HEALTHCHECK` waits for `"status":"UP"`) |
+| Database | `discount` on the shared PostgreSQL, created by `Project/Infra/postgres/init-databases.sql`; tables `discount_package` and `room_policy` created by Flyway (V1, V2) |
+| Kafka | Consumes `pp.discount.request`, produces `pp.discount.response` (PP-DISCOUNT-QUOTE); consumer group `rs.pp.discount`. `pp-messaging` never creates topics, so the broker operator must create both |
+| Memory | About 490 MiB idle (`docker stats`, no limit); suggested `mem_limit: 768m` |
+| Depends on | PostgreSQL and Kafka healthy; Eureka (Machine 4) to register |
+
+### Run locally
 
 discount-service is a module of the backend parent pom (`Project/Backend/pom.xml`), so build it from `Project/Backend`:
 
@@ -87,12 +101,17 @@ docker compose -f ../Infra/docker-compose.rating-discount.yml --env-file ../Infr
 curl http://localhost:8088/actuator/health
 ```
 
-| Variable | Default |
-|---|---|
-| `DISCOUNT_DB_URL` | `jdbc:postgresql://localhost:5432/discount` |
-| `DISCOUNT_DB_USER` | `discount` |
-| `DISCOUNT_DB_PASSWORD` | (empty) |
-| `EUREKA_ENABLED` / `EUREKA_URL` | `true` / `http://localhost:8761/eureka/` |
-| `SERVER_PORT` | `8088` |
-| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` |
-| `DISCOUNT_RESPONDER_ENABLED` | `true` |
+It works when the health check returns `{"status":"UP"}`.
+
+| Variable | Default | Secret |
+|---|---|---|
+| `DISCOUNT_DB_URL` | `jdbc:postgresql://localhost:5432/discount` | |
+| `DISCOUNT_DB_USER` | `discount` | |
+| `DISCOUNT_DB_PASSWORD` | (empty) | yes |
+| `EUREKA_ENABLED` / `EUREKA_URL` | `true` / `http://localhost:8761/eureka/` | `EUREKA_URL` holds the Eureka login |
+| `SERVER_PORT` | `8088` | |
+| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | |
+| `KAFKA_PP_PASSWORD` | (none; only with `pp-messaging-machine4.yml` for the Machine 4 broker) | yes |
+| `DISCOUNT_RESPONDER_ENABLED` | `true` | |
+
+Secrets go to the machine's `.env` through the private channel, never into Git, issues or PRs.
