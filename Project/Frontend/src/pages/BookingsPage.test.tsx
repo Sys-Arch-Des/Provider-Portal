@@ -62,6 +62,32 @@ describe('Bookings page', () => {
     expect(screen.getByText('Showing all 3 bookings')).toBeTruthy();
   });
 
+  it('writes "Archived yesterday" with a small y in the middle of the sentence', async () => {
+    const user = userEvent.setup();
+    const yesterday: BookingService = {
+      listBookings: async () =>
+        (await createMockBookingService(0, () => NOW).listBookings()).map((b) =>
+          b.archivedAt ? { ...b, archivedAt: new Date(NOW.getTime() - 30 * 3_600_000).toISOString() } : b,
+        ),
+    };
+    renderPage(yesterday);
+
+    await user.click(await screen.findByRole('tab', { name: 'Archived 1' }));
+
+    expect(screen.getByText('Archived yesterday')).toBeTruthy();
+  });
+
+  it('gives only the rows that have buttons an actions area', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    expect((await screen.findAllByRole('listitem'))[0].querySelector('.bk-row__actions')).not.toBeNull();
+    await user.click(screen.getByRole('tab', { name: 'Confirmed 3' }));
+    for (const row of screen.getAllByRole('listitem')) {
+      expect(row.querySelector('.bk-row__actions')).toBeNull();
+    }
+  });
+
   it('says who cancelled', async () => {
     const user = userEvent.setup();
     renderPage();
