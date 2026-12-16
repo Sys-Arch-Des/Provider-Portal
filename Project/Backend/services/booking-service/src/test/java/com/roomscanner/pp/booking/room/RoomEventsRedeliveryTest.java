@@ -35,7 +35,7 @@ import org.testcontainers.kafka.KafkaContainer;
 
 /**
  * What happens to a room event when the projector fails: a database error is tried again until it works, and data the
- * database refuses is skipped so the events behind it are still handled. The projector is replaced by one that fails
+ * database refuses, or that hits a bug, is set aside in room_event_failure so the events behind it are still handled. The projector is replaced by one that fails
  * on purpose; everything else (Kafka, listener, error handler, databases) is real.
  */
 @SpringBootTest(properties = {"eureka.client.enabled=false", "booking.room-events.retry.initial=20ms",
@@ -63,6 +63,9 @@ class RoomEventsRedeliveryTest extends BookingDatabasesTestSupport {
                 }
                 if (room.name().equals("refused by a constraint")) {
                     throw new DataIntegrityViolationException("violates a constraint");
+                }
+                if (room.name().equals("hits a bug")) {
+                    throw new IllegalStateException("a bug in the projector");
                 }
                 real.apply(room);
             };
@@ -110,7 +113,7 @@ class RoomEventsRedeliveryTest extends BookingDatabasesTestSupport {
     }
 
     @Test
-    void anEventTheDatabaseRefusesIsSkippedAndTheNextOneIsHandled() {
+    void anEventTheDatabaseRefusesIsSetAsideWithItsPayloadAndTheNextOneIsHandled() {
         UUID refused = UUID.randomUUID();
         UUID next = UUID.randomUUID();
 
@@ -120,6 +123,30 @@ class RoomEventsRedeliveryTest extends BookingDatabasesTestSupport {
         await().atMost(Duration.ofSeconds(30)).until(() -> stored(next));
         assertThat(stored(refused)).isFalse();
         assertThat(ATTEMPTS.get("refused by a constraint").get()).isEqualTo(1);
+        assertThat(failures()).singleElement().satisfies(failure -> {
+            assertThat(failure.get("topic")).isEqualTo("pp.room.events");
+            assertThat(failure.get("record_key")).isEqualTo(refused.toString());
+            assertThat((String) failure.get("payload")).contains(refused.toString()).contains("refused by a constraint");
+            assertThat((String) failure.get("error")).contains("DataIntegrityViolationException");
+        });
+    }
+
+    @Test
+    void aBugInTheCodeSetsTheEventAsideAtOnceInsteadOfStoppingTheEventsBehindIt() {
+        UUID buggy = UUID.randomUUID();
+        UUID next = UUID.randomUUID();
+
+        publish(buggy, "hits a bug");
+        publish(next, "the next room");
+
+        await().atMost(Duration.ofSeconds(30)).until(() -> stored(next));
+        assertThat(ATTEMPTS.get("hits a bug").get()).isEqualTo(1);
+        assertThat(failures()).singleElement().satisfies(
+                failure -> assertThat((String) failure.get("error")).contains("IllegalStateException"));
+    }
+
+    private java.util.List<Map<String, Object>> failures() {
+        return databases.directory().queryForList("SELECT topic, record_key, payload, error FROM room_event_failure");
     }
 
     private boolean stored(UUID room) {

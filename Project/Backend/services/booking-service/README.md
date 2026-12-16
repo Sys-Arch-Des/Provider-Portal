@@ -32,7 +32,10 @@ Rules:
 - **A room never changes branch.** An event for a stored room with a different `branchId` is ignored and logged (its snapshot would otherwise stay on the old branch's shard).
 - **A lowered quantity is stored as is.** Held and reserved nights are not cancelled; availability is `max(0, quantity − held − reserved)` when PP-08 computes it.
 - **Consumer group:** `rs.pp.booking.room-events`. The Machine 4 broker lets the `pp` user read only groups that start with `rs.pp.`.
-- **A message that is not a valid envelope is dropped** (logged). **A database error is tried again**, without a limit and with a wait that doubles from 1 s to 30 s (`booking.room-events.retry.*`), because nothing repairs a room whose event was skipped until the room is edited again. **Data the database refuses** (a constraint) is logged and skipped, so the events behind it still run. `RoomEventsRedeliveryTest` shows both: an event that fails 12 times, more than Spring's default of 10 tries, is still handled.
+- **A message that is not a valid envelope is dropped** (logged): it cannot be read, so there is nothing to keep.
+- **A database that is down or too slow** (a connection or timeout error): the event is tried again, without a limit, with a wait that doubles from 1 s to 30 s (`booking.room-events.retry.*`). The event is fine and will work when the database is back, and nothing repairs a room that was skipped until the room is edited again.
+- **Anything else** (a constraint, a bug in the code, bad data) will fail the same way next time. The event is **set aside at once** in the directory table `room_event_failure` (topic, partition, offset, key, the whole payload, the error) and the events behind it go on, so one bad event or one bug cannot stop the partition and nothing is lost. If the directory is down while setting it aside, Kafka delivers the event again.
+- `RoomEventsRedeliveryTest` shows all three: an event that fails 12 times (more than Spring's default of 10) is still handled; a refused event and a bug each leave one row in `room_event_failure` and the next event is handled.
 - `source_version` is a `bigint`, like the Room Service's version.
 
 ## Run and test
@@ -45,5 +48,21 @@ curl -s localhost:8084/actuator/health                      # status UP (details
 ```
 
 `RoomEventsKafkaTest` is the whole path: an event in the Room Service's shape through a real Kafka, the listener and the projector into the directory and the shard, and an older event changing nothing.
+
+### Room events that were set aside
+
+```bash
+# what failed, newest first (directory database)
+psql -d booking_directory -c "SELECT failure_id, failed_at, record_key, error FROM room_event_failure ORDER BY failure_id DESC"
+```
+
+After the cause is fixed, apply an event again by sending its `payload` to `pp.room.events` with the same key; the projector skips it if a newer version is already stored. Delete the row afterwards.
+
+## Known limits
+
+- **A booking-service that is new (or has an empty directory) learns only the rooms whose events Kafka still has.** `pp.room.events` is keyed by `roomId`, so it should be created with `cleanup.policy=compact` (the latest event of every room is kept for ever); `compose.yaml` does this. Whoever creates the topic on Machine 4 needs to do the same. Without it, a room that has not changed for longer than the retention is missing until it is edited.
+- **An archived room stays bookable.** The Room Service's archive event is not handled yet (its type is not defined in the Room Service README); it comes with the PP-08 task.
+- **An existing Postgres volume has no booking databases.** The init script runs only when a volume is created. Without deleting the volume, create them once:
+  `docker exec provider-portal-postgres-1 psql -U pp -c 'CREATE DATABASE booking_directory' -c 'CREATE DATABASE booking_shard_1' -c 'CREATE DATABASE booking_shard_2'`
 
 `compose.yaml` runs a local Kafka as a stand-in for Machine 4. `Project/Infra` runs the same service with three databases (`booking_directory`, `booking_shard_1`, `booking_shard_2`) on its one PostgreSQL server; they are created when the postgres volume is first created, so recreate the volume after pulling this change.
