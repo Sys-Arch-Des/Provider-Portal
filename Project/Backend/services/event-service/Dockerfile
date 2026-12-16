@@ -10,7 +10,7 @@ RUN groupadd --system app && useradd --system --gid app app
 WORKDIR /app
 COPY --from=build /src/services/event-service/target/event-service.jar app.jar
 USER app
-EXPOSE 8088
+EXPOSE 8086
 HEALTHCHECK --interval=15s --timeout=3s --start-period=60s --retries=5 \
-  CMD curl -fs http://localhost:8088/actuator/health || exit 1
+  CMD curl -fs http://localhost:8086/actuator/health || exit 1
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "app.jar"]

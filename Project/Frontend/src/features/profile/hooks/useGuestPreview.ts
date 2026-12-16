@@ -4,7 +4,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useProfileApi } from '../services/ProfileApiContext';
-import { PROVIDER_CATEGORIES, type GuestPreviewStats, type Money, type ProviderCategory } from '../types';
+import { formatMoney } from '../../../utils/money';
+import { PROVIDER_CATEGORIES, type GuestPreviewStats, type ProviderCategory } from '../types';
 
 /** Profile values the preview reads; null until the profile has loaded. */
 export interface GuestPreviewInput {
@@ -26,16 +27,8 @@ export interface GuestPreview {
   statsUnavailable: boolean;
 }
 
-export function formatMoney(m: Money): string {
-  const minorDigits = m.currency === 'VND' ? 0 : 2;
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: m.currency,
-    currencyDisplay: 'narrowSymbol',
-    maximumFractionDigits: minorDigits,
-    minimumFractionDigits: 0,
-  }).format(m.amount / 10 ** minorDigits);
-}
+// Moved to utils/money; re-exported so existing imports keep working.
+export { formatMoney };
 
 export function useGuestPreview(input: GuestPreviewInput | null): GuestPreview | null {
   const api = useProfileApi();

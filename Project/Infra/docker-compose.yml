@@ -1,15 +1,20 @@
 # Provider Portal: the whole backend plus Kafka, PostgreSQL and Redis on one machine.
-#   cp .env.example .env    # then set the passwords
+#   cp .env.example .env    # then set the passwords and the Eureka login
 #   docker compose up --build
 # Gateway: http://localhost:8080 · Eureka dashboard: http://localhost:8761
 # Each Spring service image has a HEALTHCHECK on /actuator/health (see its Dockerfile).
 
 name: provider-portal
 
+# Eureka asks for a login (BE-U06); clients send it in the URL.
+x-eureka-url: &eureka-url http://${EUREKA_USERNAME:?set EUREKA_USERNAME in .env}:${EUREKA_PASSWORD:?set EUREKA_PASSWORD in .env}@discovery:8761/eureka
+
 x-pp-service: &pp-service
   restart: unless-stopped
   environment:
-    EUREKA_URL: http://discovery:8761/eureka
+    EUREKA_URL: *eureka-url
+    # The Eureka client logs the whole EUREKA_URL (login included) at INFO while discovery is unreachable.
+    LOGGING_LEVEL_COM_NETFLIX_DISCOVERY_SHARED_TRANSPORT_DECORATOR: WARN
     KAFKA_BOOTSTRAP_SERVERS: kafka:9092
   depends_on:
     discovery:
@@ -23,7 +28,7 @@ x-backend-build: &backend
 services:
   # ---------- Shared infrastructure ----------
   kafka:
-    image: apache/kafka:3.9.1
+    image: apache/kafka:4.1.1
     restart: unless-stopped
     environment:
       KAFKA_NODE_ID: 1
@@ -87,8 +92,11 @@ services:
     build: { <<: *backend, dockerfile: infrastructure/discovery/Dockerfile }
     image: provider-portal/discovery
     restart: unless-stopped
+    environment:
+      EUREKA_USERNAME: ${EUREKA_USERNAME:?set EUREKA_USERNAME in .env}
+      EUREKA_PASSWORD: ${EUREKA_PASSWORD:?set EUREKA_PASSWORD in .env}
     ports:
-      - "${DISCOVERY_PORT:-8761}:8761"
+      - "127.0.0.1:${DISCOVERY_PORT:-8761}:8761"
 
   gateway:
     <<: *pp-service
@@ -118,16 +126,6 @@ services:
     build: { <<: *backend, dockerfile: services/booking-service/Dockerfile }
     image: provider-portal/booking-service
 
-  rating-service:
-    <<: *pp-service
-    build: { <<: *backend, dockerfile: services/rating-service/Dockerfile }
-    image: provider-portal/rating-service
-
-  discount-service:
-    <<: *pp-service
-    build: { <<: *backend, dockerfile: services/discount-service/Dockerfile }
-    image: provider-portal/discount-service
-
   pms-service:
     <<: *pp-service
     build: { <<: *backend, dockerfile: services/pms-service/Dockerfile }
@@ -137,6 +135,40 @@ services:
     <<: *pp-service
     build: { <<: *backend, dockerfile: services/event-service/Dockerfile }
     image: provider-portal/event-service
+
+  # Rating and discount are standalone Maven projects for now: their Dockerfiles expect
+  # the service folder as the build context. They use the shared PostgreSQL and no Kafka yet.
+  rating-service:
+    <<: *pp-service
+    build: ../Backend/services/rating-service
+    image: provider-portal/rating-service
+    environment:
+      EUREKA_URL: *eureka-url
+      LOGGING_LEVEL_COM_NETFLIX_DISCOVERY_SHARED_TRANSPORT_DECORATOR: WARN # this block replaces the shared environment
+      RATING_DB_URL: jdbc:postgresql://postgres:5432/rating
+      RATING_DB_USER: ${POSTGRES_USER}
+      RATING_DB_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      discovery:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  discount-service:
+    <<: *pp-service
+    build: ../Backend/services/discount-service
+    image: provider-portal/discount-service
+    environment:
+      EUREKA_URL: *eureka-url
+      LOGGING_LEVEL_COM_NETFLIX_DISCOVERY_SHARED_TRANSPORT_DECORATOR: WARN # this block replaces the shared environment
+      DISCOUNT_DB_URL: jdbc:postgresql://postgres:5432/discount
+      DISCOUNT_DB_USER: ${POSTGRES_USER}
+      DISCOUNT_DB_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      discovery:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
 
 volumes:
   kafka-data:

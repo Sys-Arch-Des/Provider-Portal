@@ -1,0 +1,55 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { RouterProvider, createMemoryRouter } from 'react-router';
+import { describe, expect, it } from 'vitest';
+import { AppProviders } from './AppProviders';
+import { routes } from './routes';
+
+function renderAt(path: string) {
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  render(
+    <AppProviders>
+      <RouterProvider router={router} />
+    </AppProviders>,
+  );
+  return router;
+}
+
+const mainNav = () => screen.getByRole('navigation', { name: 'Main' });
+const tabBar = () => screen.getByRole('navigation', { name: 'Sections' });
+
+describe('app routes', () => {
+  it('opens Bookings from / inside the shared layout', async () => {
+    const router = renderAt('/');
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Bookings' })).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/bookings');
+    expect(within(mainNav()).getByRole('link', { name: 'Bookings' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('navigates without a reload and moves the active state', async () => {
+    const router = renderAt('/bookings');
+
+    await userEvent.click(within(mainNav()).getByRole('link', { name: 'Rooms' }));
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Rooms' })).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/rooms');
+    expect(within(mainNav()).getByRole('link', { name: 'Rooms' }).getAttribute('aria-current')).toBe('page');
+    expect(within(mainNav()).getByRole('link', { name: 'Bookings' }).getAttribute('aria-current')).toBeNull();
+    expect(within(tabBar()).getByRole('link', { name: 'Rooms' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('highlights More in the tab bar for pages listed under More', () => {
+    renderAt('/profile');
+
+    expect(within(tabBar()).getByRole('link', { name: 'More' }).getAttribute('aria-current')).toBe('page');
+    expect(within(mainNav()).getByRole('link', { name: 'Profile' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('shows Not found for unknown paths, still inside the layout', async () => {
+    renderAt('/no-such-page');
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeTruthy();
+    expect(mainNav()).toBeTruthy();
+  });
+});

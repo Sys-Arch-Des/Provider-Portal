@@ -14,10 +14,12 @@ Maven multi-module project: Spring Boot 3.5, Spring Cloud 2025.0, Java 21.
 | | `room-service` | 8082 | 2.4 Rooms (`/api/v1/branches`, `/rooms`) |
 | | `search-service` | 8083 | 2.5 Search (`/api/v1/search`) |
 | | `booking-service` | 8084 | 2.6 Booking (`/api/v1/bookings`) |
-| | `rating-service` | 8085 | 2.7 Ratings (`/api/v1/ratings`) |
-| | `discount-service` | 8086 | 2.8 Discounts (`/api/v1/discounts`) |
-| | `pms-service` | 8087 | 2.9 PMS (`/api/v1/pms`) |
-| | `event-service` | 8088 | 2.10 Regional events (`/api/v1/events`) |
+| | `pms-service` | 8085 | 2.9 PMS (`/api/v1/pms`) |
+| | `event-service` | 8086 | 2.10 Regional events (`/api/v1/events`) |
+| | `rating-service` | 8087 | 2.7 Ratings (`/api/v1/ratings`). Standalone Maven project for now, see below. |
+| | `discount-service` | 8088 | 2.8 Discounts (`/api/v1/discounts`). Standalone Maven project for now, see below. |
+
+`rating-service` and `discount-service` still use `spring-boot-starter-parent` as their parent and are not in `<modules>`, so `./mvnw verify` here skips them. Build them from their own folders (`mvn verify`). Their Dockerfiles use the service folder as the build context. Once they switch their parent to `pp-backend`, add them to `<modules>` and to the shared build context in `docker-compose.yml`.
 
 Every service and infrastructure app exposes `/actuator/health` (plus `/health/liveness` and `/health/readiness`) and has its own `Dockerfile`. Java packages are `com.roomscanner.pp.<module>`.
 
@@ -35,20 +37,20 @@ You need a JDK 21 or newer. Maven is not needed; use the wrapper.
 **Everything in Docker** (from `Project/Infra`):
 
 ```bash
-cp .env.example .env   # set POSTGRES_PASSWORD and REDIS_PASSWORD
+cp .env.example .env   # set POSTGRES_PASSWORD, REDIS_PASSWORD, EUREKA_USERNAME and EUREKA_PASSWORD
 docker compose up --build
 ```
 
-This starts Kafka, PostgreSQL (one database per service), Redis, discovery, the gateway and the eight services.
+This starts Kafka, PostgreSQL (one database per service), Redis, discovery, the gateway and the eight services. Rating and discount use the shared PostgreSQL (databases `rating` and `discount`).
 
-**One service on your machine:** start `discovery` first, then the service:
+**One service on your machine:** start `discovery` first, then the service. Discovery asks for a login (`EUREKA_USERNAME`, `EUREKA_PASSWORD`, BE-U06) and does not start without both; services send the same login inside `EUREKA_URL` (`http://user:password@localhost:8761/eureka`).
 
 ```bash
-./mvnw -pl infrastructure/discovery spring-boot:run
+EUREKA_USERNAME=pp EUREKA_PASSWORD=<letters-and-digits> ./mvnw -pl infrastructure/discovery spring-boot:run
 ./mvnw -pl services/account-service spring-boot:run
 ```
 
-Each service reads these environment variables (with local defaults): `PORT`, `EUREKA_URL` (`http://localhost:8761/eureka`), `KAFKA_BOOTSTRAP_SERVERS` (`localhost:9092`). Kafka is only contacted once a service sends or listens.
+Each service reads these environment variables (with local defaults): `PORT`, `EUREKA_URL` (`http://localhost:8761/eureka`, add the login as above), `KAFKA_BOOTSTRAP_SERVERS` (`localhost:9092`). Kafka is only contacted once a service sends or listens.
 
 ## Adding a service
 

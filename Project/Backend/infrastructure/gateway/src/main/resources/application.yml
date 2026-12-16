@@ -44,12 +44,23 @@ spring:
               predicates:
                 - Path=/api/v1/events/**
 
+pp:
+  gateway:
+    retry-after-seconds: ${GATEWAY_RETRY_AFTER_SECONDS:5}  # Retry-After on a 503 when a service cannot be reached (BE-U07)
+    # Only read when the dev profile is active: the test provider every request is treated as coming from.
+    dev-provider-id: ${DEV_PROVIDER_ID:}
+
 eureka:
   client:
     service-url:
       defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
   instance:
     prefer-ip-address: true
+
+logging:
+  level:
+    # While discovery is unreachable the Eureka client logs the whole EUREKA_URL, login included, at INFO.
+    com.netflix.discovery.shared.transport.decorator: WARN
 
 management:
   endpoints:

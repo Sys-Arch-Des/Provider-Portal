@@ -50,22 +50,22 @@ export function PropertyProfilePage({ links = DEFAULT_LINKS, onSignOut }: Proper
 
   if (editor.loadState === 'loading') {
     return (
-      <main className="pp-page" aria-busy="true">
+      <div className="pp-page" aria-busy="true">
         <p className="pp-muted">Loading profile…</p>
-      </main>
+      </div>
     );
   }
   if (editor.loadState === 'error' || !profile || !values) {
     return (
-      <main className="pp-page">
+      <div className="pp-page">
         <p role="alert">We could not load your profile.</p>
         <Button onClick={editor.reload}>Try again</Button>
-      </main>
+      </div>
     );
   }
 
   return (
-    <main className="pp-page">
+    <div className="pp-page">
       <form
         className="pp-page__main"
         noValidate
@@ -125,6 +125,6 @@ export function PropertyProfilePage({ links = DEFAULT_LINKS, onSignOut }: Proper
         {preview && <GuestPreviewCard preview={preview} />}
         <PartnerSharingCard sharing={sharing} manageHref={links.manageSharing} />
       </aside>
-    </main>
+    </div>
   );
 }

@@ -1,6 +1,6 @@
 # event-service: 2.10 Regional events (PP-07a)
 server:
-  port: ${PORT:8088}
+  port: ${PORT:8086}
 
 spring:
   application:
