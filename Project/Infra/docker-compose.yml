@@ -116,7 +116,8 @@ services:
     build: { <<: *backend, dockerfile: services/room-service/Dockerfile }
     image: provider-portal/room-service
     environment:
-      EUREKA_URL: http://discovery:8761/eureka
+      EUREKA_URL: *eureka-url
+      LOGGING_LEVEL_COM_NETFLIX_DISCOVERY_SHARED_TRANSPORT_DECORATOR: WARN # this block replaces the shared environment
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       ROOM_DIRECTORY_URL: jdbc:postgresql://postgres:5432/room_directory
       ROOM_SHARD_VN_URL: jdbc:postgresql://postgres:5432/room_vn
