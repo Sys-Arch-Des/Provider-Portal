@@ -25,10 +25,12 @@ public class BookingDatabases implements AutoCloseable {
 
     public BookingDatabases(BookingDatabaseProperties properties) {
         try {
-            this.directory = migrated(properties.directory(), "classpath:db/directory", "booking-directory");
+            this.directory = migrated(properties.directory(), properties.pool(), "classpath:db/directory",
+                    "booking-directory");
             for (BookingDatabaseProperties.ShardConnection shard : properties.shards()) {
                 ShardId id = ShardId.of(shard.id());
-                shards.put(id, migrated(shard.connection(), "classpath:db/shard", "booking-shard-" + shard.id()));
+                shards.put(id, migrated(shard.connection(), properties.pool(), "classpath:db/shard",
+                        "booking-shard-" + shard.id()));
             }
         } catch (RuntimeException e) {
             close(); // do not leave the pools of the databases that did start
@@ -57,8 +59,9 @@ public class BookingDatabases implements AutoCloseable {
         pools.forEach(HikariDataSource::close);
     }
 
-    private JdbcTemplate migrated(BookingDatabaseProperties.Connection connection, String location, String poolName) {
-        DataSource dataSource = dataSource(connection, poolName);
+    private JdbcTemplate migrated(BookingDatabaseProperties.Connection connection, BookingDatabaseProperties.Pool pool,
+            String location, String poolName) {
+        DataSource dataSource = dataSource(connection, pool, poolName);
         // pp-messaging puts its own tables (and Flyway history table) in these databases. Baselining at 0 lets this
         // migration run whichever library touches a database first; V1 still applies.
         Flyway.configure().dataSource(dataSource).locations(location)
@@ -67,9 +70,12 @@ public class BookingDatabases implements AutoCloseable {
         return new JdbcTemplate(dataSource);
     }
 
-    private DataSource dataSource(BookingDatabaseProperties.Connection connection, String poolName) {
+    private DataSource dataSource(BookingDatabaseProperties.Connection connection, BookingDatabaseProperties.Pool pool,
+            String poolName) {
         HikariDataSource dataSource = new HikariDataSource();
         dataSource.setPoolName(poolName);
+        dataSource.setMaximumPoolSize(pool.maxSize());
+        dataSource.setConnectionTimeout(pool.connectionTimeout().toMillis());
         dataSource.setJdbcUrl(connection.url());
         dataSource.setUsername(connection.username());
         dataSource.setPassword(connection.password());

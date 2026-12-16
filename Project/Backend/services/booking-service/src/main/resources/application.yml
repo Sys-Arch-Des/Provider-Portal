@@ -19,6 +19,9 @@ booking:
       url: ${BOOKING_DIRECTORY_URL:jdbc:postgresql://localhost:5440/booking_directory}
       username: ${BOOKING_DB_USER:booking}
       password: ${BOOKING_DB_PASSWORD:booking}
+    pool:
+      max-size: 5
+      connection-timeout: 5s  # below the 5 s reply timeout (D1), so a down database is reported instead of hanging
     shards:
       - id: 1
         url: ${BOOKING_SHARD_1_URL:jdbc:postgresql://localhost:5441/booking_shard}
@@ -46,6 +49,6 @@ management:
         include: health,info
   endpoint:
     health:
-      show-details: always
+      show-details: when-authorized
       probes:
         enabled: true  # adds /actuator/health/liveness and /actuator/health/readiness
