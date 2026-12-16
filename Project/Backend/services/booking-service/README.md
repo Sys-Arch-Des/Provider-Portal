@@ -4,7 +4,7 @@ Booking data is sharded by `branch_id` (BE-M07): every row of one branch lives o
 
 | Database | Schema | Tables |
 |---|---|---|
-| Booking shard × 2 | `src/main/resources/db/shard` | `room_snapshot`, `room_inventory_day`, `booking_quote`, `quote_hold_night`, `booking`, `order_decision`, `payment`, `payment_operation`, `booking_status_history`, `cancellation_command` (outbox and inbox come from `pp-messaging`, M2-10) |
+| Booking shard × 2 | `src/main/resources/db/shard` | `room_snapshot`, `room_inventory_day`, `booking_quote`, `quote_hold_night`, `booking`, `order_decision`, `payment`, `payment_operation`, `booking_status_history`, `cancellation_command` (plus `outbox_event` and `inbox_message`, created in every shard by `pp-messaging`'s `MessagingSchema.migrate` at start-up; the directory has no outbox) |
 | Booking Directory | `src/main/resources/db/directory` | `branch_shard_map`, `room_locator`, `booking_locator`, `order_locator`, `command_dispatch`, `customer_booking_index` |
 
 Flyway migrates the directory and every shard at startup. Shards are listed under `booking.databases.shards` in `application.yml`.
@@ -32,7 +32,8 @@ Rules:
 - **A room never changes branch.** An event for a stored room with a different `branchId` is ignored and logged (its snapshot would otherwise stay on the old branch's shard).
 - **A lowered quantity is stored as is.** Held and reserved nights are not cancelled; availability is `max(0, quantity − held − reserved)` when PP-08 computes it.
 - **Consumer group:** `rs.pp.booking.room-events`. The Machine 4 broker lets the `pp` user read only groups that start with `rs.pp.`.
-- A message that is not a valid envelope is dropped; a database error is not, so Kafka delivers the event again.
+- **A message that is not a valid envelope is dropped** (logged). **A database error is tried again**, without a limit and with a wait that doubles from 1 s to 30 s (`booking.room-events.retry.*`), because nothing repairs a room whose event was skipped until the room is edited again. **Data the database refuses** (a constraint) is logged and skipped, so the events behind it still run. `RoomEventsRedeliveryTest` shows both: an event that fails 12 times, more than Spring's default of 10 tries, is still handled.
+- `source_version` is a `bigint`, like the Room Service's version.
 
 ## Run and test
 
@@ -45,4 +46,4 @@ curl -s localhost:8084/actuator/health                      # status UP (details
 
 `RoomEventsKafkaTest` is the whole path: an event in the Room Service's shape through a real Kafka, the listener and the projector into the directory and the shard, and an older event changing nothing.
 
-`compose.yaml` runs a local Kafka as a stand-in for Machine 4. `Project/Infra` has one `booking` DB only, so this stack stays separate for now.
+`compose.yaml` runs a local Kafka as a stand-in for Machine 4. `Project/Infra` runs the same service with three databases (`booking_directory`, `booking_shard_1`, `booking_shard_2`) on its one PostgreSQL server; they are created when the postgres volume is first created, so recreate the volume after pulling this change.
