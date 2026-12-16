@@ -1,7 +1,8 @@
 package com.roomscanner.pp.messaging;
 
 /**
- * Kafka topic names from the PP API contract v0.6 §2. PP provisions {@code rs.pp.*}; CP provisions {@code rs.cp.*}.
+ * Kafka topic names. {@code rs.*} topics are shared with CP (PP API contract v0.6 §2): PP provisions {@code rs.pp.*},
+ * CP provisions {@code rs.cp.*}. {@code pp.*} topics are internal to PP.
  */
 public final class Topics {
 
@@ -35,4 +36,7 @@ public final class Topics {
     // Customer membership (CP-04)
     public static final String CUSTOMER_REQUEST = "rs.cp.customer.request";
     public static final String CUSTOMER_RESPONSE = "rs.cp.customer.response";
+
+    // Internal PP events
+    public static final String ROOM_EVENTS = "pp.room.events";
 }
