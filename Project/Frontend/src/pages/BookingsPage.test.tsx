@@ -62,6 +62,30 @@ describe('Bookings page', () => {
     expect(screen.getByText('Showing all 3 bookings')).toBeTruthy();
   });
 
+  it('says who cancelled', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('tab', { name: 'Cancelled 2' }));
+
+    const rows = screen.getAllByRole('listitem');
+    expect(within(rows[0]).getByText('Cancelled by guest')).toBeTruthy(); // Do Thi Hoa, CANCELLED_BY_CUSTOMER
+    expect(within(rows[1]).getByText('Cancelled by you')).toBeTruthy(); // Truong Minh Tam, CANCELLED_BY_PROVIDER
+  });
+
+  it('says "Guest" and keeps the buttons nameable when the booking has no guest name', async () => {
+    const noName: BookingService = {
+      listBookings: async () => (await createMockBookingService(0, () => NOW).listBookings()).map((b) => ({ ...b, customerName: null })),
+    };
+    renderPage(noName);
+
+    const row = (await screen.findAllByRole('listitem'))[0];
+
+    expect(within(row).getByText('Guest')).toBeTruthy();
+    expect(within(row).getByRole('button', { name: 'Confirm Guest' })).toBeTruthy();
+    expect(screen.queryByText(/null/)).toBeNull();
+  });
+
   it('shows the archive with its own explanation and an Unarchive button', async () => {
     const user = userEvent.setup();
     renderPage();

@@ -34,7 +34,8 @@ export interface BookingSummary {
 }
 
 export interface BookingListItem extends BookingSummary {
-  customerName: string;
+  /** PP-04 may send no name (the contract allows null); the list then says "Guest". */
+  customerName: string | null;
   /** When the guest paid and the request arrived (ISO 8601). */
   receivedAt: string;
   /** Set when the provider archived the booking; archiving changes nothing for the guest or the money. */

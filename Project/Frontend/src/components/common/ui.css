@@ -49,12 +49,12 @@ a.ui-btn { text-decoration: none; }
 .ui-chip--option { display: inline-block; padding: 8px 12px; font-family: var(--pp-font-text); color: var(--pp-ink); text-decoration: none; }
 .ui-chip--on { background: var(--pp-ink); border-color: var(--pp-ink); color: var(--pp-ink-inverse); }
 
-/* Tabs (Figma 2:97): label + count on a 1px line. Active = semibold ink + 3px accent, drawn over the 1px line.
+/* Tabs (Figma 2:97): label + count on a 1px line. Active = semibold ink + 3px accent.
  * Every tab reserves the 3px border (transparent) so selecting never shifts the layout. */
 .ui-tabs { display: flex; gap: 28px; border-bottom: 1px solid var(--pp-border-subtle); overflow-x: auto; scrollbar-width: none; }
 .ui-tab {
   display: flex; gap: 6px; flex: none; align-items: flex-start; white-space: nowrap; cursor: pointer;
-  margin-bottom: -1px; padding: 0 0 12px; background: none; border: 0; border-bottom: 3px solid transparent;
+  padding: 0 0 12px; background: none; border: 0; border-bottom: 3px solid transparent;
   font-family: var(--pp-font-text); font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--pp-text);
 }
 .ui-tab__count { font-weight: 400; color: var(--pp-ink-soft); }

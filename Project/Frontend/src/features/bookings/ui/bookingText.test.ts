@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BookingListItem } from '../types';
-import { checkInDay, footerText, guestsText, leadText, moneyNote, nightsBetween, roomText, stayText, timeAgo, totalOf } from './bookingText';
+import { checkInDay, footerText, guestName, guestsText, leadText, moneyNote, nightsBetween, roomText, stayText, timeAgo, totalOf } from './bookingText';
 
 function booking(overrides: Partial<BookingListItem> = {}): BookingListItem {
   return {
@@ -53,6 +53,28 @@ describe('timeAgo', () => {
     ['2027-01-03T10:00:00Z', '3 Jan'],
   ])('%s is "%s"', (iso, expected) => {
     expect(timeAgo(iso, now)).toBe(expected);
+  });
+
+  it('counts days in the time zone of the property, not in UTC', () => {
+    const vietnam = 'Asia/Ho_Chi_Minh';
+    const later = new Date('2027-01-08T09:00:00Z'); // 16:00 on 8 Jan there
+
+    // 03:00 on 7 Jan in Vietnam is still 6 Jan in UTC.
+    expect(timeAgo('2027-01-06T20:00:00Z', later, vietnam)).toBe('Yesterday');
+    expect(timeAgo('2027-01-06T20:00:00Z', later)).toBe('6 Jan'); // in UTC the same moment is two days back
+    expect(timeAgo('2027-01-03T20:00:00Z', later, vietnam)).toBe('4 Jan');
+  });
+
+  it('is not "Yesterday" for something two calendar days old', () => {
+    expect(timeAgo('2027-01-06T10:00:00Z', new Date('2027-01-08T09:00:00Z'), 'Asia/Ho_Chi_Minh')).toBe('6 Jan');
+  });
+});
+
+describe('guestName', () => {
+  it('says "Guest" when PP-04 sent no name', () => {
+    expect(guestName({ customerName: 'Nguyen Thi Mai' })).toBe('Nguyen Thi Mai');
+    expect(guestName({ customerName: null })).toBe('Guest');
+    expect(guestName({ customerName: '  ' })).toBe('Guest');
   });
 });
 

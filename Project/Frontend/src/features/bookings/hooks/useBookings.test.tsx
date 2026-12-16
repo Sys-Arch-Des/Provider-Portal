@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { createBookingFilterStore } from '../../../stores/bookingFilterStore';
+import type { BookingListItem } from '../types';
 import { BookingServiceProvider } from '../services/BookingServiceContext';
 import type { BookingService } from '../services/bookingService';
 import { createMockBookingService } from '../services/bookingService.mock';
@@ -74,8 +75,24 @@ describe('useBookings', () => {
     expect(calls).toBe(2);
   });
 
+  it('shows the newest load when an older one answers last', async () => {
+    const pending: Array<(items: BookingListItem[]) => void> = [];
+    const racing: BookingService = { listBookings: () => new Promise((resolve) => pending.push(resolve)) };
+    const { result } = renderBookings(racing);
+    const all = await createMockBookingService(0, () => NOW).listBookings();
+
+    act(() => result.current.reload()); // a second load starts while the first is still out
+    await waitFor(() => expect(pending).toHaveLength(2));
+    await act(async () => pending[1](all)); // the second answers first
+    const state = await ready(result);
+    await act(async () => pending[0]([])); // the first answers last, with nothing
+
+    expect(state.counts.new).toBe(6);
+    expect(result.current.state.status === 'ready' && result.current.state.counts.new).toBe(6);
+  });
+
   it('does not show an answer that arrives after the page is left', async () => {
-    let finish: (items: Awaited<ReturnType<BookingService['listBookings']>>) => void = () => {};
+    let finish: (items: BookingListItem[]) => void = () => {};
     const slow: BookingService = { listBookings: () => new Promise((resolve) => (finish = resolve)) };
     const { result, unmount } = renderBookings(slow);
 

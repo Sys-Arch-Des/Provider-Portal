@@ -42,17 +42,30 @@ export function roomText(booking: BookingListItem) {
   return `${room} · ${guestsText(booking)}`;
 }
 
-/** "just now", "4 min ago", "3 hours ago", "Yesterday", then the date. */
-export function timeAgo(iso: string, now: Date) {
-  const minutes = Math.floor((now.getTime() - new Date(iso).getTime()) / 60_000);
+/** The calendar date of a moment in a time zone, as `YYYY-MM-DD`. */
+function dateIn(timeZone: string, moment: Date) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(moment);
+}
+
+/**
+ * "just now", "4 min ago", "3 hours ago", then "Yesterday" and the date. Days are the property's calendar days
+ * (`timeZone`), so a request that arrived at 2 a.m. there is not shown under the day before.
+ */
+export function timeAgo(iso: string, now: Date, timeZone = 'UTC') {
+  const then = new Date(iso);
+  const minutes = Math.floor((now.getTime() - then.getTime()) / 60_000);
   if (minutes < 1) return 'just now';
   if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${plural(hours, 'hour', 'hours')} ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 2) return 'Yesterday';
-  const then = new Date(iso);
-  return `${then.getUTCDate()} ${MONTHS[then.getUTCMonth()]}`;
+  if (minutes < 24 * 60) return `${plural(Math.floor(minutes / 60), 'hour', 'hours')} ago`;
+  const day = dateIn(timeZone, then);
+  if (nightsBetween(day, dateIn(timeZone, now)) === 1) return 'Yesterday';
+  const { month, day: dayOfMonth } = parts(day);
+  return `${dayOfMonth} ${MONTHS[month - 1]}`;
+}
+
+/** The guest's name, or "Guest" when PP-04 sent none. */
+export function guestName(booking: Pick<BookingListItem, 'customerName'>) {
+  return booking.customerName?.trim() || 'Guest';
 }
 
 /** What is under the total: for a request, the money is already paid. */
