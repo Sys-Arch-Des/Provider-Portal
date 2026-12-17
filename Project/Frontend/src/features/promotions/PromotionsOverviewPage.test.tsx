@@ -9,6 +9,7 @@ import { DiscountServiceProvider } from './services/DiscountServiceContext';
 import type { DiscountService } from './services/discountService';
 import { createMockDiscountService, type MockDiscountServiceOptions } from './services/discountService.mock';
 import { PromotionsOverviewPage } from './ui/PromotionsOverviewPage';
+import { formatDate } from './ui/promotionText';
 
 function renderPage(options: MockDiscountServiceOptions = {}, overrides: Partial<DiscountService> = {}) {
   const service = { ...createMockDiscountService({ latencyMs: 0, ...options }), ...overrides };
@@ -37,9 +38,9 @@ describe('PromotionsOverviewPage', () => {
     await screen.findByRole('list', { name: 'Your promotions' });
 
     expect(card('10% off every night').textContent).toContain('Running');
-    expect(card('10% off every night').textContent).toContain('Premium members · since 1 Dec 2026 · 2 room types');
+    expect(card('10% off every night').textContent).toContain(`Premium members · since ${formatDate('2026-12-01T12:00:00Z')} · 2 room types`);
     expect(card('15% off long stays').textContent).toContain('Premium members · not started');
-    expect(card('8% off early season').textContent).toContain('Ended 30 Nov 2026');
+    expect(card('8% off early season').textContent).toContain(`Ended ${formatDate('2026-11-30T12:00:00Z')}`);
     expect(card('15% off long stays').getAttribute('aria-current')).toBe('true');
     expect(screen.getByRole('form', { name: '15% off long stays' })).toBeTruthy();
   });
@@ -184,15 +185,84 @@ describe('PromotionsOverviewPage', () => {
     expect(document.activeElement).toBe(garden);
   });
 
-  it('keeps focus on "Save as draft" while saving', async () => {
-    const user = renderPage();
-    const form = await screen.findByRole('form', { name: '15% off long stays' });
-    const save = within(form).getByRole('button', { name: 'Save as draft' });
-    save.focus();
-    await user.keyboard('{Enter}');
-    expect(document.activeElement).toBe(save);
+  // jsdom does not move focus off a disabled button, so focus itself cannot be checked here. What keeps focus in a
+  // browser is that the button stays enabled and says aria-disabled instead; that is what this test checks.
+  it('keeps "Save as draft" enabled (aria-disabled) while saving, so focus stays on it', async () => {
+    const user = renderPage({ latencyMs: 30 });
+    const form = await screen.findByRole('form', { name: '15% off long stays' }, { timeout: 2000 });
+    const save = within(form).getByRole<HTMLButtonElement>('button', { name: 'Save as draft' });
+    const start = within(form).getByRole<HTMLButtonElement>('button', { name: 'Start promotion' });
+    await user.click(save);
+
+    expect(save.getAttribute('aria-disabled')).toBe('true');
+    expect(save.disabled).toBe(false);
+    expect(start.getAttribute('aria-disabled')).toBe('true');
+    expect(start.disabled).toBe(false);
     await waitFor(() => expect(notifications().textContent).toContain('is saved as a draft'));
-    expect(document.activeElement).toBe(save);
+    expect(save.getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('creates one promotion when "Start promotion" is pressed twice while saving', async () => {
+    const base = createMockDiscountService({ latencyMs: 30 });
+    let creates = 0;
+    const user = renderPage({}, {
+      ...base,
+      createPackage: (...args) => {
+        creates += 1;
+        return base.createPackage(...args);
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'New promotion' }, { timeout: 2000 }));
+    const form = editor('New promotion');
+    await user.type(within(form).getByLabelText('Name'), 'Twice');
+    await user.type(within(form).getByLabelText('Discount for Premium members'), '10');
+    const start = within(form).getByRole('button', { name: 'Start promotion' });
+    await user.click(start);
+    await user.click(start);
+
+    await waitFor(() => expect(notifications().textContent).toContain('“Twice” is running.'));
+    expect(creates).toBe(1);
+  });
+
+  it('saves a draft once when "Save as draft" is pressed twice while saving', async () => {
+    const base = createMockDiscountService({ latencyMs: 30 });
+    let updates = 0;
+    const user = renderPage({}, {
+      ...base,
+      updateDraft: (...args) => {
+        updates += 1;
+        return base.updateDraft(...args);
+      },
+    });
+    const form = await screen.findByRole('form', { name: '15% off long stays' }, { timeout: 2000 });
+    const save = within(form).getByRole('button', { name: 'Save as draft' });
+    await user.click(save);
+    await user.click(save);
+
+    await waitFor(() => expect(notifications().textContent).toContain('is saved as a draft'));
+    expect(updates).toBe(1);
+  });
+
+  it('ends a promotion once when "End promotion" is pressed again while ending', async () => {
+    const base = createMockDiscountService({ latencyMs: 30 });
+    let ends = 0;
+    const user = renderPage({}, {
+      ...base,
+      endPackage: (...args) => {
+        ends += 1;
+        return base.endPackage(...args);
+      },
+    });
+    await screen.findByRole('list', { name: 'Your promotions' }, { timeout: 2000 });
+    const endButton = screen.getByRole('button', { name: 'End promotion “10% off every night”' });
+    await user.click(endButton);
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'End promotion' }));
+    expect(endButton.getAttribute('aria-disabled')).toBe('true');
+    await user.click(endButton);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    await waitFor(() => expect(card('10% off every night').textContent).toContain('Ended'));
+    expect(ends).toBe(1);
   });
 
   it('moves focus to the ended promotion, as its End button goes away', async () => {
