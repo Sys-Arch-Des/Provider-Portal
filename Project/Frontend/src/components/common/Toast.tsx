@@ -1,4 +1,4 @@
-// Style E toasts (FE-M01) on top of the headless useToastQueue. <ToastProvider> (in app/AppProviders) renders the
+// Style E toasts (FE-M01, Figma "Style E/Toast" 4:69) on top of the headless useToastQueue. <ToastProvider> (in app/AppProviders) renders the
 // region once; any page calls useToast().show({ message, tone }). The region is a polite live region, and a
 // danger toast is an alert, so screen readers announce both without moving focus.
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
@@ -48,7 +48,7 @@ export function ToastRegion({ toasts, onDismiss }: ToastRegionProps) {
           role={toast.tone === 'danger' ? 'alert' : undefined}
         >
           <p className="ui-toast__text">{toast.message}</p>
-          {toast.action && (
+          {toast.action ? (
             <button
               type="button"
               className="ui-toast__action"
@@ -59,10 +59,14 @@ export function ToastRegion({ toasts, onDismiss }: ToastRegionProps) {
             >
               {toast.action.label}
             </button>
+          ) : (
+            toast.durationMs === 0 && (
+              // A toast that stays needs a way out; Figma's "OK" link (M · 2.6 Booking just changed).
+              <button type="button" className="ui-toast__action" onClick={() => onDismiss(toast.id)}>
+                OK
+              </button>
+            )
           )}
-          <button type="button" className="ui-toast__close" aria-label="Dismiss notification" onClick={() => onDismiss(toast.id)}>
-            <span aria-hidden="true">×</span>
-          </button>
         </div>
       ))}
     </div>

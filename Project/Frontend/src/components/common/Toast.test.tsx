@@ -49,12 +49,17 @@ describe('Toast', () => {
     expect(screen.queryByText('Saved')).toBeNull();
   });
 
-  it('keeps a toast with duration 0 until it is dismissed', () => {
+  it('keeps a toast with duration 0 until its OK link is used', () => {
     vi.useFakeTimers();
-    renderWith({ message: 'Read me', durationMs: 0 })();
+    renderWith({ message: 'This booking just changed. Reloaded.', durationMs: 0 })();
     act(() => vi.advanceTimersByTime(60_000));
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
-    expect(screen.queryByText('Read me')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    expect(screen.queryByText('This booking just changed. Reloaded.')).toBeNull();
+  });
+
+  it('shows no button on a toast that closes by itself', () => {
+    renderWith({ message: 'Promotion saved' })();
+    expect(within(region()).queryByRole('button')).toBeNull();
   });
 
   it('runs the action and closes', () => {

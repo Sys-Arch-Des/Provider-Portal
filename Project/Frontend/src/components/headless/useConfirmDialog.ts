@@ -20,6 +20,8 @@ export interface ConfirmReasonOptions {
   required?: boolean;
   placeholder?: string;
   maxLength?: number;
+  /** One line under the box, e.g. who reads it ("Nam sees this in his cancellation email."). */
+  hint?: string;
 }
 
 export interface ConfirmOptions {
@@ -43,6 +45,7 @@ export function useConfirmDialog() {
   const titleId = `${id}-title`;
   const messageId = `${id}-message`;
   const reasonId = `${id}-reason`;
+  const hintId = `${id}-hint`;
 
   const [options, setOptions] = useState<ConfirmOptions | null>(null);
   const [reason, setReason] = useState('');
@@ -156,6 +159,7 @@ export function useConfirmDialog() {
     getTitleProps: () => ({ id: titleId }),
     getMessageProps: () => ({ id: messageId }),
     getReasonLabelProps: () => ({ htmlFor: reasonId }),
+    getReasonHintProps: () => ({ id: hintId }),
     getReasonProps: () => ({
       id: reasonId,
       value: reason,
@@ -164,6 +168,7 @@ export function useConfirmDialog() {
       'aria-required': options?.reason?.required || undefined,
       maxLength: options?.reason?.maxLength,
       placeholder: options?.reason?.placeholder,
+      'aria-describedby': options?.reason?.hint ? hintId : undefined,
       'data-initial-focus': true,
     }),
     getCancelProps: () => ({

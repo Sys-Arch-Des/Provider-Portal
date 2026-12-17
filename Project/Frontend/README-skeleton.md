@@ -126,8 +126,9 @@ return <><button onClick={onEnd}>End</button><ConfirmDialog dialog={dialog} /></
 ```
 
 - Focus moves to the reason box, or to Cancel; Tab stays inside; Escape, Cancel or a click on the backdrop resolve `{ confirmed: false }`; focus returns to the button that opened it.
-- `toast.show({ message, tone: 'info' | 'ok' | 'danger', durationMs, action })`: closes after 5 s (`durationMs: 0` keeps it), at most 3 at once. A danger toast is announced as an alert.
-- Not in the Figma file yet: the styles use the Style E tokens and sit in `components/common/ui.css` (`.ui-dialog*`, `.ui-toast*`).
+- `reason: { label, required, hint }`: a required box shows "(required)" in red, the hint sits under it (Figma 2.6 Cancel booking). Extra content, such as the "When" chips of 2.8 End a promotion, goes in as children: `<ConfirmDialog dialog={dialog}>…</ConfirmDialog>`.
+- `toast.show({ message, tone: 'info' | 'ok' | 'danger', durationMs, action })`: closes after 5 s; `durationMs: 0` keeps it and adds an "OK" link; at most 3 at once. A danger toast is announced as an alert.
+- Styles follow Figma "Style E/Dialog" (4:72) and "Style E/Toast" (4:69): `components/common/ui.css` (`.ui-dialog*`, `.ui-toast*`).
 
 Import rules (2.5/2.6 design doc §5), enforced by `no-restricted-imports` in `eslint.config.js`, test files included:
 
