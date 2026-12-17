@@ -3,10 +3,10 @@
 	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<modelVersion>4.0.0</modelVersion>
 	 <parent>
-        <groupId>com</groupId>
+        <groupId>com.roomscanner.pp</groupId>
         <artifactId>pp-backend</artifactId>
         <version>0.1.0-SNAPSHOT</version>
-        <relativePath>../../pom.xml</relativePath>
+        <relativePath></relativePath>
     </parent>
 
 
@@ -33,14 +33,6 @@
 		<spring-modulith.version>2.2.0-M1</spring-modulith.version>
 	</properties>
 	<dependencies>
-        <dependency>
-            <groupId>com.roomscanner.pp</groupId>
-            <artifactId>pp-common</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.roomscanner.pp</groupId>
-            <artifactId>pp-messaging</artifactId>
-        </dependency>
 		<!-- Starter -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
