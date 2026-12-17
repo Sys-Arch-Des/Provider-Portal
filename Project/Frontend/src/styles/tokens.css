@@ -65,6 +65,8 @@
   --pp-surface-muted: var(--e-soft);    /* read-only inputs */
   --pp-selected: var(--e-sel);          /* selected rows and options */
   --pp-media-placeholder: var(--e-sky); /* photo placeholder until a photo is uploaded */
+  --pp-media-placeholder-2: var(--e-terrace); /* lists cycle through the three placeholder colours */
+  --pp-media-placeholder-3: var(--e-field2);
 
   /* Colour: lines */
   --pp-border: #cfcfc8;                 /* inputs, chips, secondary buttons */
@@ -81,6 +83,8 @@
   --pp-positive-tint: var(--e-ok-tint);
   --pp-warning-tint: var(--e-warn-tint);
   --pp-new-request: var(--e-new-request);
+  --pp-night-booked: var(--e-main);     /* night strip on Rooms */
+  --pp-night-request: var(--e-terrace);
 
   /* Shape and depth */
   --pp-radius: var(--e-radius-control);

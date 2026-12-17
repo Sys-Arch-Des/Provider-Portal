@@ -1,0 +1,64 @@
+/* Page-specific styles for Bookings (Figma 2.6 New requests; mobile: M · 2.6 New requests).
+ *   >= 1280px  table: Check-in 110 · Guest flex · Property 210 · Total 150 · Received 120 · Actions 200, gap 20
+ *   768-1279px the same columns without the actions column, which goes on a line of its own
+ *   <= 767px   cards: date and guest on top, total and status under them, the actions on the last line
+ */
+.bk-page { font-family: var(--pp-font-text); }
+
+.bk-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--pp-space-md); margin-bottom: 22px; }
+.bk-head__property { flex: none; width: 240px; }
+.bk-message { margin: var(--pp-space-lg) 0 0; }
+.bk-message p { margin: 0 0 var(--pp-space-md); }
+
+.bk-list__head, .bk-row {
+  display: grid; align-items: center; column-gap: 20px;
+  grid-template-columns: 110px minmax(0, 1fr) 210px 150px 120px 200px;
+}
+.bk-list__head { padding: 22px 0 10px; font-size: var(--e-type-caption-size); line-height: var(--e-type-caption-line); color: var(--pp-ink-soft); }
+.bk-list__head-total { text-align: right; }
+.bk-list__rows { list-style: none; margin: 0; padding: 0; }
+.bk-row { padding: 14px 0; border-top: 1px solid var(--pp-border-subtle); }
+
+.bk-row__date, .bk-row__guest, .bk-row__total { display: flex; flex-direction: column; min-width: 0; }
+.bk-row__guest { gap: 2px; }
+.bk-row__day { font-family: var(--pp-font-display); font-size: var(--e-type-row-date-size); line-height: 1; letter-spacing: -0.6px; font-weight: 500; color: var(--pp-ink); }
+.bk-row__span, .bk-row__note { font-size: 13px; line-height: 1.35; color: var(--pp-ink-soft); white-space: nowrap; }
+.bk-row__name { font-size: var(--e-type-body-size); line-height: 1.4; font-weight: 600; color: var(--pp-ink); overflow-wrap: anywhere; }
+.bk-row__room, .bk-row__property { font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--e-body, var(--pp-text)); }
+.bk-row__total { align-items: flex-end; white-space: nowrap; }
+.bk-row__amount { font-size: var(--e-type-body-size); line-height: 1.4; font-weight: 600; color: var(--pp-ink); }
+.bk-row__actions { display: flex; gap: var(--e-space-xs, 8px); }
+.bk-row__actions .ui-btn { height: 40px; padding: 0 16px; }
+.bk-decline { color: var(--e-danger, #a33326); }
+.bk-lead__paid { font-weight: 600; color: var(--pp-ink); }
+.bk-row__ago { display: none; }
+
+.bk-footer { margin: 14px 0 0; padding-top: 14px; border-top: 1px solid var(--pp-border-subtle); font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-ink-soft); }
+
+/* The full table needs about 1190 px; just above 1024 px its guest column was 73 px wide. Below 1280 px the actions
+ * go on their own line and the guest column keeps the room. */
+@media (max-width: 1279px) {
+  .bk-list__head, .bk-row { grid-template-columns: 96px minmax(0, 1fr) 150px 130px 100px; }
+  .bk-row__actions { grid-column: 2 / -1; padding-top: 10px; }
+}
+
+@media (max-width: 767px) {
+  .bk-head { flex-direction: column; align-items: stretch; margin-bottom: 16px; }
+  .bk-head__property { width: auto; }
+  .bk-list__head { display: none; }
+  .bk-row--new .bk-row__state { display: none; }
+  .bk-row__ago { display: inline; }
+  .bk-list__rows { display: flex; flex-direction: column; gap: 16px; }
+  .bk-row {
+    grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'date guest' 'date property' 'total state' 'actions actions';
+    row-gap: 10px; column-gap: 12px; padding: 14px 16px; border: 1px solid var(--pp-border-subtle); background: var(--pp-surface, #fff);
+  }
+  .bk-row__date { grid-area: date; }
+  .bk-row__guest { grid-area: guest; }
+  .bk-row__property { grid-area: property; font-size: 13px; line-height: 1.35; color: var(--pp-ink-soft); }
+  .bk-row__total { grid-area: total; flex-direction: row; align-items: baseline; gap: 6px; }
+  .bk-row__state { grid-area: state; justify-self: end; }
+  .bk-row__actions { grid-area: actions; padding-top: 0; }
+  .bk-row__actions .ui-btn { flex: 1; }
+  .bk-footer { border-top: 0; padding-top: 0; }
+}

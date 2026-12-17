@@ -1,5 +1,5 @@
-import { PagePlaceholder } from '../components/common/PageHeading';
+import { BookingsOverviewPage } from '../features/bookings';
 
 export function BookingsPage() {
-  return <PagePlaceholder title="Bookings" feature="2.6 Booking" />;
+  return <BookingsOverviewPage />;
 }

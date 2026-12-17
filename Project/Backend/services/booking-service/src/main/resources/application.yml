@@ -7,6 +7,36 @@ spring:
     name: booking-service
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
+# 1 Booking Directory DB + 2 Booking shard DBs (M2-12). Not the single "booking" DB in Project/Infra.
+booking:
+  databases:
+    directory:
+      url: ${BOOKING_DIRECTORY_URL:jdbc:postgresql://localhost:5440/booking_directory}
+      username: ${BOOKING_DB_USER:booking}
+      password: ${BOOKING_DB_PASSWORD:booking}
+    pool:
+      max-size: 5
+      connection-timeout: 5s  # below the 5 s reply timeout (D1), so a down database is reported instead of hanging
+    shards:
+      - id: 1
+        url: ${BOOKING_SHARD_1_URL:jdbc:postgresql://localhost:5441/booking_shard}
+        username: ${BOOKING_DB_USER:booking}
+        password: ${BOOKING_DB_PASSWORD:booking}
+      - id: 2
+        url: ${BOOKING_SHARD_2_URL:jdbc:postgresql://localhost:5442/booking_shard}
+        username: ${BOOKING_DB_USER:booking}
+        password: ${BOOKING_DB_PASSWORD:booking}
+  room-events:
+    topic: pp.room.events
+    group: rs.pp.booking.room-events  # Machine 4 lets the pp user read only groups that start with rs.pp.
+    retry:  # wait between tries of an event that failed because a database is down
+      initial: 1s
+      max: 30s
 
 eureka:
   client:
@@ -22,5 +52,6 @@ management:
         include: health,info
   endpoint:
     health:
+      show-details: when-authorized
       probes:
         enabled: true  # adds /actuator/health/liveness and /actuator/health/readiness
