@@ -90,7 +90,7 @@ Same IDs, topics and types as CP v0.5 §3. The "PP service" column shows which P
 
 **Kafka keys.** Booking requests: `orderId`, or `quoteId` for PP-08/PP-10, or `bookingId` for PP-05. `rs.pp.booking.outcome`: `bookingId`. Payment command topics: `operationId`. Search and event topics: `correlationId`. Keys keep the messages of one order or booking in order.
 
-**PP-internal request/reply.** Not used by CP; listed here so Booking and Discount use the same names. `PP-DISCOUNT-QUOTE`, Booking → Discount: `pp.discount.request` · `discount.quote.request` → `pp.discount.response` · `discount.quote.response`, key `roomId`, consumer group `rs.pp.discount`. Both topics are on the Machine 4 broker, read/write for the `pp` user only. Request `{ roomId, providerId }`; reply `{ roomId, providerId, discountPackageId, discountPercent }`, with `null` and `0` when the room has no active package of that provider. Booking uses it in §4.3 step 3.
+**PP-internal request/reply.** Not used by CP; listed here so Booking and Discount use the same names. `PP-DISCOUNT-QUOTE`, Booking → Discount: `pp.discount.request` · `discount.quote.request` → `pp.discount.response` · `discount.quote.response`, key `roomId`, consumer group `rs.pp.discount`. Team 14's operator creates both topics on Machine 4 (auto-create is off); `provision.sh` grants `pp` Read and Write on both (pending, D2). The `rs.pp.discount` group is covered by the existing `rs.pp.` group grant. Request `{ roomId, providerId }`; reply `{ roomId, providerId, discountPackageId, discountPercent }`, with `null` and `0` when the room has no active package of that provider. Booking uses it in §4.3 step 3.
 
 **Removed from PP v0.2.** `event.favorite.request` with `notifyFrom`, and PP-07b `event.suggestions.published`: CP now owns the schedule and asks PP when a favourite is due (PP-07a).
 
@@ -157,9 +157,9 @@ Request (same as CP v0.5 §8.2):
 PP behaviour:
 1. Claim `(platformId, PP-08, quoteRequestId)`. The same body returns the stored quote, the same `expiresAt` and the same hold, even after the hold expired or became a booking. A different body returns `IDEMPOTENCY_CONFLICT`.
 2. Resolve `roomId → branchId → shard`; check the room is active, bookable and inside its availability window; apply the guest rules of §3.1.
-3. Ask CP for the membership (CP-04) and the Discount Service for the room's package. The percentage applies to Premium only (PP-DISCOUNT-S01): `membership == PREMIUM && premiumUntil != null && premiumUntil.isAfter(quoteTime)`. A `STANDARD` customer, an expired Premium and a Premium with `premiumUntil: null` get no discount (Premium is a yearly subscription; a null expiry never means lifetime). If CP-04 times out, PP-08 returns `TEMPORARILY_UNAVAILABLE`; PP never treats the customer as `STANDARD` on a timeout. `quoteTime` is PP's clock when step 3 evaluates the CP-04 reply, not the envelope `timestamp`; a resend under step 1 returns the stored quote and does not re-evaluate membership.
+3. Ask CP for the membership (CP-04). The percentage applies to Premium only (PP-DISCOUNT-S01): `membership == PREMIUM && premiumUntil != null && premiumUntil.isAfter(quoteTime)`. A `STANDARD` customer, an expired Premium and a Premium with `premiumUntil: null` get no discount (Premium is a yearly subscription; a null expiry never means lifetime). Only for an eligible Premium customer does PP ask the Discount Service for the room's package (`PP-DISCOUNT-QUOTE`, §2), so a Discount Service outage never blocks a quote for anyone else. If CP-04 does not answer in time, or the discount lookup does not answer in time or answers with an error, PP-08 returns `TEMPORARILY_UNAVAILABLE`; PP never quotes the full price instead, so an eligible Premium customer is never charged without the discount (§8, rule 3). The time each call may take inside one PP-08 attempt is D24. `quoteTime` is PP's clock when step 3 evaluates the CP-04 reply, not the envelope `timestamp`; a resend under step 1 returns the stored quote and does not re-evaluate membership.
 
-   The discount is rounded **up** once, on the full subtotal, to the minor currency unit: `discountAmount = ceil(subtotalAmount × discountPercent / 100)` and `totalAmount = subtotalAmount − discountAmount`. In the reply below the percentage is 10 %: `13334` → `1334` → `12000`. CP pays the `totalAmount` PP-08 quotes.
+   The discount is rounded **up** once, on the full subtotal, to the minor currency unit, in exact decimal arithmetic: `discountAmount = ceil(subtotalAmount × discountPercent / 100)` and `totalAmount = subtotalAmount − discountAmount`. The package in this example is 10 %: `13334` → `1334` → `12000`. CP pays the `totalAmount` PP-08 quotes.
 4. In one transaction: lock the inventory nights `[checkIn, checkOut)`, add `held_quantity`, write one `quote_hold_night` per night and the quote (`HELD`). Two requests for the last unit cannot both succeed.
 
 Reply:
@@ -181,7 +181,7 @@ Reply:
 }
 ```
 
-When no discount applies, the reply carries the tier PP priced with (`membership: STANDARD`), `discountPackageId: null` and `discountAmount: 0`, so `totalAmount` equals `subtotalAmount`.
+When no discount applies (a customer who is not an eligible Premium), the reply carries `membership: STANDARD`, `discountPackageId: null` and `discountAmount: 0`, so `totalAmount` equals `subtotalAmount`. An eligible Premium customer on a room with no active package is open (D22).
 
 Rules: the hold and the price last until `expiresAt` (proposed 10 minutes, D5). PP's expiry job releases an expired hold once; CP never extends it. An accepted booking keeps the quoted amount even if prices or packages change later. One active hold per `(platformId, customerId, roomId, checkIn, checkOut)`: a new quote for the same stay releases the older hold first. Errors: `ROOM_NOT_FOUND`, `ROOM_NOT_AVAILABLE`, `QUANTITY_EXCEEDS_GUESTS`, `GUESTS_EXCEED_CAPACITY`, `CUSTOMER_NOT_FOUND`, `IDEMPOTENCY_CONFLICT`, `TEMPORARILY_UNAVAILABLE`.
 
@@ -413,7 +413,7 @@ IDs follow CP v0.5 §12.
 | ID | Topic | PP position |
 |---|---|---|
 | D1 | Retries and idempotency retention | Agree: first send + 3 resends, 5 s each; a timed-out write is `UNKNOWN`. Keep order decisions and command claims for the agreed reconciliation period. |
-| D2 | Broker identities, ACLs, topics | Agree. PP provisions `rs.pp.*` topics; CP provisions `rs.cp.*`. |
+| D2 | Broker identities, ACLs, topics | Agree. PP provisions `rs.pp.*` topics; CP provisions `rs.cp.*`. PP's internal `pp.discount.request` / `pp.discount.response` (§2): Team 14's operator creates both topics; `provision.sh` grants `pp` Read and Write on them (pending: not in the script yet). The `rs.pp.discount` group is covered by the `rs.pp.` group grant. |
 | D3 / D5 (search) | Search matching | Open. PP proposal in §3.1; agree fixtures first. |
 | D4 | Gateways and currency | CP's decision; PP mirrors `paymentProvider`, base and gateway amounts. |
 | D5 | Quote price and hold | Agree: hold per night until `expiresAt` (proposed 10 min), idempotent `quoteRequestId`, atomic hold → booking, PP-10 early release, expiry job always releases. |
@@ -436,6 +436,9 @@ IDs follow CP v0.5 §12.
 | D19 | Delayed PSP result | Agree: PP keeps the operation `PENDING` and resends with the same key. |
 | D20 | Last-room and late-payment test | Agree; PP's locking in §4.3 and §4.4. |
 | D21 | Lost PP-04 reply | Agree; PP replays the stored decision (§4.5, step 1). |
+| D22 | Premium customer, room with no package | Open, joint decision (CP §12). PP proposes `membership: PREMIUM`, `discountPackageId: null`, `discountAmount: 0`: the reply shows the customer's real tier, and the zero amount shows there was no package (§4.3). |
+| D23 | 100 % package | Open, joint decision (CP §12). The Discount Service accepts more than 0 and up to 100 %, with two decimals; 100 % gives `totalAmount` 0, which CP cannot charge (what CP shows and echoes in PP-04 for a zero-total payment). PP proposes capping packages below 100 %; the Discount Service changes once this is agreed. |
+| D24 | Time budget inside one PP-08 attempt | Open, joint decision. PP proposes at most 2 s for CP-04 and 1 s for the discount lookup, so PP-08 still replies inside CP's 5 s attempt (D1); a call over its budget counts as no answer (§4.3 step 3). |
 
 ## 10. Changes PP asks CP to make in CP v0.5
 
