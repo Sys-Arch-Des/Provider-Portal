@@ -31,6 +31,8 @@
 /* Buttons from the design: "End promotion" is the small danger outline (40 high), the others 44 high, Inter 600. */
 .pr-page .ui-btn { display: inline-flex; align-items: center; justify-content: center; height: 44px; padding: 0 20px; font-weight: 600; }
 .pr-page .pr-end { height: 40px; padding: 0 16px; color: var(--pp-danger); }
+/* Saving: aria-disabled keeps focus on the button (the disabled attribute would drop it). */
+.pr-page .ui-btn[aria-disabled='true'] { opacity: 0.55; cursor: not-allowed; }
 
 /* Editor panel (Figma frame "Draft" 11:1226): white, 1 px line, padding 24, gap 16. */
 .pr-editor {

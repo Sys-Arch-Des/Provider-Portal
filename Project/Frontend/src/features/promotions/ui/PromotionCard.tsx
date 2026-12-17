@@ -19,6 +19,7 @@ export function PromotionCard({ pkg, roomCount, selected, onSelect }: PromotionC
       type="button"
       className={['pr-card', selected && 'pr-card--selected'].filter(Boolean).join(' ')}
       aria-current={selected || undefined}
+      data-package-id={pkg.packageId}
       onClick={onSelect}
     >
       <span className="pr-card__head">

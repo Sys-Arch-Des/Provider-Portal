@@ -1,7 +1,7 @@
 // Page for SRS 2.8 "Discounts" (Figma "2.8 Promotions", "2.8 End a promotion", "2.8 No promotions yet" and the
 // "M · 2.8" phone frames): the provider's promotions on the left, the open one on the right (under the list on
 // phones). Data and actions come from usePromotions; the page adds the end dialog and the toasts.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/common/Button';
 import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
 import { EmptyState } from '../../../components/common/EmptyState';
@@ -32,8 +32,21 @@ export function PromotionsOverviewPage() {
   // Focus moves into the editor only after the provider picks something, never on the first load.
   const [picked, setPicked] = useState(false);
   const [endingId, setEndingId] = useState<string | null>(null);
+  // After an end, the End button is gone; focus moves to the promotion's card instead of being lost.
+  const focusCardId = useRef<string | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
 
   const ready = promotions.status === 'ready' ? promotions : null;
+
+  useEffect(() => {
+    const id = focusCardId.current;
+    if (!id || !listRef.current) return;
+    const cards = listRef.current.querySelectorAll<HTMLElement>('[data-package-id]');
+    const cardButton = Array.from(cards).find((el) => el.dataset.packageId === id);
+    if (!cardButton) return;
+    focusCardId.current = null;
+    cardButton.focus();
+  }, [ready]);
   const packages = ready?.packages ?? [];
 
   let target: EditorTarget | null = null;
@@ -64,6 +77,7 @@ export function PromotionsOverviewPage() {
   }
 
   async function end(pkg: DiscountPackage) {
+    if (endingId) return;
     const answer = await dialog.confirm({
       title: `End “${pkg.name}”?`,
       message: 'New bookings stop getting the discount straight away. Stays already booked with it keep the price they paid.',
@@ -75,6 +89,7 @@ export function PromotionsOverviewPage() {
     setEndingId(pkg.packageId);
     const result = await promotions.end(pkg.packageId);
     setEndingId(null);
+    if (result.ok) focusCardId.current = pkg.packageId;
     toast.show(
       result.ok ? { message: `“${pkg.name}” has ended.`, tone: 'ok' } : { message: result.message, tone: 'danger' },
     );
@@ -107,7 +122,7 @@ export function PromotionsOverviewPage() {
             {ready && (
               <>
                 {packages.length > 0 && (
-                  <ul className="pr-list" aria-label="Your promotions">
+                  <ul ref={listRef} className="pr-list" aria-label="Your promotions">
                     {packages.map((pkg) => (
                       <li key={pkg.packageId} className="pr-list__item">
                         <PromotionCard
@@ -119,7 +134,8 @@ export function PromotionsOverviewPage() {
                         {pkg.status === 'ACTIVE' && (
                           <Button
                             className="pr-end"
-                            busy={endingId === pkg.packageId}
+                            aria-busy={endingId === pkg.packageId || undefined}
+                            aria-disabled={endingId !== null || undefined}
                             aria-label={`End promotion “${pkg.name}”`}
                             onClick={() => void end(pkg)}
                           >

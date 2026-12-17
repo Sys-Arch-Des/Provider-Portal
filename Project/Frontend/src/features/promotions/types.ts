@@ -37,6 +37,3 @@ export interface PackageInput {
   name: string;
   discountPercent: number;
 }
-
-/** Limits of discount-service (PackageRequest): name 1-100 characters, percent in (0, 100] with two decimals. */
-export const NAME_MAX_LENGTH = 100;

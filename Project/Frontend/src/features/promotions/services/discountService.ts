@@ -1,9 +1,9 @@
-// Service layer (FE-L04): all backend communication for 2.8 Discounts. Hooks depend on the PromotionService interface
+// Service layer (FE-L04): all backend communication for 2.8 Discounts. Hooks depend on the DiscountService interface
 // only, so the mock and the HTTP version are interchangeable.
 import { HttpError, type HttpClient } from '../../../services/http/httpClient';
 import type { DiscountPackage, PackageInput, PromotionRoom, RoomPolicy } from '../types';
 
-export interface PromotionService {
+export interface DiscountService {
   /** Every package of the provider, in any status. */
   listPackages(signal?: AbortSignal): Promise<DiscountPackage[]>;
   /** Which package each room uses. Rooms without a package are left out. */
@@ -25,13 +25,13 @@ export interface PromotionService {
 }
 
 /** A failed call, with discount-service's error code (for example PACKAGE_NOT_DRAFT) when it sent one. */
-export class PromotionError extends Error {
+export class DiscountError extends Error {
   readonly code: string;
   readonly status: number | null;
 
   constructor(code: string, message: string, status: number | null = null) {
     super(message);
-    this.name = 'PromotionError';
+    this.name = 'DiscountError';
     this.code = code;
     this.status = status;
   }
@@ -39,19 +39,19 @@ export class PromotionError extends Error {
 
 // discount-service wraps its error as { "error": { code, message, retryable } } (the contract's Error shape), while
 // HttpClient reads code and message at the top level. Accept both.
-function toPromotionError(e: unknown): unknown {
+function toDiscountError(e: unknown): unknown {
   if (!(e instanceof HttpError)) return e;
   const body = e.body as unknown as { code?: string; message?: string; error?: { code?: string; message?: string } } | null;
   const code = body?.error?.code ?? body?.code ?? `HTTP_${e.status}`;
   const message = body?.error?.message ?? body?.message ?? e.message;
-  return new PromotionError(code, message, e.status);
+  return new DiscountError(code, message, e.status);
 }
 
 async function call<T>(request: Promise<T>): Promise<T> {
   try {
     return await request;
   } catch (e) {
-    throw toPromotionError(e);
+    throw toDiscountError(e);
   }
 }
 
@@ -67,7 +67,7 @@ interface RoomSummary {
   name: string;
 }
 
-export function createHttpPromotionService(http: HttpClient): PromotionService {
+export function createHttpDiscountService(http: HttpClient): DiscountService {
   return {
     listPackages: (signal) => call(http.get<DiscountPackage[]>(`${DISCOUNTS}/packages`, { signal })),
     listRoomPolicies: (signal) => call(http.get<RoomPolicy[]>(`${DISCOUNTS}/rooms`, { signal })),

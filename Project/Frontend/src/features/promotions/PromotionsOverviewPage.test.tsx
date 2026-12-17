@@ -5,20 +5,20 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { ToastProvider } from '../../components/common/Toast';
-import { PromotionServiceProvider } from './services/PromotionServiceContext';
-import type { PromotionService } from './services/promotionService';
-import { createMockPromotionService, type MockPromotionServiceOptions } from './services/promotionService.mock';
+import { DiscountServiceProvider } from './services/DiscountServiceContext';
+import type { DiscountService } from './services/discountService';
+import { createMockDiscountService, type MockDiscountServiceOptions } from './services/discountService.mock';
 import { PromotionsOverviewPage } from './ui/PromotionsOverviewPage';
 
-function renderPage(options: MockPromotionServiceOptions = {}, overrides: Partial<PromotionService> = {}) {
-  const service = { ...createMockPromotionService({ latencyMs: 0, ...options }), ...overrides };
+function renderPage(options: MockDiscountServiceOptions = {}, overrides: Partial<DiscountService> = {}) {
+  const service = { ...createMockDiscountService({ latencyMs: 0, ...options }), ...overrides };
   render(
     <MemoryRouter>
-      <PromotionServiceProvider service={service}>
+      <DiscountServiceProvider service={service}>
         <ToastProvider>
           <PromotionsOverviewPage />
         </ToastProvider>
-      </PromotionServiceProvider>
+      </DiscountServiceProvider>
     </MemoryRouter>,
   );
   return userEvent.setup();
@@ -139,7 +139,7 @@ describe('PromotionsOverviewPage', () => {
 
   it('shows a failed action as a toast', async () => {
     const user = renderPage({}, {
-      startPackage: () => Promise.reject(Object.assign(new Error('x'), { name: 'PromotionError' })),
+      startPackage: () => Promise.reject(Object.assign(new Error('x'), { name: 'DiscountError' })),
     });
     const form = await screen.findByRole('form', { name: '15% off long stays' });
     await user.click(within(form).getByRole('button', { name: 'Start promotion' }));
@@ -157,5 +157,51 @@ describe('PromotionsOverviewPage', () => {
     renderPage({}, { listPackages: () => Promise.reject(new Error('down')) });
     expect((await screen.findByRole('alert')).textContent).toBe('We could not load your promotions.');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('keeps a start that worked and says which rooms failed, until the provider closes the message', async () => {
+    const user = renderPage({}, { assignPackage: () => Promise.reject(new Error('room-service down')) });
+    const form = await screen.findByRole('form', { name: '15% off long stays' });
+    await user.click(within(form).getByRole('switch', { name: 'Garden Twin' }));
+    await user.click(within(form).getByRole('button', { name: 'Start promotion' }));
+
+    await waitFor(() => expect(card('15% off long stays').textContent).toContain('Running'));
+    const warning = within(notifications()).getByText('1 room could not be given this promotion. Switch it on again below.');
+    expect(within(warning.parentElement!).getByRole('button', { name: 'OK' })).toBeTruthy();
+  });
+
+  it('keeps keyboard focus on a room switch while its change is saved', async () => {
+    const user = renderPage({ latencyMs: 30 });
+    await screen.findByRole('list', { name: 'Your promotions' }, { timeout: 2000 });
+    await user.click(card('10% off every night'));
+    const garden = within(editor('10% off every night')).getByRole('switch', { name: 'Garden Twin' });
+    garden.focus();
+    await user.keyboard(' ');
+
+    expect(document.activeElement).toBe(garden);
+    expect(garden.getAttribute('aria-disabled')).toBe('true');
+    await waitFor(() => expect(garden.getAttribute('aria-checked')).toBe('true'));
+    expect(document.activeElement).toBe(garden);
+  });
+
+  it('keeps focus on "Save as draft" while saving', async () => {
+    const user = renderPage();
+    const form = await screen.findByRole('form', { name: '15% off long stays' });
+    const save = within(form).getByRole('button', { name: 'Save as draft' });
+    save.focus();
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(save);
+    await waitFor(() => expect(notifications().textContent).toContain('is saved as a draft'));
+    expect(document.activeElement).toBe(save);
+  });
+
+  it('moves focus to the ended promotion, as its End button goes away', async () => {
+    const user = renderPage();
+    await screen.findByRole('list', { name: 'Your promotions' });
+    await user.click(screen.getByRole('button', { name: 'End promotion “10% off every night”' }));
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'End promotion' }));
+
+    await waitFor(() => expect(card('10% off every night').textContent).toContain('Ended'));
+    expect(document.activeElement).toBe(card('10% off every night'));
   });
 });

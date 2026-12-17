@@ -243,7 +243,7 @@ a.ui-btn { text-decoration: none; }
 }
 .ui-switch[aria-checked='true'] { background: var(--pp-primary); }
 .ui-switch[aria-checked='true']::after { transform: translateX(18px); }
-.ui-switch:disabled { cursor: not-allowed; opacity: 0.55; }
+.ui-switch[aria-disabled='true'] { cursor: not-allowed; opacity: 0.55; }
 .ui-switch:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   .ui-switch, .ui-switch::after { transition: none; }

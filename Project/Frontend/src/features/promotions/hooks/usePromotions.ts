@@ -2,8 +2,8 @@
 // provider's rooms. Every action refreshes the data afterwards, also when it fails, so the page never shows a state
 // the server no longer has (for example a draft someone else started in another tab).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { usePromotionService } from '../services/PromotionServiceContext';
-import { PromotionError, type PromotionService } from '../services/promotionService';
+import { useDiscountService } from '../services/DiscountServiceContext';
+import { DiscountError, type DiscountService } from '../services/discountService';
 import type { DiscountPackage, PackageInput, PackageStatus, PromotionRoom, RoomPolicy } from '../types';
 
 export type PromotionsState =
@@ -41,7 +41,7 @@ function sortPackages(packages: DiscountPackage[]): DiscountPackage[] {
 
 /** Words for the provider. The code decides the sentence; the server's own message is for logs only. */
 export function messageFor(error: unknown): string {
-  if (error instanceof PromotionError) {
+  if (error instanceof DiscountError) {
     switch (error.code) {
       case 'PACKAGE_NOT_DRAFT':
         return 'This promotion has already started, so it can no longer be edited. The list is up to date again.';
@@ -60,7 +60,7 @@ export function messageFor(error: unknown): string {
   return 'That did not work. Check your connection and try again.';
 }
 
-async function load(service: PromotionService, signal?: AbortSignal) {
+async function load(service: DiscountService, signal?: AbortSignal) {
   const [packages, policies, rooms] = await Promise.all([
     service.listPackages(signal),
     service.listRoomPolicies(signal),
@@ -70,10 +70,12 @@ async function load(service: PromotionService, signal?: AbortSignal) {
 }
 
 export function usePromotions() {
-  const service = usePromotionService();
+  const service = useDiscountService();
   const [state, setState] = useState<PromotionsState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const mounted = useRef(true);
+  // Each load gets a number; only the newest one may set the state, so a slow older answer never overwrites a newer one.
+  const loadSeq = useRef(0);
 
   useEffect(() => {
     mounted.current = true;
@@ -84,9 +86,11 @@ export function usePromotions() {
 
   useEffect(() => {
     const ctrl = new AbortController();
+    const seq = ++loadSeq.current;
+    const current = () => !ctrl.signal.aborted && seq === loadSeq.current;
     load(service, ctrl.signal)
-      .then((ready) => !ctrl.signal.aborted && setState(ready))
-      .catch(() => !ctrl.signal.aborted && setState({ status: 'error' }));
+      .then((ready) => current() && setState(ready))
+      .catch(() => current() && setState({ status: 'error' }));
     return () => ctrl.abort();
   }, [service, attempt]);
 
@@ -97,9 +101,10 @@ export function usePromotions() {
 
   /** Re-reads the data without a loading state, so the page stays in place. */
   const refresh = useCallback(async () => {
+    const seq = ++loadSeq.current;
     try {
       const ready = await load(service);
-      if (mounted.current) setState(ready);
+      if (mounted.current && seq === loadSeq.current) setState(ready);
     } catch {
       // Keep what is shown; the next action or a reload tries again.
     }

@@ -64,6 +64,7 @@ function DraftEditor({ pkg, rooms, policies, packageNames, onSave, onRetry, focu
   const [busy, setBusy] = useState<'start' | 'draft' | null>(null);
 
   async function submit(draft: boolean) {
+    if (busy) return;
     const input = form.validate();
     if (!input) return;
     setBusy(draft ? 'draft' : 'start');
@@ -113,10 +114,11 @@ function DraftEditor({ pkg, rooms, policies, packageNames, onSave, onRetry, focu
       />
       <GuestPreview name={form.previewName} rooms={picked} />
       <div className="pr-editor__actions">
-        <Button type="submit" variant="primary" busy={busy === 'start'} disabled={busy !== null}>
+        {/* aria-disabled instead of Button's busy (which sets disabled), so focus stays on the button while saving. */}
+        <Button type="submit" variant="primary" aria-busy={busy === 'start' || undefined} aria-disabled={busy !== null || undefined}>
           Start promotion
         </Button>
-        <Button busy={busy === 'draft'} disabled={busy !== null} onClick={() => void submit(true)}>
+        <Button aria-busy={busy === 'draft' || undefined} aria-disabled={busy !== null || undefined} onClick={() => void submit(true)}>
           Save as draft
         </Button>
       </div>

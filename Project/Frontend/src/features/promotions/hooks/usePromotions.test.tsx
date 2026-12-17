@@ -1,16 +1,16 @@
 import type { ReactNode } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { PromotionServiceProvider } from '../services/PromotionServiceContext';
-import { PromotionError, type PromotionService } from '../services/promotionService';
-import { createMockPromotionService } from '../services/promotionService.mock';
+import { DiscountServiceProvider } from '../services/DiscountServiceContext';
+import { DiscountError, type DiscountService } from '../services/discountService';
+import type { RoomPolicy } from '../types';
+import { createMockDiscountService } from '../services/discountService.mock';
 import { messageFor, usePromotions } from './usePromotions';
 
-function renderPromotions(overrides: Partial<PromotionService> = {}) {
-  const base = createMockPromotionService({ latencyMs: 0 });
-  const service: PromotionService = { ...base, ...overrides };
+function renderPromotions(overrides: Partial<DiscountService> = {}, base = createMockDiscountService({ latencyMs: 0 })) {
+  const service: DiscountService = { ...base, ...overrides };
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <PromotionServiceProvider service={service}>{children}</PromotionServiceProvider>
+    <DiscountServiceProvider service={service}>{children}</DiscountServiceProvider>
   );
   return { result: renderHook(() => usePromotions(), { wrapper }).result };
 }
@@ -44,7 +44,7 @@ describe('usePromotions', () => {
 
   it('shows the error state when the packages cannot be loaded, and recovers on reload', async () => {
     let fail = true;
-    const base = createMockPromotionService({ latencyMs: 0 });
+    const base = createMockDiscountService({ latencyMs: 0 });
     const { result } = renderPromotions({
       listPackages: () => (fail ? Promise.reject(new Error('down')) : base.listPackages()),
     });
@@ -56,7 +56,7 @@ describe('usePromotions', () => {
 
   it('saves the edits, starts the draft and then gives it the chosen rooms', async () => {
     const order: string[] = [];
-    const base = createMockPromotionService({ latencyMs: 0 });
+    const base = createMockDiscountService({ latencyMs: 0 });
     const { result } = renderPromotions({
       updateDraft: (...args) => (order.push('updateDraft'), base.updateDraft(...args)),
       startPackage: (...args) => (order.push('startPackage'), base.startPackage(...args)),
@@ -83,7 +83,7 @@ describe('usePromotions', () => {
 
   it('keeps the start when a room fails, and says which part did not work', async () => {
     const { result } = renderPromotions({
-      assignPackage: () => Promise.reject(new PromotionError('FORBIDDEN', 'This room belongs to another provider', 403)),
+      assignPackage: () => Promise.reject(new DiscountError('FORBIDDEN', 'This room belongs to another provider', 403)),
     });
     await ready(result);
     let outcome: unknown;
@@ -138,14 +138,75 @@ describe('usePromotions', () => {
     await act(async () => {
       outcome = await result.current.end('long-stays'); // a draft cannot be ended
     });
-    expect(outcome).toEqual({ ok: false, message: messageFor(new PromotionError('PACKAGE_NOT_ACTIVE', '')) });
+    expect(outcome).toEqual({ ok: false, message: messageFor(new DiscountError('PACKAGE_NOT_ACTIVE', '')) });
+  });
+});
+
+describe('usePromotions refreshes', () => {
+  it('shows what changed elsewhere after a refused action', async () => {
+    const base = createMockDiscountService({ latencyMs: 0 });
+    const { result } = renderPromotions({}, base);
+    await ready(result);
+    await base.startPackage('long-stays'); // started in another tab
+
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await result.current.save({
+        packageId: 'long-stays',
+        input: { name: '15% off long stays', discountPercent: 15 },
+        draft: true,
+        roomIds: [],
+      });
+    });
+    expect(outcome).toEqual({ ok: false, message: messageFor(new DiscountError('PACKAGE_NOT_DRAFT', '')) });
+    const { packages } = await ready(result);
+    expect(packages.find((p) => p.packageId === 'long-stays')?.status).toBe('ACTIVE');
+  });
+
+  it('keeps the newest data when two refreshes answer out of order', async () => {
+    const base = createMockDiscountService({ latencyMs: 0 });
+    const held: { resolve: (policies: RoomPolicy[]) => void; snapshot: Promise<RoomPolicy[]> }[] = [];
+    let hold = false;
+    const { result } = renderPromotions(
+      {
+        listRoomPolicies: (signal) => {
+          if (!hold) return base.listRoomPolicies(signal);
+          // Take a snapshot now, answer later, in the order the test chooses.
+          const snapshot = base.listRoomPolicies(signal);
+          return new Promise((resolve) => held.push({ resolve, snapshot }));
+        },
+      },
+      base,
+    );
+    await ready(result);
+    hold = true;
+
+    let first!: Promise<unknown>;
+    let second!: Promise<unknown>;
+    act(() => {
+      first = result.current.setRoom('every-night', 'garden-twin', true);
+    });
+    await waitFor(() => expect(held).toHaveLength(1));
+    act(() => {
+      second = result.current.setRoom('every-night', 'garden-twin', false);
+    });
+    await waitFor(() => expect(held).toHaveLength(2));
+
+    // The newer refresh (garden-twin off) answers first, the older one (garden-twin on) last.
+    await act(async () => {
+      held[1].resolve(await held[1].snapshot);
+      held[0].resolve(await held[0].snapshot);
+      await Promise.all([first, second]);
+    });
+    const { policies } = await ready(result);
+    expect(policies.map((p) => p.roomId)).not.toContain('garden-twin');
   });
 });
 
 describe('messageFor', () => {
   it('has a sentence for each known code and a fallback', () => {
-    expect(messageFor(new PromotionError('PACKAGE_NOT_DRAFT', ''))).toMatch(/already started/);
-    expect(messageFor(new PromotionError('VALIDATION_ERROR', ''))).toMatch(/Check the name and the discount/);
+    expect(messageFor(new DiscountError('PACKAGE_NOT_DRAFT', ''))).toMatch(/already started/);
+    expect(messageFor(new DiscountError('VALIDATION_ERROR', ''))).toMatch(/Check the name and the discount/);
     expect(messageFor(new Error('offline'))).toMatch(/Check your connection/);
   });
 });

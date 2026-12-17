@@ -2,7 +2,10 @@
 // Behaviour only; PromotionEditor renders it. Errors show once the provider has tried to save, so an empty
 // new form does not open full of red.
 import { useCallback, useMemo, useState } from 'react';
-import { NAME_MAX_LENGTH, type PackageInput } from '../types';
+import type { PackageInput } from '../types';
+
+/** discount-service's limit (PackageRequest: @Size(max = 100)). The percent rule is in parsePercent. */
+export const NAME_MAX_LENGTH = 100;
 
 export interface PromotionFormInitial {
   name: string;

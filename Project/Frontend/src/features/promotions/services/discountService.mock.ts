@@ -1,8 +1,8 @@
-// In-memory PromotionService with the data of the Figma frame "2.8 Promotions". It keeps discount-service's rules
+// In-memory DiscountService with the data of the Figma frame "2.8 Promotions". It keeps discount-service's rules
 // (only a draft can be edited or started, only an active package can be ended or given to a room, one package per
 // room, ending a package takes it off its rooms), so the page meets the same errors as against the backend.
 import type { DiscountPackage, PackageInput, PromotionRoom, RoomPolicy } from '../types';
-import { PromotionError, type PromotionService } from './promotionService';
+import { DiscountError, type DiscountService } from './discountService';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -12,37 +12,38 @@ const ROOMS: PromotionRoom[] = [
   { roomId: 'garden-twin', name: 'Garden Twin', propertyName: 'Riverside' },
 ];
 
+// Times are at midday UTC, so "1 Dec 2026" reads the same in every time zone from UTC-11 to UTC+11.
 function seedPackages(): DiscountPackage[] {
   return [
     {
       packageId: 'every-night', name: '10% off every night', discountPercent: 10, status: 'ACTIVE',
-      createdAt: '2026-11-28T03:00:00Z', updatedAt: '2026-12-01T01:00:00Z', cancelledAt: null,
+      createdAt: '2026-11-28T12:00:00Z', updatedAt: '2026-12-01T12:00:00Z', cancelledAt: null,
     },
     {
       packageId: 'long-stays', name: '15% off long stays', discountPercent: 15, status: 'DRAFT',
-      createdAt: '2026-12-10T03:00:00Z', updatedAt: '2026-12-10T03:00:00Z', cancelledAt: null,
+      createdAt: '2026-12-10T12:00:00Z', updatedAt: '2026-12-10T12:00:00Z', cancelledAt: null,
     },
     {
       packageId: 'early-season', name: '8% off early season', discountPercent: 8, status: 'CANCELLED',
-      createdAt: '2026-10-01T03:00:00Z', updatedAt: '2026-11-30T10:00:00Z', cancelledAt: '2026-11-30T10:00:00Z',
+      createdAt: '2026-10-01T12:00:00Z', updatedAt: '2026-11-30T12:00:00Z', cancelledAt: '2026-11-30T12:00:00Z',
     },
   ];
 }
 
 function seedPolicies(): RoomPolicy[] {
   return [
-    { roomId: 'deluxe-double', packageId: 'every-night', assignedAt: '2026-12-01T01:00:00Z' },
-    { roomId: 'river-view-double', packageId: 'every-night', assignedAt: '2026-12-01T01:00:00Z' },
+    { roomId: 'deluxe-double', packageId: 'every-night', assignedAt: '2026-12-01T12:00:00Z' },
+    { roomId: 'river-view-double', packageId: 'every-night', assignedAt: '2026-12-01T12:00:00Z' },
   ];
 }
 
-export interface MockPromotionServiceOptions {
+export interface MockDiscountServiceOptions {
   latencyMs?: number;
   /** Start with no packages, as in "2.8 No promotions yet". */
   empty?: boolean;
 }
 
-export function createMockPromotionService({ latencyMs = 300, empty = false }: MockPromotionServiceOptions = {}): PromotionService {
+export function createMockDiscountService({ latencyMs = 300, empty = false }: MockDiscountServiceOptions = {}): DiscountService {
   let packages = empty ? [] : seedPackages();
   let policies = empty ? [] : seedPolicies();
   let next = 1;
@@ -50,7 +51,7 @@ export function createMockPromotionService({ latencyMs = 300, empty = false }: M
 
   function find(packageId: string): DiscountPackage {
     const pkg = packages.find((p) => p.packageId === packageId);
-    if (!pkg) throw new PromotionError('NOT_FOUND', 'Package not found', 404);
+    if (!pkg) throw new DiscountError('NOT_FOUND', 'Package not found', 404);
     return pkg;
   }
   function replace(updated: DiscountPackage): DiscountPackage {
@@ -58,7 +59,7 @@ export function createMockPromotionService({ latencyMs = 300, empty = false }: M
     return structuredClone(updated);
   }
   function requireStatus(pkg: DiscountPackage, status: DiscountPackage['status'], code: string, message: string) {
-    if (pkg.status !== status) throw new PromotionError(code, `${message} (status is ${pkg.status})`, 409);
+    if (pkg.status !== status) throw new DiscountError(code, `${message} (status is ${pkg.status})`, 409);
   }
 
   return {
@@ -108,16 +109,16 @@ export function createMockPromotionService({ latencyMs = 300, empty = false }: M
       await sleep(latencyMs);
       const pkg = find(packageId);
       if (pkg.status !== 'ACTIVE') {
-        throw new PromotionError('PACKAGE_NOT_ACTIVE', 'Only an active package can be given to a room', 409);
+        throw new DiscountError('PACKAGE_NOT_ACTIVE', 'Only an active package can be given to a room', 409);
       }
-      if (!ROOMS.some((r) => r.roomId === roomId)) throw new PromotionError('NOT_FOUND', 'Room not found', 404);
+      if (!ROOMS.some((r) => r.roomId === roomId)) throw new DiscountError('NOT_FOUND', 'Room not found', 404);
       const policy: RoomPolicy = { roomId, packageId, assignedAt: now() };
       policies = [...policies.filter((p) => p.roomId !== roomId), policy];
       return structuredClone(policy);
     },
     async unassignPackage(roomId) {
       await sleep(latencyMs);
-      if (!policies.some((p) => p.roomId === roomId)) throw new PromotionError('NOT_FOUND', 'This room has no package', 404);
+      if (!policies.some((p) => p.roomId === roomId)) throw new DiscountError('NOT_FOUND', 'This room has no package', 404);
       policies = policies.filter((p) => p.roomId !== roomId);
     },
   };
