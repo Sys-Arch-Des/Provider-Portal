@@ -14,7 +14,7 @@ spring:
             - id: account-service
               uri: lb://account-service
               predicates:
-                - Path=/api/v1/auth/**,/api/v1/providers/**,/api/v1/reference/**
+                - Path=/api/account/**,/api/v1/auth/**,/api/v1/providers/**,/api/v1/reference/**
             - id: room-service
               uri: lb://room-service
               predicates:

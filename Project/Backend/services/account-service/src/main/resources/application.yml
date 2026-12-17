@@ -9,6 +9,22 @@ spring:
     enabled: false # AccountDatabaseMigrator runs Flyway once per configured database.
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+  jackson:
+    parser:
+      strict-duplicate-detection: true
+  mail:
+    host: ${ACCOUNT_SMTP_HOST:localhost}
+    port: ${ACCOUNT_SMTP_PORT:1025}
+    properties:
+      mail.smtp.connectiontimeout: 3000
+      mail.smtp.timeout: 3000
+      mail.smtp.writetimeout: 3000
+
+account:
+  registration:
+    key: ${ACCOUNT_REGISTRATION_KEY:}
+    activation-base-url: ${ACCOUNT_ACTIVATION_BASE_URL:http://localhost:8080}
+    mail-from: ${ACCOUNT_MAIL_FROM:provider-portal@example.test}
 
 eureka:
   client:
@@ -18,6 +34,9 @@ eureka:
     prefer-ip-address: true
 
 management:
+  health:
+    mail:
+      enabled: false # An SMTP outage leaves queued mail retryable without taking down other Account Service APIs.
   endpoints:
     web:
       exposure:

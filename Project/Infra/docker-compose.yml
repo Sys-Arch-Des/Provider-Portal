@@ -90,6 +90,12 @@ services:
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
 
+  mailhog:
+    image: mailhog/mailhog:v1.0.1
+    platform: linux/amd64
+    ports:
+      - "127.0.0.1:${MAILHOG_PORT:-8025}:8025"
+
   # ---------- Platform ----------
   discovery:
     build: { <<: *backend, dockerfile: infrastructure/discovery/Dockerfile }
@@ -124,6 +130,11 @@ services:
       ACCOUNT_DATABASE_SHARD2_URL: jdbc:postgresql://postgres:5432/account_shard_2
       ACCOUNT_DATABASE_SHARD2_USERNAME: ${ACCOUNT_DB_USER:-pp_account}
       ACCOUNT_DATABASE_SHARD2_PASSWORD: ${ACCOUNT_DB_PASSWORD:-}
+      ACCOUNT_SMTP_HOST: ${ACCOUNT_SMTP_HOST:-mailhog}
+      ACCOUNT_SMTP_PORT: ${ACCOUNT_SMTP_PORT:-1025}
+      ACCOUNT_REGISTRATION_KEY: ${ACCOUNT_REGISTRATION_KEY:-}
+      ACCOUNT_ACTIVATION_BASE_URL: ${ACCOUNT_ACTIVATION_BASE_URL:-http://localhost:${GATEWAY_PORT:-8080}}
+      ACCOUNT_MAIL_FROM: ${ACCOUNT_MAIL_FROM:-provider-portal@example.test}
     depends_on:
       discovery:
         condition: service_healthy
@@ -131,6 +142,8 @@ services:
         condition: service_healthy
       postgres:
         condition: service_healthy
+      mailhog:
+        condition: service_started
 
   room-service:
     <<: *pp-service
