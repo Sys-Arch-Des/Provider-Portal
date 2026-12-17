@@ -1,0 +1,85 @@
+/* Page-specific styles for Promotions (layout from the 2.8 designs).
+ *   >= 1024px   list column (420) + editor, 64 apart, as in "2.8 Promotions"
+ *   <= 1023px   one column: list, "New promotion", then the editor, as in "M · 2.8 Promotions"
+ */
+.pr-page { font-family: var(--pp-font-text); }
+.pr-layout { display: grid; grid-template-columns: 420px minmax(0, 1fr); gap: 64px; align-items: start; }
+.pr-side { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; }
+.pr-side > .ui-page__heading { gap: 12px; }
+.pr-side .ui-page__lede { color: var(--pp-text); }
+.pr-message { margin: 0; }
+.pr-message p { margin: 0 0 var(--pp-space-sm); }
+
+/* Promotion cards (Figma "Style E/Promotion card" 4:141): 1 px line, padding 14 16, gap 4. The open one is filled
+ * e-sel with a 1.5 px ink border; the padding shrinks by the extra 0.5 px so nothing moves. */
+.pr-list { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; width: 100%; margin: 0; padding: 0; list-style: none; }
+.pr-list__item { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; width: 100%; }
+.pr-card {
+  display: flex; flex-direction: column; gap: 4px; width: 100%; box-sizing: border-box; margin: 0;
+  padding: 14px 16px; text-align: left; cursor: pointer; font: inherit; color: var(--pp-text);
+  background: transparent; border: 1px solid var(--pp-border-subtle); border-radius: var(--pp-radius);
+}
+.pr-card:hover { border-color: var(--pp-border); }
+.pr-card--selected, .pr-card--selected:hover { padding: 13.5px 15.5px; background: var(--pp-selected); border: 1.5px solid var(--pp-ink); }
+.pr-card:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+.pr-card__head { display: flex; align-items: center; justify-content: space-between; gap: var(--pp-space-sm); }
+.pr-card__name { min-width: 0; font-size: var(--e-type-body-size); line-height: 1.4; font-weight: 600; color: var(--pp-ink); overflow-wrap: anywhere; }
+.pr-card__meta { font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); }
+
+/* Buttons from the design: "End promotion" is the small danger outline (40 high), the others 44 high, Inter 600. */
+.pr-page .ui-btn { display: inline-flex; align-items: center; justify-content: center; height: 44px; padding: 0 20px; font-weight: 600; }
+.pr-page .pr-end { height: 40px; padding: 0 16px; color: var(--pp-danger); }
+
+/* Editor panel (Figma frame "Draft" 11:1226): white, 1 px line, padding 24, gap 16. */
+.pr-editor {
+  display: flex; flex-direction: column; gap: 16px; box-sizing: border-box; width: 100%; padding: 24px;
+  background: var(--pp-surface); border: 1px solid var(--pp-border-subtle); border-radius: var(--pp-radius);
+}
+.pr-editor__head { display: flex; align-items: center; justify-content: space-between; gap: var(--pp-space-sm); }
+.pr-editor__title {
+  margin: 0; font-family: var(--pp-font-ui); font-size: var(--e-type-section-size); line-height: var(--e-type-section-line);
+  font-weight: 600; color: var(--pp-ink); overflow-wrap: anywhere;
+}
+.pr-editor__title:focus { outline: none; }
+.pr-editor__title:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+.pr-editor__text { margin: 0; font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); }
+.pr-editor__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+/* Figma "Style E/Field": box 46 high, padding 0 12. */
+.pr-editor .ui-field { gap: 6px; }
+.pr-editor .ui-field__input { height: 46px; padding: 0 12px; }
+.pr-editor__actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+/* Rooms that use it: label, then 1 px ruled rows 10 apart with the switch on the right. */
+.pr-rooms { display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 0; border: 0; }
+.pr-rooms__label { padding: 0; font-size: var(--e-type-label-size); line-height: var(--e-type-label-line); font-weight: 500; color: var(--pp-ink); }
+.pr-rooms__list { margin: 0; padding: 0; list-style: none; }
+.pr-room { display: flex; align-items: center; justify-content: space-between; gap: var(--pp-space-md); padding: 10px 0; border-bottom: 1px solid var(--pp-border-subtle); }
+.pr-room__about { display: flex; flex-direction: column; min-width: 0; }
+.pr-room__name { font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--pp-ink); overflow-wrap: anywhere; }
+.pr-room__meta { font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-ink-soft); }
+.pr-note { margin: 8px 0 0; font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-ink-soft); }
+.pr-editor > .pr-note { margin: 0; }
+.pr-note a { color: var(--pp-ink); text-underline-offset: 3px; }
+.pr-note .ui-btn--link { display: inline; height: auto; padding: 0; font-size: inherit; line-height: inherit; }
+
+/* Guest preview (Figma "Guest preview"): soft fill, padding 12 14, 14/1.4. */
+.pr-preview {
+  margin: 0; padding: 12px 14px; border-radius: var(--pp-radius); background: var(--pp-surface-muted);
+  font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-text);
+}
+.pr-preview__label { color: var(--pp-ink-soft); }
+.pr-preview strong { font-family: var(--pp-font-ui); font-weight: 600; color: var(--pp-ink); }
+
+@media (max-width: 1023px) {
+  .pr-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .pr-side .pr-new { width: 100%; }
+}
+
+@media (max-width: 767px) {
+  .pr-editor { padding: 16px; }
+  .pr-editor__fields { grid-template-columns: minmax(0, 1fr); }
+  .pr-editor__actions .ui-btn { flex: 1; padding: 0 12px; }
+  /* "M · 2.8 No promotions yet": a 1 px rule under the title, the empty-state title in Funnel Display. */
+  .pr-page .ui-empty { margin-top: 20px; padding-top: 56px; }
+  .pr-page .ui-empty__title { font-family: var(--pp-font-display); font-size: 30px; line-height: 1.1; font-weight: 500; letter-spacing: -0.02em; }
+}
