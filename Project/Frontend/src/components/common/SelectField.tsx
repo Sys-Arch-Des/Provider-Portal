@@ -1,11 +1,7 @@
-// Reusable labelled select (FE-M01), same headless wiring as TextField.
+// Reusable labelled select (FE-M01): Select plus label, hint and error, with the same headless wiring as TextField.
 import type { ReactNode } from 'react';
 import { useTextField, type UseTextFieldOptions } from '../headless/useTextField';
-
-export interface SelectOption {
-  value: string;
-  label: string;
-}
+import { Select, type SelectOption } from './Select';
 
 export interface SelectFieldProps extends UseTextFieldOptions {
   label: ReactNode;
@@ -22,22 +18,14 @@ export function SelectField({ label, options, placeholder, className, ...opts }:
       <label className="ui-field__label" {...f.labelProps}>
         {label}
       </label>
-      <select
-        className="ui-field__input ui-field__select"
+      <Select
         {...selectProps}
+        value={opts.value ?? ''}
+        onChange={(v) => opts.onChange?.(v)}
+        options={options}
+        placeholder={placeholder}
         disabled={selectProps.disabled || readOnly}
-      >
-        {placeholder && (
-          <option value="" disabled>
-            {placeholder}
-          </option>
-        )}
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+      />
       {opts.description && (
         <p className="ui-field__hint" {...f.descriptionProps}>
           {opts.description}

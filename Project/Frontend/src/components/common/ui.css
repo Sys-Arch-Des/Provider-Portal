@@ -6,6 +6,7 @@
   padding: 0.75rem 1.4rem; border-radius: var(--pp-radius); border: 1px solid var(--pp-border);
   background: var(--pp-surface); color: var(--pp-ink);
 }
+a.ui-btn { text-decoration: none; }
 .ui-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .ui-btn--primary { background: var(--pp-primary); border-color: var(--pp-primary); color: var(--pp-primary-ink); }
 .ui-btn--link {
@@ -25,7 +26,12 @@
 }
 .ui-field__input[readonly] { background: var(--pp-surface-muted); color: var(--pp-ink-soft); }
 .ui-field__input::placeholder { color: var(--pp-ink-soft); opacity: 0.7; }
-.ui-field__select { appearance: none; background-image: none; }
+/* Arrow drawn with two gradients so it follows the ink token. */
+.ui-field__select {
+  appearance: none; padding-right: 2.4rem; text-overflow: ellipsis;
+  background-image: linear-gradient(45deg, transparent 50%, var(--pp-ink-soft) 50%), linear-gradient(135deg, var(--pp-ink-soft) 50%, transparent 50%);
+  background-position: right 19px center, right 14px center; background-size: 5px 5px; background-repeat: no-repeat;
+}
 .ui-field--error .ui-field__input { border-color: var(--pp-danger); }
 .ui-field__hint { margin: 0; font-family: var(--pp-font-text); font-size: var(--e-type-caption-size); line-height: var(--e-type-caption-line); color: var(--pp-ink-soft); }
 .ui-field__error { margin: 0; font-family: var(--pp-font-text); font-size: var(--e-type-caption-size); line-height: var(--e-type-caption-line); color: var(--pp-danger); }
@@ -39,6 +45,23 @@
 }
 .ui-chip--selected { background: var(--pp-primary); border-color: var(--pp-primary); color: var(--pp-primary-ink); }
 .ui-chip:disabled { cursor: not-allowed; opacity: 0.6; }
+/* Chip.tsx (Figma 2.4 facilities): an on/off option. On = ink fill. */
+.ui-chip--option { display: inline-block; padding: 8px 12px; font-family: var(--pp-font-text); color: var(--pp-ink); text-decoration: none; }
+.ui-chip--on { background: var(--pp-ink); border-color: var(--pp-ink); color: var(--pp-ink-inverse); }
+
+/* Tabs (Figma 2:97): label + count on a 1px line. Active = semibold ink + 3px accent.
+ * Every tab reserves the 3px border (transparent) so selecting never shifts the layout. */
+.ui-tabs { display: flex; gap: 28px; border-bottom: 1px solid var(--pp-border-subtle); overflow-x: auto; scrollbar-width: none; }
+.ui-tab {
+  display: flex; gap: 6px; flex: none; align-items: flex-start; white-space: nowrap; cursor: pointer;
+  padding: 0 0 12px; background: none; border: 0; border-bottom: 3px solid transparent;
+  font-family: var(--pp-font-text); font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--pp-text);
+}
+.ui-tab__count { font-weight: 400; color: var(--pp-ink-soft); }
+.ui-tab[aria-selected='true'] { font-weight: 600; line-height: 1.4; color: var(--pp-ink); border-bottom-color: var(--pp-accent); }
+.ui-tab:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: -2px; }
+
+.ui-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* App shell: header, routed page, phone tab bar. */
 .ui-shell { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
@@ -136,3 +159,17 @@
   }
   .ui-header nav a[aria-current='page'] { border-left-color: var(--pp-accent); }
 }
+
+/* Status (Figma 2:122): 8x8 square dot (no radius), gap 8, body-small 14/1.4 ink. */
+.ui-status { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-family: var(--e-font-text, 'Funnel Sans', var(--pp-font)); font-size: 14px; line-height: 1.4; color: var(--pp-ink); }
+.ui-status__dot { flex: none; width: 8px; height: 8px; background: var(--pp-ink-soft); }
+.ui-status--new-request .ui-status__dot { background: var(--e-new-request, #795b14); }
+.ui-status--ok .ui-status__dot { background: var(--e-ok, #28613d); }
+.ui-status--danger .ui-status__dot { background: var(--e-danger, #a33326); }
+.ui-status--muted .ui-status__dot { background: var(--pp-ink-soft); }
+.ui-status--field .ui-status__dot { background: var(--pp-border); }
+
+/* Empty state (Figma 4:88). */
+.ui-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 56px 0; border-top: 1px solid var(--pp-border-subtle); }
+.ui-empty__title { margin: 0; font-family: var(--pp-font-ui); font-size: 20px; line-height: 26px; font-weight: 600; color: var(--pp-ink); }
+.ui-empty__text { margin: 0 0 8px; max-width: 520px; font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--e-body, var(--pp-text)); }

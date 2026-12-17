@@ -25,5 +25,9 @@ record AccountDatabaseProperties(
     }
 
     record ConnectionSettings(@NotBlank String url, @NotBlank String username, @NotBlank String password) {
+        @Override
+        public String toString() {
+            return "ConnectionSettings[url=<redacted>, username=" + username + ", password=<redacted>]";
+        }
     }
 }

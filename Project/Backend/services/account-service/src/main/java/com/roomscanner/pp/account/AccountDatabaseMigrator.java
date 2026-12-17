@@ -11,6 +11,8 @@ import org.flywaydb.core.api.FlywayException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.roomscanner.pp.messaging.schema.MessagingSchema;
+
 final class AccountDatabaseMigrator {
 
     private static final Logger LOG = LoggerFactory.getLogger(AccountDatabaseMigrator.class);
@@ -30,8 +32,18 @@ final class AccountDatabaseMigrator {
     void migrate() {
         migrate("directory", directory, DIRECTORY_MIGRATIONS);
         validateShardRegistry();
-        migrate("shard-1", shard1, SHARD_MIGRATIONS);
-        migrate("shard-2", shard2, SHARD_MIGRATIONS);
+        migrateShard("shard-1", shard1);
+        migrateShard("shard-2", shard2);
+    }
+
+    private static void migrateShard(String target, DataSource dataSource) {
+        migrate(target, dataSource, SHARD_MIGRATIONS);
+        LOG.info("Migrating shared messaging schema for Account Service database {}", target);
+        try {
+            MessagingSchema.migrate(dataSource);
+        } catch (FlywayException e) {
+            throw new IllegalStateException("Account Service messaging migration failed for " + target, e);
+        }
     }
 
     private static void migrate(String target, DataSource dataSource, String location) {

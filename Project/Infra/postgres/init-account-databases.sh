@@ -2,8 +2,8 @@
 set -eu
 
 if [ -z "${ACCOUNT_DB_PASSWORD:-}" ]; then
-    printf '%s\n' 'Set ACCOUNT_DB_PASSWORD to provision the Account Service databases.'
-    exit 0
+    printf '%s\n' 'Set ACCOUNT_DB_PASSWORD to provision the Account Service databases.' >&2
+    exit 1
 fi
 
 if [ "$ACCOUNT_DB_USER" = "$POSTGRES_USER" ]; then

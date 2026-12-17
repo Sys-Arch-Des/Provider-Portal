@@ -1,0 +1,27 @@
+// Service layer (FE-L04): all backend communication for branches and rooms.
+// Hooks depend on the RoomService interface only, so the mock and the HTTP version are interchangeable.
+import type { HttpClient } from '../../../services/http/httpClient';
+import type { ArchivedRoomView, BranchView, Occupancy, RoomView } from '../types';
+
+export interface RoomService {
+  /** The caller's branches, newest first. */
+  listBranches(signal?: AbortSignal): Promise<BranchView[]>;
+  /** The rooms of one branch, newest first. */
+  listRooms(branchId: string, signal?: AbortSignal): Promise<RoomView[]>;
+  /** Booked and requested nights per room; null while no backend provides them. */
+  getOccupancy(branchId: string, signal?: AbortSignal): Promise<Occupancy | null>;
+  /** The deleted rooms of one branch; null while no backend provides them. */
+  listArchivedRooms(branchId: string, signal?: AbortSignal): Promise<ArchivedRoomView[] | null>;
+}
+
+export function createHttpRoomService(http: HttpClient): RoomService {
+  return {
+    listBranches: (signal) => http.get<BranchView[]>('/api/v1/branches', { signal }),
+    listRooms: (branchId, signal) =>
+      http.get<RoomView[]>(`/api/v1/branches/${encodeURIComponent(branchId)}/rooms`, { signal }),
+    // Nights belong to Booking Service (2.6), which has no endpoint for them yet.
+    getOccupancy: async () => null,
+    // room-service has the room_archive table but no endpoint to read it yet (Sprint 2).
+    listArchivedRooms: async () => null,
+  };
+}

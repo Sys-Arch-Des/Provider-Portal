@@ -14,6 +14,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.WebApplicationType;
@@ -67,7 +68,7 @@ class AccountServiceApplicationTest {
 
         List<String> shardTables = List.of("provider_account", "activation_challenge", "activation_send",
                 "resend_request", "app_session", "failed_login", "shard_account_guard",
-                "shard_registration_outcome", "outbox_event");
+                "shard_registration_outcome", "outbox_event", "inbox_message");
         assertThat(domainTables(SHARD_1)).containsExactlyInAnyOrderElementsOf(shardTables);
         assertThat(domainTables(SHARD_2)).containsExactlyInAnyOrderElementsOf(shardTables);
 
@@ -77,9 +78,18 @@ class AccountServiceApplicationTest {
                 JOIN shard USING (shard_id)
                 ORDER BY map.country_code
                 """)).containsExactly("AU:shard-2:false", "VN:shard-1:true");
-        assertThat(migrationVersions(DIRECTORY)).containsExactly("1", "2");
-        assertThat(migrationVersions(SHARD_1)).containsExactly("1");
-        assertThat(migrationVersions(SHARD_2)).containsExactly("1");
+        assertThat(migrationVersions(DIRECTORY)).containsExactly("1", "2", "3");
+        assertThat(migrationVersions(SHARD_1)).containsExactly("1", "2");
+        assertThat(migrationVersions(SHARD_2)).containsExactly("1", "2");
+        for (String shard : List.of(SHARD_1, SHARD_2)) {
+            assertThat(values(shard, """
+                    SELECT version FROM flyway_schema_history_pp_messaging WHERE success AND type = 'SQL'
+                    """)).containsExactly("1");
+            assertThat(values(shard, """
+                    SELECT column_name FROM information_schema.columns
+                     WHERE table_name = 'outbox_event' AND column_name IN ('seq', 'next_attempt_at', 'publish_attempts')
+                    """)).containsExactlyInAnyOrder("seq", "next_attempt_at", "publish_attempts");
+        }
         assertThat(values(SHARD_1, "SELECT checksum::text FROM flyway_schema_history WHERE version = '1'"))
                 .containsExactlyElementsOf(values(SHARD_2,
                         "SELECT checksum::text FROM flyway_schema_history WHERE version = '1'"));
@@ -128,6 +138,10 @@ class AccountServiceApplicationTest {
             UUID attempt = createPlacement(connection, account, 1);
             UUID otherAccount = UUID.randomUUID();
             createPlacement(connection, otherAccount, 2);
+            assertSqlState("23514", () -> execute(connection, """
+                    INSERT INTO login_directory_entry (identifier_type, identifier_value, account_id, state)
+                    VALUES ('EMAIL', 'MixedCase@example.test', ?, 'RESERVED')
+                    """, otherAccount));
             assertSqlState("23505", () -> execute(connection, """
                     INSERT INTO account_placement (account_id, shard_id, registration_attempt_id, status)
                     VALUES (?, 2, ?, 'RESERVED')
@@ -180,17 +194,76 @@ class AccountServiceApplicationTest {
                     // Startup should fail while the third database is missing.
                 }
             }).hasStackTraceContaining("retry_shard_2");
-            assertThat(migrationVersions("retry_directory")).containsExactly("1", "2");
-            assertThat(migrationVersions("retry_shard_1")).containsExactly("1");
+            assertThat(migrationVersions("retry_directory")).containsExactly("1", "2", "3");
+            assertThat(migrationVersions("retry_shard_1")).containsExactly("1", "2");
 
             execute(admin, "CREATE DATABASE retry_shard_2");
         }
         try (var context = startService("retry_directory", "retry_shard_1", "retry_shard_2")) {
             assertThat(context.isActive()).isTrue();
-            assertThat(migrationVersions("retry_directory")).containsExactly("1", "2");
-            assertThat(migrationVersions("retry_shard_1")).containsExactly("1");
-            assertThat(migrationVersions("retry_shard_2")).containsExactly("1");
+            assertThat(migrationVersions("retry_directory")).containsExactly("1", "2", "3");
+            assertThat(migrationVersions("retry_shard_1")).containsExactly("1", "2");
+            assertThat(migrationVersions("retry_shard_2")).containsExactly("1", "2");
         }
+    }
+
+    @Test
+    void upgradesAV1ShardWithoutDiscardingAccountDataOrUnreconciledEvents() throws SQLException {
+        String shard = "upgrade_shard";
+        try (var admin = connect(POSTGRES.getDatabaseName())) {
+            execute(admin, "CREATE DATABASE " + shard);
+        }
+        Flyway.configure()
+                .dataSource(jdbcUrl(shard), POSTGRES.getUsername(), POSTGRES.getPassword())
+                .locations("classpath:db/migration/shard").target("1").load().migrate();
+        List<String> checksum = values(shard, "SELECT checksum::text FROM flyway_schema_history WHERE version = '1'");
+        UUID account = UUID.randomUUID();
+        try (var connection = connect(shard)) {
+            execute(connection, """
+                    INSERT INTO provider_account (account_id, company_name, address, country_of_residence,
+                        email, phone, auth_method, password_hash, account_status)
+                    VALUES (?, 'Existing hotel', 'Test address', 'VN', 'old@example.test', '+84123456789',
+                        'LOCAL', 'existing-hash', 'PENDING_ACTIVATION')
+                    """, account);
+            execute(connection, """
+                    INSERT INTO outbox_event (event_id, aggregate_id, topic, event_type, payload)
+                    VALUES (?, ?, 'account.test', 'account.test', '{}'::jsonb)
+                    """, UUID.randomUUID(), account);
+        }
+
+        assertThatThrownBy(() -> {
+            try (var ignored = startService(DIRECTORY, shard, SHARD_2)) {
+                // Startup should refuse a legacy outbox with unreconciled rows.
+            }
+        }).hasStackTraceContaining("Legacy account outbox contains rows");
+        assertThat(values(shard, "SELECT count(*)::text FROM outbox_event")).containsExactly("1");
+        assertThat(migrationVersions(shard)).containsExactly("1");
+        try (var connection = connect(shard)) {
+            execute(connection, "DELETE FROM outbox_event");
+        }
+
+        try (var context = startService(DIRECTORY, shard, SHARD_2)) {
+            assertThat(context.isActive()).isTrue();
+        }
+        assertThat(values(shard, "SELECT checksum::text FROM flyway_schema_history WHERE version = '1'"))
+                .isEqualTo(checksum);
+        assertThat(values(shard, "SELECT version FROM flyway_schema_history_pp_messaging WHERE type = 'SQL'"))
+                .containsExactly("1");
+        assertThat(values(shard, """
+                SELECT email || ':' || (activated_at IS NULL)::text FROM provider_account
+                """)).containsExactly("old@example.test:true");
+
+        try (var connection = connect(shard)) {
+            execute(connection, "UPDATE provider_account SET account_status = 'ACTIVE' WHERE account_id = ?", account);
+        }
+        assertThat(values(shard, """
+                SELECT (activated_at IS NOT NULL AND updated_at >= created_at)::text FROM provider_account
+                """)).containsExactly("true");
+        List<String> activated = values(shard, "SELECT activated_at::text FROM provider_account");
+        try (var connection = connect(shard)) {
+            execute(connection, "UPDATE provider_account SET company_name = 'Renamed hotel' WHERE account_id = ?", account);
+        }
+        assertThat(values(shard, "SELECT activated_at::text FROM provider_account")).isEqualTo(activated);
     }
 
     private static void checkShardConstraints(String database) throws SQLException {
@@ -326,7 +399,7 @@ class AccountServiceApplicationTest {
         return values(database, """
                 SELECT table_name FROM information_schema.tables
                 WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
-                  AND table_name <> 'flyway_schema_history'
+                  AND table_name NOT IN ('flyway_schema_history', 'flyway_schema_history_pp_messaging')
                 """);
     }
 
