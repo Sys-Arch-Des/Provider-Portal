@@ -1,0 +1,2 @@
+# Real values live in .env, never in Git (the root .gitignore only covers infra/.env at the repo root).
+.env
