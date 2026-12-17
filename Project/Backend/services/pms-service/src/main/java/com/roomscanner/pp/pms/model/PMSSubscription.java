@@ -16,7 +16,7 @@ import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "pms_subcription")
-public class PMSSubcription {
+public class PMSSubscription {
     @Id
     @Column(name = "subscription_id", nullable = false)
     private UUID subscriptionId;
@@ -44,7 +44,18 @@ public class PMSSubcription {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    protected PMSSubcription() {
+    public PMSSubscription(UUID subscriptionId, UUID providerId, PMSPayment payment, SubscriptionStatus status,
+            LocalDate periodStart, LocalDate periodEnd, Instant createdAt, Instant updatedAt) {
+        this.subscriptionId = subscriptionId;
+        this.providerId = providerId;
+        this.payment = payment;
+        this.status = status;
+        this.periodStart = periodStart;
+        this.periodEnd = periodEnd;
+        this.createdAt = createdAt;
+        this.updatedAt = updatedAt;
+    }
+    protected PMSSubscription() {
         // for JPA
     }
     public UUID getSubscriptionId() { return subscriptionId; }
