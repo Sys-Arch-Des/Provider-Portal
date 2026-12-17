@@ -9,6 +9,9 @@
 a.ui-btn { text-decoration: none; }
 .ui-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .ui-btn--primary { background: var(--pp-primary); border-color: var(--pp-primary); color: var(--pp-primary-ink); }
+/* Figma "Danger solid": destructive confirm in dialogs. Text is white (6.9:1 on danger, WCAG AA) instead of Figma's
+ * dark e-on-main (2.6:1), on purpose. */
+.ui-btn--danger { background: var(--pp-danger); border-color: var(--pp-danger); color: var(--pp-ink-inverse); }
 .ui-btn--link {
   background: none; border: none; padding: 0; color: var(--pp-ink);
   text-decoration: underline; text-underline-offset: 3px; font-weight: 500;
@@ -173,3 +176,58 @@ a.ui-btn { text-decoration: none; }
 .ui-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 56px 0; border-top: 1px solid var(--pp-border-subtle); }
 .ui-empty__title { margin: 0; font-family: var(--pp-font-ui); font-size: 20px; line-height: 26px; font-weight: 600; color: var(--pp-ink); }
 .ui-empty__text { margin: 0 0 8px; max-width: 520px; font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--e-body, var(--pp-text)); }
+
+/* Confirm dialog (ConfirmDialog.tsx), Figma "Style E/Dialog" (4:72; used in 2.8 End a promotion, 2.6 Cancel booking):
+ * white panel 560 wide, padding 32, gap 18, over the e-scrim at 45 %. Actions sit right, 10 apart; on phones they share the row. */
+.ui-dialog-backdrop {
+  position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+  padding: var(--pp-space-md); background: var(--pp-backdrop);
+}
+.ui-dialog {
+  display: flex; flex-direction: column; gap: 18px; box-sizing: border-box;
+  width: min(100%, 560px); max-height: calc(100dvh - 2 * var(--pp-space-md)); overflow-y: auto;
+  padding: 32px; background: var(--pp-surface); color: var(--pp-text); border-radius: var(--pp-radius);
+}
+.ui-dialog:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+.ui-dialog__title {
+  margin: 0; font-family: var(--pp-font-display); font-weight: 500; color: var(--pp-ink);
+  font-size: var(--e-type-dialog-title-size); line-height: var(--e-type-dialog-title-line); letter-spacing: var(--e-type-dialog-title-tracking);
+}
+/* Title and text sit 8 apart (Figma "Header"), the rest of the dialog 18. */
+.ui-dialog__title + .ui-dialog__text { margin-top: -10px; }
+.ui-dialog__text { margin: 0; font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--pp-text); }
+.ui-dialog__field { gap: 6px; }
+.ui-dialog__field .ui-field__label { font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); }
+.ui-dialog__required { color: var(--pp-danger); }
+.ui-dialog__reason { height: 100px; padding: 10px 12px 8px; resize: vertical; }
+.ui-dialog__actions { display: flex; justify-content: flex-end; gap: 10px; }
+.ui-dialog__actions .ui-btn { height: 44px; padding-block: 0; padding-inline: 20px; font-weight: 600; }
+@media (max-width: 767px) {
+  .ui-dialog__actions .ui-btn { flex: 1; padding-inline: 12px; }
+}
+
+/* Toast (Toast.tsx), Figma "Style E/Toast" (4:69): ink panel, white Funnel Sans 16, padding 14 18, gap 24, the action an
+ * underlined link. Bottom centre on wide screens (32 from the bottom); on phones it sits under the header, 16 from the sides. */
+.ui-toasts {
+  position: fixed; z-index: 50; left: 50%; bottom: 32px; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: var(--pp-space-xs);
+  width: max-content; max-width: calc(100% - 2 * var(--pp-gutter)); pointer-events: none;
+}
+.ui-toast {
+  display: flex; align-items: center; gap: 24px; box-sizing: border-box; max-width: 100%; pointer-events: auto;
+  padding: 14px 18px; background: var(--pp-ink); color: var(--pp-surface); border-radius: var(--pp-radius);
+}
+.ui-toast__text { margin: 0; font-family: var(--pp-font-text); font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); }
+.ui-toast__action {
+  flex: none; padding: 0; background: none; border: 0; cursor: pointer; color: inherit;
+  font-family: var(--pp-font-text); font-size: var(--e-type-body-size); line-height: 1.5; font-weight: 600;
+  text-decoration: underline; text-underline-offset: 3px;
+}
+.ui-toast__action:focus-visible { outline: 2px solid var(--pp-surface); outline-offset: 2px; }
+@media (max-width: 767px) {
+  .ui-toasts {
+    left: var(--pp-space-md); right: var(--pp-space-md); bottom: auto; top: calc(var(--pp-topbar-height) + 15px);
+    transform: none; width: auto; max-width: none; align-items: stretch;
+  }
+  .ui-toast { justify-content: space-between; }
+}
