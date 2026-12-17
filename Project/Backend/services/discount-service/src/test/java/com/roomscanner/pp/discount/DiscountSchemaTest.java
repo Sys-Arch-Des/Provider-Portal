@@ -105,10 +105,13 @@ class DiscountSchemaTest {
 
     @Test
     void anEndedPackageMayKeepAnOlderHigherPercentage() {
+        UUID id = UUID.randomUUID();
         jdbc.update(
                 "INSERT INTO discount_package (package_id, provider_id, name, discount_percent, status, cancelled_at)"
                         + " VALUES (?, ?, 'Old', ?, 'CANCELLED', now())",
-                UUID.randomUUID(), providerA, new BigDecimal("100"));
+                id, providerA, new BigDecimal("100"));
+
+        assertThat(packageRepository.findById(id).orElseThrow().getDiscountPercent()).isEqualByComparingTo("100");
     }
 
     @Test

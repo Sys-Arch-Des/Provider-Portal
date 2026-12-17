@@ -146,6 +146,12 @@ class DiscountApiTest {
         }
         mvc.perform(as(providerA, post(BASE + "/packages")).content(body("  ", "10", false)))
                 .andExpect(status().isBadRequest());
+
+        // Editing a draft has the same limit (D23).
+        String draft = createPackage(providerA, "Draft", "10", true);
+        mvc.perform(as(providerA, put(BASE + "/packages/" + draft)).content(body("Draft", "90.01", false)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"));
     }
 
     @Test

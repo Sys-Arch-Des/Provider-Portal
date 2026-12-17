@@ -4,7 +4,7 @@ Premium discount packages and the package each room uses.
 
 | Table | Purpose |
 |---|---|
-| `discount_package` | Name, percentage (more than 0, at most 90, two decimals; D23, so a quote never totals 0), status `DRAFT`, `ACTIVE` or `CANCELLED`. Ending a package sets `CANCELLED` and keeps the row, so old quotes can still find it. |
+| `discount_package` | Name, percentage (more than 0, at most 90, two decimals; D23 in PP contract v0.6.1; an ended package may keep an older, higher percentage), status `DRAFT`, `ACTIVE` or `CANCELLED`. Ending a package sets `CANCELLED` and keeps the row, so old quotes can still find it. |
 | `room_policy` | `room_id` is the primary key, so each room has at most one package. `(package_id, provider_id)` is a composite FK to `discount_package`, so a room can only use a package of the same provider. |
 
 Schema: `src/main/resources/db/migration` (Flyway). Hibernate only validates it. `V2` adds the `DRAFT` status (M2-15).

@@ -17,7 +17,7 @@ public record PackageRequest(
         @NotBlank @Size(max = 100) String name,
         @NotNull
         @DecimalMin(value = "0", inclusive = false)
-        @DecimalMax(value = "90") // D23: a quote never totals 0
+        @DecimalMax(value = "90") // D23 in PP contract v0.6.1
         @Digits(integer = 3, fraction = 2)
         BigDecimal discountPercent,
         boolean draft) {

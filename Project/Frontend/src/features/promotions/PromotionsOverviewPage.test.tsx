@@ -9,7 +9,6 @@ import { DiscountServiceProvider } from './services/DiscountServiceContext';
 import type { DiscountService } from './services/discountService';
 import { createMockDiscountService, type MockDiscountServiceOptions } from './services/discountService.mock';
 import { PromotionsOverviewPage } from './ui/PromotionsOverviewPage';
-import { formatDate } from './ui/promotionText';
 
 function renderPage(options: MockDiscountServiceOptions = {}, overrides: Partial<DiscountService> = {}) {
   const service = { ...createMockDiscountService({ latencyMs: 0, ...options }), ...overrides };
@@ -38,9 +37,9 @@ describe('PromotionsOverviewPage', () => {
     await screen.findByRole('list', { name: 'Your promotions' });
 
     expect(card('10% off every night').textContent).toContain('Running');
-    expect(card('10% off every night').textContent).toContain(`Premium members · since ${formatDate('2026-12-01T12:00:00Z')} · 2 room types`);
+    expect(card('10% off every night').textContent).toContain('Premium members · since 1 Dec 2026 · 2 room types');
     expect(card('15% off long stays').textContent).toContain('Premium members · not started');
-    expect(card('8% off early season').textContent).toContain(`Ended ${formatDate('2026-11-30T12:00:00Z')}`);
+    expect(card('8% off early season').textContent).toContain('Ended 30 Nov 2026');
     expect(card('15% off long stays').getAttribute('aria-current')).toBe('true');
     expect(screen.getByRole('form', { name: '15% off long stays' })).toBeTruthy();
   });
