@@ -231,3 +231,20 @@ a.ui-btn { text-decoration: none; }
   }
   .ui-toast { justify-content: space-between; }
 }
+
+/* Toggle (Switch.tsx), Figma "Style E/Toggle" (4:113): 42x24 pill, Main when on, Field when off, white 18 px knob. */
+.ui-switch {
+  position: relative; flex: none; width: 42px; height: 24px; padding: 0; border: 0; border-radius: 12px;
+  background: var(--pp-border); cursor: pointer; transition: background-color 0.15s ease;
+}
+.ui-switch::after {
+  content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--pp-surface); transition: transform 0.15s ease;
+}
+.ui-switch[aria-checked='true'] { background: var(--pp-primary); }
+.ui-switch[aria-checked='true']::after { transform: translateX(18px); }
+.ui-switch[aria-disabled='true'] { cursor: not-allowed; opacity: 0.55; }
+.ui-switch:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .ui-switch, .ui-switch::after { transition: none; }
+}
