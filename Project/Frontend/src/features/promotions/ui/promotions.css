@@ -8,6 +8,8 @@
 .pr-side > .ui-page__heading { gap: 12px; }
 .pr-side .ui-page__lede { color: var(--pp-text); }
 .pr-message { margin: 0; }
+/* "No promotions yet" sits 20 under the title, as in the phone frame (the desktop frame has no title). */
+.pr-page .ui-empty { margin-top: 20px; }
 .pr-message p { margin: 0 0 var(--pp-space-sm); }
 
 /* Promotion cards (Figma "Style E/Promotion card" 4:141): 1 px line, padding 14 16, gap 4. The open one is filled
@@ -77,9 +79,10 @@
 
 @media (max-width: 767px) {
   .pr-editor { padding: 16px; }
+  /* Phone frame: the editor title is the 16 px strong style, like the card names. */
+  .pr-editor__title { font-family: var(--pp-font-text); font-size: var(--e-type-body-size); line-height: 1.4; }
   .pr-editor__fields { grid-template-columns: minmax(0, 1fr); }
   .pr-editor__actions .ui-btn { flex: 1; padding: 0 12px; }
   /* "M · 2.8 No promotions yet": a 1 px rule under the title, the empty-state title in Funnel Display. */
-  .pr-page .ui-empty { margin-top: 20px; padding-top: 56px; }
   .pr-page .ui-empty__title { font-family: var(--pp-font-display); font-size: 30px; line-height: 1.1; font-weight: 500; letter-spacing: -0.02em; }
 }
