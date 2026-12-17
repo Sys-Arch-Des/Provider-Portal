@@ -47,6 +47,7 @@ a.ui-btn { text-decoration: none; }
 .ui-chip:disabled { cursor: not-allowed; opacity: 0.6; }
 /* Chip.tsx (Figma 2.4 facilities): an on/off option. On = ink fill. */
 .ui-chip--option { display: inline-block; padding: 8px 12px; font-family: var(--pp-font-text); color: var(--pp-ink); text-decoration: none; }
+.ui-chip--static { cursor: default; }
 .ui-chip--on { background: var(--pp-ink); border-color: var(--pp-ink); color: var(--pp-ink-inverse); }
 
 /* Tabs (Figma 2:97): label + count on a 1px line. Active = semibold ink + 3px accent.

@@ -41,6 +41,14 @@ class DatabaseDownTest extends RoomServiceTestSupport {
         assertUnavailable(get(alice, "/api/v1/branches"));
     }
 
+    @Test
+    void aDatabaseThatIsDownIsReportedWithinSeconds() {
+        // Hikari's default would keep a caller waiting 30 s before the 503.
+        assertThat(((HikariDataSource) databases.directory()).getConnectionTimeout()).isLessThanOrEqualTo(5_000);
+        databases.shards().values().forEach(shard ->
+                assertThat(((HikariDataSource) shard).getConnectionTimeout()).isLessThanOrEqualTo(5_000));
+    }
+
     private static void assertUnavailable(ResponseEntity<JsonNode> response) {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         assertThat(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("5");

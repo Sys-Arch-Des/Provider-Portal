@@ -86,9 +86,9 @@ export const ROOM_TYPE_LABELS: Record<RoomType, string> = {
 
 /** The fixed amenity list of room-service, in display order. */
 export const AMENITIES: readonly { code: string; label: string }[] = [
-  { code: 'FREE_WIFI', label: 'Free WiFi' },
+  { code: 'FREE_WIFI', label: 'Free Wi-Fi' },
   { code: 'PRIVATE_BATHROOM', label: 'Private bathroom' },
-  { code: 'AIR_CONDITIONING', label: 'Air-conditioning' },
+  { code: 'AIR_CONDITIONING', label: 'Air conditioning' },
   { code: 'KITCHEN', label: 'Kitchen' },
   { code: 'PETS_ALLOWED', label: 'Pets allowed' },
   { code: 'WASHING_MACHINE', label: 'Washing machine' },

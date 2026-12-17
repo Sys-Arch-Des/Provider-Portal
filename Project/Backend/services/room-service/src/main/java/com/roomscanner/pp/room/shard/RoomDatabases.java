@@ -17,6 +17,12 @@ import org.flywaydb.core.Flyway;
  */
 public class RoomDatabases implements AutoCloseable {
 
+    /**
+     * How long a request waits for a connection before it fails with a 503. Hikari's default is 30 s, which keeps a
+     * caller waiting that long when PostgreSQL is down; the Retry-After of the 503 is 5 s.
+     */
+    private static final long CONNECTION_TIMEOUT_MS = 3_000;
+
     private final DataSource directory;
     private final Map<String, DataSource> shards = new LinkedHashMap<>();
     private final List<HikariDataSource> pools = new ArrayList<>();
@@ -57,6 +63,7 @@ public class RoomDatabases implements AutoCloseable {
         dataSource.setJdbcUrl(connection.url());
         dataSource.setUsername(connection.username());
         dataSource.setPassword(connection.password());
+        dataSource.setConnectionTimeout(CONNECTION_TIMEOUT_MS);
         pools.add(dataSource);
         Flyway.configure().dataSource(dataSource).locations(location).placeholders(placeholders).load().migrate();
         return dataSource;

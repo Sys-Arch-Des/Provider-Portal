@@ -37,7 +37,8 @@ class RoomShardsTest extends RoomServiceTestSupport {
     @Test
     void bothShardsHaveTheSameColumns() {
         String columns = """
-                SELECT table_name, column_name, data_type, character_maximum_length, is_nullable
+                SELECT table_name, column_name, data_type, udt_name, character_maximum_length,
+                       numeric_precision, numeric_scale, is_nullable
                 FROM information_schema.columns WHERE table_schema = 'public' ORDER BY table_name, column_name""";
 
         assertThat(shard("US").queryForList(columns)).isNotEmpty().isEqualTo(shard("VN").queryForList(columns));
