@@ -58,6 +58,11 @@ export function createMockDiscountService({ latencyMs = 300, empty = false }: Mo
     packages = packages.map((p) => (p.packageId === updated.packageId ? updated : p));
     return structuredClone(updated);
   }
+  function requireValid(input: PackageInput) {
+    if (!input.name.trim() || input.discountPercent <= 0 || input.discountPercent > 90) {
+      throw new DiscountError('VALIDATION_ERROR', 'Invalid name or percentage', 400);
+    }
+  }
   function requireStatus(pkg: DiscountPackage, status: DiscountPackage['status'], code: string, message: string) {
     if (pkg.status !== status) throw new DiscountError(code, `${message} (status is ${pkg.status})`, 409);
   }
@@ -77,6 +82,7 @@ export function createMockDiscountService({ latencyMs = 300, empty = false }: Mo
     },
     async createPackage(input: PackageInput, draft: boolean) {
       await sleep(latencyMs);
+      requireValid(input);
       const at = now();
       const pkg: DiscountPackage = {
         packageId: `new-${next++}`, name: input.name.trim(), discountPercent: input.discountPercent,
@@ -87,6 +93,7 @@ export function createMockDiscountService({ latencyMs = 300, empty = false }: Mo
     },
     async updateDraft(packageId, input) {
       await sleep(latencyMs);
+      requireValid(input);
       const pkg = find(packageId);
       requireStatus(pkg, 'DRAFT', 'PACKAGE_NOT_DRAFT', 'Only a draft can be edited');
       return replace({ ...pkg, name: input.name.trim(), discountPercent: input.discountPercent, updatedAt: now() });

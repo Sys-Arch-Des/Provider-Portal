@@ -6,6 +6,8 @@ import type { PackageInput } from '../types';
 
 /** discount-service's limit (PackageRequest: @Size(max = 100)). The percent rule is in parsePercent. */
 export const NAME_MAX_LENGTH = 100;
+/** Highest discount (D23 in the PP contract, agreed with CP): 90 %, so a quote never totals 0. */
+export const MAX_PERCENT = 90;
 
 export interface PromotionFormInitial {
   name: string;
@@ -14,12 +16,12 @@ export interface PromotionFormInitial {
   roomIds: readonly string[];
 }
 
-/** "15", "15%", " 12.5 % " -> 15, 15, 12.5. Anything outside (0, 100] or with more than two decimals -> null. */
+/** "15", "15%", " 12.5 % " -> 15, 15, 12.5. Anything outside (0, 90] or with more than two decimals -> null. */
 export function parsePercent(text: string): number | null {
   const plain = text.replace(/\s+/g, '').replace(/%$/, '');
   if (!/^\d{1,3}(\.\d{1,2})?$/.test(plain)) return null;
   const value = Number(plain);
-  return value > 0 && value <= 100 ? value : null;
+  return value > 0 && value <= MAX_PERCENT ? value : null;
 }
 
 /** 15 -> "15%", 12.5 -> "12.5%". */
@@ -46,7 +48,7 @@ export function usePromotionForm(initial: PromotionFormInitial) {
       ? null
       : percentText.trim() === ''
         ? 'Enter the discount, for example 10%.'
-        : 'Use a number above 0 and up to 100, with at most two decimals.';
+        : `Use a number above 0 and up to ${MAX_PERCENT}, with at most two decimals.`;
 
   const toggleRoom = useCallback((roomId: string, on: boolean) => {
     setRoomIds((current) => {

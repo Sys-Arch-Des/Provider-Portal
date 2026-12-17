@@ -13,7 +13,7 @@ public record PackageDraftRequest(
         @NotBlank @Size(max = 100) String name,
         @NotNull
         @DecimalMin(value = "0", inclusive = false)
-        @DecimalMax(value = "100")
+        @DecimalMax(value = "90") // D23: a quote never totals 0
         @Digits(integer = 3, fraction = 2)
         BigDecimal discountPercent) {
 }

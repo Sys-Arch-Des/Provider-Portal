@@ -265,6 +265,16 @@ describe('PromotionsOverviewPage', () => {
     expect(ends).toBe(1);
   });
 
+  it('refuses a discount above 90 % (D23)', async () => {
+    const user = renderPage({ empty: true });
+    await user.click(await screen.findByRole('button', { name: 'New promotion' }));
+    const form = editor('New promotion');
+    await user.type(within(form).getByLabelText('Name'), 'Too much');
+    await user.type(within(form).getByLabelText('Discount for Premium members'), '95');
+    await user.click(within(form).getByRole('button', { name: 'Start promotion' }));
+    expect(within(form).getByRole('alert').textContent).toBe('Use a number above 0 and up to 90, with at most two decimals.');
+  });
+
   it('moves focus to the ended promotion, as its End button goes away', async () => {
     const user = renderPage();
     await screen.findByRole('list', { name: 'Your promotions' });

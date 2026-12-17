@@ -8,7 +8,7 @@ export type PackageStatus = 'DRAFT' | 'ACTIVE' | 'CANCELLED';
 export interface DiscountPackage {
   packageId: string;
   name: string;
-  /** Percent off for Premium members: more than 0, up to 100, at most two decimals. */
+  /** Percent off for Premium members: more than 0, up to 90 (D23), at most two decimals. */
   discountPercent: number;
   status: PackageStatus;
   createdAt: string;
