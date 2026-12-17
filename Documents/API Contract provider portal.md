@@ -155,7 +155,8 @@ Request (same as CP v0.5 §8.2):
 PP behaviour:
 1. Claim `(platformId, PP-08, quoteRequestId)`. The same body returns the stored quote, the same `expiresAt` and the same hold, even after the hold expired or became a booking. A different body returns `IDEMPOTENCY_CONFLICT`.
 2. Resolve `roomId → branchId → shard`; check the room is active, bookable and inside its availability window; apply the guest rules of §3.1.
-3. Ask CP for the membership (CP-04) and the Discount Service for the room's package. The percentage applies to Premium only (PP-DISCOUNT-S01): `membership == PREMIUM && premiumUntil != null && premiumUntil.isAfter(quoteTime)`. A `STANDARD` customer, an expired Premium and a Premium with `premiumUntil: null` get no discount (Premium is a yearly subscription; a null expiry never means lifetime). If CP-04 times out, PP-08 returns `TEMPORARILY_UNAVAILABLE`; PP never treats the customer as `STANDARD` on a timeout.
+3. Ask CP for the membership (CP-04) and the Discount Service for the room's package. The percentage applies to Premium only (PP-DISCOUNT-S01): `membership == PREMIUM && premiumUntil != null && premiumUntil.isAfter(quoteTime)`. A `STANDARD` customer, an expired Premium and a Premium with `premiumUntil: null` get no discount (Premium is a yearly subscription; a null expiry never means lifetime). If CP-04 times out, PP-08 returns `TEMPORARILY_UNAVAILABLE`; PP never treats the customer as `STANDARD` on a timeout. `quoteTime` is PP's clock when step 3 evaluates the CP-04 reply, not the envelope `timestamp`; a resend under step 1 returns the stored quote and does not re-evaluate membership.
+
    The discount is rounded **up** once, on the full subtotal, to the minor currency unit: `discountAmount = ceil(subtotalAmount × discountPercent / 100)` and `totalAmount = subtotalAmount − discountAmount`. In the reply below the percentage is 10 %: `13334` → `1334` → `12000`. CP pays the `totalAmount` PP-08 quotes.
 4. In one transaction: lock the inventory nights `[checkIn, checkOut)`, add `held_quantity`, write one `quote_hold_night` per night and the quote (`HELD`). Two requests for the last unit cannot both succeed.
 
@@ -177,6 +178,8 @@ Reply:
   } }
 }
 ```
+
+When no discount applies, the reply carries the tier PP priced with (`membership: STANDARD`), `discountPackageId: null` and `discountAmount: 0`, so `totalAmount` equals `subtotalAmount`.
 
 Rules: the hold and the price last until `expiresAt` (proposed 10 minutes, D5). PP's expiry job releases an expired hold once; CP never extends it. An accepted booking keeps the quoted amount even if prices or packages change later. One active hold per `(platformId, customerId, roomId, checkIn, checkOut)`: a new quote for the same stay releases the older hold first. Errors: `ROOM_NOT_FOUND`, `ROOM_NOT_AVAILABLE`, `QUANTITY_EXCEEDS_GUESTS`, `GUESTS_EXCEED_CAPACITY`, `CUSTOMER_NOT_FOUND`, `IDEMPOTENCY_CONFLICT`, `TEMPORARILY_UNAVAILABLE`.
 
