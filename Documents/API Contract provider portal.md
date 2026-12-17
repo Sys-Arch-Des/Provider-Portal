@@ -90,6 +90,8 @@ Same IDs, topics and types as CP v0.5 §3. The "PP service" column shows which P
 
 **Kafka keys.** Booking requests: `orderId`, or `quoteId` for PP-08/PP-10, or `bookingId` for PP-05. `rs.pp.booking.outcome`: `bookingId`. Payment command topics: `operationId`. Search and event topics: `correlationId`. Keys keep the messages of one order or booking in order.
 
+**PP-internal request/reply.** Not used by CP; listed here so Booking and Discount use the same names. `PP-DISCOUNT-QUOTE`, Booking → Discount: `pp.discount.request` · `discount.quote.request` → `pp.discount.response` · `discount.quote.response`, key `roomId`, consumer group `rs.pp.discount`. Both topics are on the Machine 4 broker, read/write for the `pp` user only. Request `{ roomId, providerId }`; reply `{ roomId, providerId, discountPackageId, discountPercent }`, with `null` and `0` when the room has no active package of that provider. Booking uses it in §4.3 step 3.
+
 **Removed from PP v0.2.** `event.favorite.request` with `notifyFrom`, and PP-07b `event.suggestions.published`: CP now owns the schedule and asks PP when a favourite is due (PP-07a).
 
 ## 3. Search (PP-01, PP-02, PP-03)
