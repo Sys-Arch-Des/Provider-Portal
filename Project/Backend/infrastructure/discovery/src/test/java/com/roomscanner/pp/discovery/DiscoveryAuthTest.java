@@ -16,7 +16,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "EUREKA_USERNAME=pp-test", "EUREKA_PASSWORD=pp-test-secret"})
+        "EUREKA_USERNAME=pp-test", "EUREKA_PASSWORD=pp-test-secret",
+        // a failing request returns its stack trace, which the dashboard assertion prints
+        "server.error.include-stacktrace=always", "server.error.include-message=always",
+        "server.error.include-exception=true"})
 class DiscoveryAuthTest {
 
     private static final String INSTANCE = """
