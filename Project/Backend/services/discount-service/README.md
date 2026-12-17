@@ -70,7 +70,7 @@ Every error, including Spring's own (unknown path, wrong method) and unexpected 
 
 ## Quote lookup over Kafka (M2-15 part 2)
 
-Booking asks for a room's discount while it builds a PP-08 quote. It is an internal request/reply (2.5-2.6 design §7), sent with `pp-messaging` (`RequestReplyClient` on Booking's side, `RequestResponder` here). Inside this service the strings live in `DiscountOperations.QUOTE`. Booking can't depend on another service, so it copies the topic names and types from the table below, which is the agreed source (a shared constant can move to a library later).
+Booking asks for a room's discount while it builds a PP-08 quote. It is an internal request/reply (2.5-2.6 design §7), sent with `pp-messaging` (`RequestReplyClient` on Booking's side, `RequestResponder` here). Inside this service the strings live in `DiscountOperations.QUOTE`. Booking can't depend on another service, so it takes the topic names and types from PP API contract §2 ("PP-internal request/reply", #114), the agreed source; the table below matches it.
 
 | | Topic | Envelope `type` | Payload |
 |---|---|---|---|
@@ -100,6 +100,8 @@ Deployment facts for the Azure machines (#104, M2-26):
 | Depends on | PostgreSQL and Kafka healthy; Eureka (Machine 4) to register |
 
 ### Run locally
+
+discount-service needs a Kafka broker to start its quote responder, so both compose files start Kafka with it (`kafka:9092`). Without Kafka, set `DISCOUNT_RESPONDER_ENABLED=false` (REST only).
 
 discount-service is a module of the backend parent pom (`Project/Backend/pom.xml`), so build it from `Project/Backend`:
 
