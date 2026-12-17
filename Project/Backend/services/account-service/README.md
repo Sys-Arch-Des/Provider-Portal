@@ -30,7 +30,9 @@ Send requests to the Gateway.
 
 Validation returns `400` with `{ "error": { "code", "message", "retryable", "fieldErrors": [{ "field", "message" }] } }`. An email or phone already claimed in the directory returns `409` with the field in conflict.
 
-The directory commits the identifier reservations and shard placement first. The shard commits the pending account, the registration outcome, and the queued email together. A retry can finish the same placement if a write is interrupted. If SMTP fails, the API returns a retryable `503`. Retry the same request to reuse the queued challenge. An ambiguous SMTP result can deliver the same link twice. The link requires confirmation, expires after 24 hours, and activates the account once.
+The directory commits the identifier reservations and shard placement first. The shard commits the pending account, the registration outcome, and the queued email together. A retry can finish the same placement if a write is interrupted. Every minute a recovery task checks local reservations at least 15 minutes old. A committed shard account completes its directory placement. A cancellation recorded on the shard releases the email and phone and fences delayed creates. If a shard is unreachable, its reservations remain in place for a later run. A retry of a cancelled attempt returns `409 REGISTRATION_ATTEMPT_EXPIRED`. Use a new key to start again.
+
+If SMTP fails, the API returns a retryable `503`. Retrying the same request reuses the queued challenge. The recovery task also processes pending initial emails for placed accounts while the link remains valid, up to three total send attempts. An ambiguous SMTP result can deliver the same link twice. The link requires confirmation, expires after 24 hours, and activates the account once.
 
 ## Local verification
 

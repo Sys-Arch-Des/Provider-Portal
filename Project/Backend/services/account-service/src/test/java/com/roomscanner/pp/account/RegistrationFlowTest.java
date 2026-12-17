@@ -1,12 +1,14 @@
 package com.roomscanner.pp.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import java.net.URI;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -16,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -53,6 +56,9 @@ class RegistrationFlowTest {
             .withInitScript("account-test-databases.sql");
 
     @Autowired TestRestTemplate rest;
+    @Autowired RegistrationService registration;
+    @Autowired RegistrationSecrets secrets;
+    @Autowired ObjectMapper json;
     @Autowired @Qualifier("directoryDataSource") DataSource directory;
     @Autowired @Qualifier("shard1DataSource") DataSource shard1;
     @Autowired @Qualifier("shard2DataSource") DataSource shard2;
@@ -151,7 +157,10 @@ class RegistrationFlowTest {
                 "email", "bad@example", "phone", "+99912345", "password", "lowercase", "confirmPassword", "different");
         var response = register(UUID.randomUUID(), invalid);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(response.getBody().at("/error/fieldErrors")).hasSize(7);
+        assertThat(response.getBody().at("/error/fieldErrors"))
+                .extracting(error -> error.path("field").asText())
+                .containsExactlyInAnyOrder("companyName", "address", "countryOfResidence", "email", "phone",
+                        "password", "confirmPassword");
 
         var unknown = register(UUID.randomUUID(), form("ZZ", "unknown@example.test", "+84901000104"));
         assertThat(unknown.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
@@ -241,6 +250,150 @@ class RegistrationFlowTest {
                 String.class, accountId)).isEqualTo("PLACED");
         verify(mail).send(any(SimpleMailMessage.class));
     }
+
+    @Test
+    void backgroundRecoveryReleasesAbandonedClaimsAndFencesDelayedCreate() {
+        UUID key = UUID.randomUUID();
+        var form = form("AU", "abandoned-recovery@example.test", "+61400100108");
+        Reserved reservation = reserveWithFailedShardWrite(key, form, shard2);
+        var routing = new JdbcTemplate(directory);
+
+        registration.recoverRegistrations();
+        assertThat(routing.queryForObject("SELECT status FROM account_placement WHERE account_id = ?",
+                String.class, reservation.accountId())).isEqualTo("RESERVED");
+
+        age(reservation);
+        registration.recoverRegistrations();
+        assertThat(routing.queryForObject("SELECT count(*) FROM account_placement WHERE account_id = ?",
+                Integer.class, reservation.accountId())).isZero();
+        assertThat(routing.queryForObject("SELECT count(*) FROM login_directory_entry WHERE account_id = ?",
+                Integer.class, reservation.accountId())).isZero();
+        assertThat(routing.queryForObject("""
+                SELECT status FROM registration_attempt WHERE attempt_id = ? AND accepted_fields IS NULL
+                """, String.class, reservation.attemptId())).isEqualTo("CANCELLED");
+        assertThat(new JdbcTemplate(shard2).queryForObject("""
+                SELECT outcome FROM shard_registration_outcome WHERE attempt_id = ? AND account_id = ?
+                """, String.class, reservation.attemptId(), reservation.accountId())).isEqualTo("CANCELLED");
+
+        var retry = register(key, form);
+        assertThat(retry.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(retry.getBody().at("/error/code").asText()).isEqualTo("REGISTRATION_ATTEMPT_EXPIRED");
+        var delayed = new AccountShard(shard2, secrets, mail, URI.create("http://localhost"), "demo@example.test");
+        assertThatThrownBy(() -> delayed.create(reservation.attemptId(), reservation.accountId(),
+                RegistrationForm.parse(json.valueToTree(form)))).isInstanceOfSatisfying(RegistrationFailure.class,
+                        failure -> assertThat(failure.code).isEqualTo("REGISTRATION_ATTEMPT_EXPIRED"));
+        assertThat(id(register(UUID.randomUUID(), form))).isNotEqualTo(reservation.accountId());
+        verify(mail).send(any(SimpleMailMessage.class));
+    }
+
+    @Test
+    void backgroundRecoveryFinalizesCommittedShardAccountAndSendsQueuedEmailOnce() {
+        UUID key = UUID.randomUUID();
+        var form = form("VN", "commit-recovery@example.test", "+84901000109");
+        var routing = new JdbcTemplate(directory);
+        var shard = new JdbcTemplate(shard1);
+
+        routing.execute("""
+                ALTER TABLE account_placement ADD CONSTRAINT test_directory_failure
+                CHECK (status <> 'PLACED') NOT VALID
+                """);
+        try {
+            assertThat(register(key, form).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        } finally {
+            routing.execute("ALTER TABLE account_placement DROP CONSTRAINT test_directory_failure");
+        }
+        Reserved reservation = reservation(form.get("email"));
+        assertThat(status(shard1, reservation.accountId())).isEqualTo("PENDING_ACTIVATION");
+        assertThat(shard.queryForObject("SELECT state FROM activation_send WHERE send_id = ?",
+                String.class, reservation.attemptId())).isEqualTo("QUEUED");
+        verifyNoInteractions(mail);
+
+        age(reservation);
+        shard.update("UPDATE activation_send SET created_at = now() - interval '16 minutes' WHERE send_id = ?",
+                reservation.attemptId());
+        registration.recoverRegistrations();
+        registration.recoverRegistrations();
+        assertThat(routing.queryForObject("SELECT status FROM account_placement WHERE account_id = ?",
+                String.class, reservation.accountId())).isEqualTo("PLACED");
+        assertThat(routing.queryForList("SELECT state FROM login_directory_entry WHERE account_id = ?",
+                String.class, reservation.accountId())).containsExactly("CURRENT", "CURRENT");
+        assertThat(shard.queryForObject("SELECT state FROM activation_send WHERE send_id = ?",
+                String.class, reservation.attemptId())).isEqualTo("ACCEPTED");
+        assertThat(id(register(key, form))).isEqualTo(reservation.accountId());
+        verify(mail).send(any(SimpleMailMessage.class));
+    }
+
+    @Test
+    void backgroundRecoveryKeepsClaimsWhenShardsCannotReportAnOutcome() {
+        var vn = form("VN", "outage-recovery@example.test", "+84901000110");
+        var au = form("AU", "other-shard-recovery@example.test", "+61400100110");
+        Reserved unreachable = reserveWithFailedShardWrite(UUID.randomUUID(), vn, shard1);
+        Reserved healthy = reserveWithFailedShardWrite(UUID.randomUUID(), au, shard2);
+        var routing = new JdbcTemplate(directory);
+        var shard = new JdbcTemplate(shard1);
+        age(unreachable);
+        age(healthy);
+        shard.execute("ALTER TABLE shard_registration_outcome RENAME TO test_unavailable_outcome");
+        try {
+            registration.recoverRegistrations();
+            assertThat(routing.queryForList("SELECT state FROM login_directory_entry WHERE account_id = ?",
+                    String.class, unreachable.accountId())).containsExactly("RESERVED", "RESERVED");
+            assertThat(register(UUID.randomUUID(), vn).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(routing.queryForObject("SELECT count(*) FROM account_placement WHERE account_id = ?",
+                    Integer.class, healthy.accountId())).isZero();
+        } finally {
+            shard.execute("ALTER TABLE test_unavailable_outcome RENAME TO shard_registration_outcome");
+        }
+        registration.recoverRegistrations();
+        assertThat(id(register(UUID.randomUUID(), vn))).isNotEqualTo(unreachable.accountId());
+    }
+
+    @Test
+    void backgroundRecoveryRetriesInitialEmailEvenAfterPlacementFinished() {
+        doThrow(new MailSendException("SMTP unavailable")).doNothing().when(mail).send(any(SimpleMailMessage.class));
+        var form = form("VN", "queued-recovery@example.test", "+84901000111");
+        assertThat(register(UUID.randomUUID(), form).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+
+        Reserved reservation = reservation(form.get("email"));
+        var shard = new JdbcTemplate(shard1);
+        shard.update("UPDATE activation_send SET created_at = now() - interval '2 minutes' WHERE send_id = ?",
+                reservation.attemptId());
+        registration.recoverRegistrations();
+        assertThat(shard.queryForObject("SELECT state FROM activation_send WHERE send_id = ?",
+                String.class, reservation.attemptId())).isEqualTo("ACCEPTED");
+        assertThat(linkAt(2, 1)).isEqualTo(linkAt(2, 0));
+    }
+
+    private Reserved reserveWithFailedShardWrite(UUID key, Map<String, String> form, DataSource source) {
+        var shard = new JdbcTemplate(source);
+        shard.execute("""
+                ALTER TABLE shard_registration_outcome ADD CONSTRAINT test_deny_creation
+                CHECK (outcome <> 'CREATED') NOT VALID
+                """);
+        try {
+            assertThat(register(key, form).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        } finally {
+            shard.execute("ALTER TABLE shard_registration_outcome DROP CONSTRAINT test_deny_creation");
+        }
+        return reservation(form.get("email"));
+    }
+
+    private Reserved reservation(String email) {
+        return new JdbcTemplate(directory).queryForObject("""
+                SELECT p.account_id, p.registration_attempt_id
+                  FROM account_placement p JOIN login_directory_entry e USING (account_id)
+                 WHERE e.identifier_type = 'EMAIL' AND e.identifier_value = ?
+                """, (rs, row) -> new Reserved(rs.getObject("account_id", UUID.class),
+                rs.getObject("registration_attempt_id", UUID.class)), email);
+    }
+
+    private void age(Reserved reservation) {
+        new JdbcTemplate(directory).update("""
+                UPDATE account_placement SET reserved_at = now() - interval '16 minutes' WHERE account_id = ?
+                """, reservation.accountId());
+    }
+
+    private record Reserved(UUID accountId, UUID attemptId) {}
 
     private Map<String, String> form(String country, String email, String phone) {
         return new HashMap<>(Map.of("companyName", "Test Stay", "address", "14 Studio Road",

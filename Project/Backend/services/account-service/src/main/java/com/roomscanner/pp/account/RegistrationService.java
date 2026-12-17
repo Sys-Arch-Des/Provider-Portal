@@ -4,29 +4,42 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import javax.sql.DataSource;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.roomscanner.pp.account.RegistrationFailure.FieldError;
 
 @Service
 final class RegistrationService {
+    private static final Logger log = LoggerFactory.getLogger(RegistrationService.class);
+    private static final int RECOVERY_BATCH_SIZE = 20;
+    private static final int DELIVERY_BATCH_SIZE = 10;
+
     private final JdbcTemplate directory;
     private final TransactionTemplate directoryTx;
     private final Map<String, AccountShard> shards;
     private final RegistrationSecrets secrets;
+    private UUID recoveryCursor;
+    private final Map<String, UUID> deliveryCursors = new HashMap<>();
 
     RegistrationService(@Qualifier("directoryDataSource") DataSource directory,
                         @Qualifier("shard1DataSource") DataSource shard1,
@@ -62,6 +75,78 @@ final class RegistrationService {
         return new RegistrationResult(placement.accountId(), state);
     }
 
+    @Scheduled(fixedDelay = 60_000, initialDelay = 60_000)
+    synchronized void recoverRegistrations() {
+        List<ReservedPlacement> pending = directory.query("""
+                SELECT p.registration_attempt_id, p.account_id, s.destination_ref
+                  FROM account_placement p
+                  JOIN registration_attempt a ON a.attempt_id = p.registration_attempt_id
+                  JOIN shard s ON s.shard_id = p.shard_id
+                 WHERE p.status = 'RESERVED' AND a.status = 'PENDING' AND a.auth_method = 'LOCAL'
+                   AND p.reserved_at <= now() - interval '15 minutes'
+                   AND (CAST(? AS uuid) IS NULL OR p.account_id > ?)
+                 ORDER BY p.account_id LIMIT ?
+                """, (rs, row) -> new ReservedPlacement(rs.getObject("registration_attempt_id", UUID.class),
+                        rs.getObject("account_id", UUID.class), rs.getString("destination_ref")),
+                recoveryCursor, recoveryCursor, RECOVERY_BATCH_SIZE);
+        // Advance even if this batch includes an unreachable shard, so other accounts still make progress.
+        recoveryCursor = pending.size() == RECOVERY_BATCH_SIZE ? pending.getLast().accountId() : null;
+        var unavailableShards = new HashSet<String>();
+        for (ReservedPlacement placement : pending) {
+            if (unavailableShards.contains(placement.destination())) continue;
+            AccountShard.RegistrationOutcome outcome;
+            try {
+                outcome = shard(placement.destination()).reconcileRegistration(placement.attemptId(), placement.accountId());
+            } catch (DataAccessException | TransactionException | RegistrationFailure failure) {
+                unavailableShards.add(placement.destination());
+                log.warn("Registration recovery could not read shard {}", placement.destination());
+                continue;
+            }
+
+            // A successful return from reconcileRegistration means the shard outcome committed first.
+            if (outcome == AccountShard.RegistrationOutcome.CANCELLED) {
+                directoryTx.executeWithoutResult(status -> release(placement));
+            } else {
+                directoryTx.executeWithoutResult(status -> finish(placement.attemptId(), placement.accountId()));
+            }
+        }
+        // The durable initial sends are also scanned after directory finalization so a process exit
+        // between that commit and SMTP delivery leaves recoverable work.
+        shards.forEach((destination, shard) -> {
+            if (!unavailableShards.contains(destination)) retryActivationDelivery(destination, shard);
+        });
+    }
+
+    private void retryActivationDelivery(String destination, AccountShard shard) {
+        List<AccountShard.PendingActivation> pending;
+        try {
+            pending = shard.pendingRegistrationEmails(deliveryCursors.get(destination), DELIVERY_BATCH_SIZE);
+        } catch (DataAccessException failure) {
+            log.warn("Registration delivery recovery could not read shard {}", destination);
+            return;
+        }
+        if (pending.size() == DELIVERY_BATCH_SIZE) deliveryCursors.put(destination, pending.getLast().attemptId());
+        else deliveryCursors.remove(destination);
+        for (AccountShard.PendingActivation send : pending) {
+            if (!placedForDelivery(send, destination)) continue;
+            try {
+                shard.retryRegistrationEmail(send);
+            } catch (DataAccessException | TransactionException | RegistrationFailure failure) {
+                log.warn("Activation delivery is pending for registration {}", send.attemptId());
+            }
+        }
+    }
+
+    private boolean placedForDelivery(AccountShard.PendingActivation send, String destination) {
+        return Boolean.TRUE.equals(directory.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM account_placement p JOIN shard s ON s.shard_id = p.shard_id
+                     WHERE p.account_id = ? AND p.registration_attempt_id = ? AND p.status = 'PLACED'
+                       AND s.destination_ref = ?
+                )
+                """, Boolean.class, send.accountId(), send.attemptId(), destination));
+    }
+
     ActivationResult activate(ActivationLink link) {
         Placement placement = findPlaced(link.accountId());
         ActivationResult result = shard(placement.destination()).activate(link);
@@ -91,19 +176,26 @@ final class RegistrationService {
                 ON CONFLICT (attempt_id) DO NOTHING
                 """, attemptId, keyHash, fingerprint);
         if (inserted == 0) {
-            Placement existing = directory.query("""
-                    SELECT p.account_id, s.destination_ref, p.status, a.attempt_token_hash,
+            PreviousAttempt previous = directory.query("""
+                    SELECT a.status AS attempt_status, p.account_id, s.destination_ref, p.status, a.attempt_token_hash,
                            a.accepted_fields->>'fingerprint' AS fingerprint
                       FROM registration_attempt a
-                      JOIN account_placement p ON p.registration_attempt_id = a.attempt_id
-                      JOIN shard s ON p.shard_id = s.shard_id
+                      LEFT JOIN account_placement p ON p.registration_attempt_id = a.attempt_id
+                      LEFT JOIN shard s ON p.shard_id = s.shard_id
                      WHERE a.attempt_id = ? AND a.auth_method = 'LOCAL'
-                    """, RegistrationService::mapPlacement, attemptId).stream().findFirst().orElse(null);
-            if (existing == null || !keyHash.equals(existing.keyHash()) || !fingerprint.equals(existing.fingerprint())) {
+                    """, (rs, row) -> new PreviousAttempt(rs.getString("attempt_status"), mapPlacement(rs, row)),
+                    attemptId).stream().findFirst().orElse(null);
+            if (previous != null && keyHash.equals(previous.placement().keyHash())
+                    && "CANCELLED".equals(previous.status())) {
+                throw RegistrationFailure.expiredAttempt();
+            }
+            if (previous == null || previous.placement().accountId() == null
+                    || !keyHash.equals(previous.placement().keyHash())
+                    || !fingerprint.equals(previous.placement().fingerprint())) {
                 throw new RegistrationFailure(HttpStatus.CONFLICT, "IDEMPOTENCY_CONFLICT",
                         "This registration attempt was already used for different details.");
             }
-            return existing;
+            return previous.placement();
         }
 
         Route route = directory.query("""
@@ -140,10 +232,34 @@ final class RegistrationService {
     }
 
     private void finish(UUID attemptId, UUID accountId) {
-        directory.update("UPDATE account_placement SET status = 'PLACED' WHERE account_id = ?", accountId);
-        directory.update("UPDATE login_directory_entry SET state = 'CURRENT' WHERE account_id = ? AND state = 'RESERVED'",
-                accountId);
-        directory.update("UPDATE registration_attempt SET status = 'COMPLETE' WHERE attempt_id = ?", attemptId);
+        if (directory.update("""
+                UPDATE account_placement SET status = 'PLACED'
+                 WHERE account_id = ? AND registration_attempt_id = ? AND status = 'RESERVED'
+                """, accountId, attemptId) == 1) {
+            directory.update("""
+                    UPDATE login_directory_entry SET state = 'CURRENT' WHERE account_id = ? AND state = 'RESERVED'
+                    """, accountId);
+            directory.update("""
+                    UPDATE registration_attempt SET status = 'COMPLETE', pending_password_hash = NULL WHERE attempt_id = ?
+                    """, attemptId);
+        }
+    }
+
+    private void release(ReservedPlacement placement) {
+        boolean stillReserved = !directory.query("""
+                SELECT 1 FROM account_placement
+                 WHERE account_id = ? AND registration_attempt_id = ? AND status = 'RESERVED' FOR UPDATE
+                """, (rs, row) -> true, placement.accountId(), placement.attemptId()).isEmpty();
+        if (!stillReserved) return;
+
+        directory.update("DELETE FROM login_directory_entry WHERE account_id = ? AND state = 'RESERVED'",
+                placement.accountId());
+        directory.update("DELETE FROM account_placement WHERE account_id = ?", placement.accountId());
+        directory.update("""
+                UPDATE registration_attempt
+                   SET status = 'CANCELLED', accepted_fields = NULL, pending_password_hash = NULL
+                 WHERE attempt_id = ?
+                """, placement.attemptId());
     }
 
     private Placement findPlaced(UUID accountId) {
@@ -175,5 +291,7 @@ final class RegistrationService {
     record ActivationLink(UUID accountId, int version, String token) {}
     enum ActivationResult { ACTIVE, ALREADY_ACTIVE, EXPIRED }
     private record Placement(UUID accountId, String destination, boolean placed, String keyHash, String fingerprint) {}
+    private record PreviousAttempt(String status, Placement placement) {}
+    private record ReservedPlacement(UUID attemptId, UUID accountId, String destination) {}
     private record Route(int shardId, String destination) {}
 }

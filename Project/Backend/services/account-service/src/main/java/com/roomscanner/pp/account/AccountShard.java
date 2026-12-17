@@ -21,6 +21,7 @@ import com.roomscanner.pp.account.RegistrationService.ActivationResult;
 final class AccountShard {
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
+    private final TransactionTemplate recoveryTx;
     private final RegistrationSecrets secrets;
     private final JavaMailSender smtp;
     private final URI activationBaseUrl;
@@ -29,7 +30,10 @@ final class AccountShard {
     AccountShard(DataSource source, RegistrationSecrets secrets, JavaMailSender smtp, URI activationBaseUrl,
                  String mailFrom) {
         jdbc = new JdbcTemplate(source);
-        tx = new TransactionTemplate(new JdbcTransactionManager(source));
+        var transactions = new JdbcTransactionManager(source);
+        tx = new TransactionTemplate(transactions);
+        recoveryTx = new TransactionTemplate(transactions);
+        recoveryTx.setTimeout(5);
         this.secrets = secrets;
         this.smtp = smtp;
         this.activationBaseUrl = activationBaseUrl;
@@ -43,11 +47,9 @@ final class AccountShard {
                     VALUES (?, ?, 'CREATED') ON CONFLICT (attempt_id) DO NOTHING
                     """, attemptId, accountId);
             if (inserted == 0) {
-                Integer created = jdbc.queryForObject("""
-                        SELECT count(*)::integer FROM shard_registration_outcome
-                         WHERE attempt_id = ? AND account_id = ? AND outcome = 'CREATED'
-                        """, Integer.class, attemptId, accountId);
-                if (!Integer.valueOf(1).equals(created)) throw RegistrationFailure.unavailable();
+                if (registrationOutcome(attemptId, accountId) == RegistrationOutcome.CANCELLED) {
+                    throw RegistrationFailure.expiredAttempt();
+                }
                 return;
             }
 
@@ -62,6 +64,44 @@ final class AccountShard {
             queue(accountId, 1, attemptId);
         });
     }
+
+    RegistrationOutcome reconcileRegistration(UUID attemptId, UUID accountId) {
+        return recoveryTx.execute(transaction -> {
+            // The primary key decides the winner between a delayed create and cancellation.
+            jdbc.update("""
+                    INSERT INTO shard_registration_outcome (attempt_id, account_id, outcome)
+                    VALUES (?, ?, 'CANCELLED') ON CONFLICT (attempt_id) DO NOTHING
+                    """, attemptId, accountId);
+            return registrationOutcome(attemptId, accountId);
+        });
+    }
+
+    private RegistrationOutcome registrationOutcome(UUID attemptId, UUID accountId) {
+        return jdbc.query("""
+                SELECT outcome FROM shard_registration_outcome
+                 WHERE attempt_id = ? AND account_id = ?
+                """, (rs, row) -> RegistrationOutcome.valueOf(rs.getString("outcome")),
+                attemptId, accountId).stream().findFirst().orElseThrow(RegistrationFailure::unavailable);
+    }
+
+    enum RegistrationOutcome { CREATED, CANCELLED }
+
+    List<PendingActivation> pendingRegistrationEmails(UUID after, int limit) {
+        return jdbc.query("""
+                SELECT s.account_id, s.send_id
+                  FROM activation_send s
+                  JOIN shard_registration_outcome o ON o.attempt_id = s.send_id AND o.account_id = s.account_id
+                  JOIN activation_challenge c ON c.account_id = s.account_id AND c.version = s.version
+                 WHERE o.outcome = 'CREATED' AND s.state IN ('QUEUED', 'UNCERTAIN')
+                   AND s.attempt_count < 3 AND s.created_at <= now() - interval '1 minute'
+                   AND c.state = 'CURRENT' AND c.expires_at > now()
+                   AND (CAST(? AS uuid) IS NULL OR s.send_id > ?)
+                 ORDER BY s.send_id LIMIT ?
+                """, (rs, row) -> new PendingActivation(rs.getObject("account_id", UUID.class),
+                        rs.getObject("send_id", UUID.class)), after, after, limit);
+    }
+
+    record PendingActivation(UUID accountId, UUID attemptId) {}
 
     ActivationResult activate(ActivationLink link) {
         return tx.execute(transaction -> {
@@ -123,20 +163,30 @@ final class AccountShard {
     }
 
     String deliver(UUID accountId, UUID sendId) {
+        return deliver(accountId, sendId, false);
+    }
+
+    void retryRegistrationEmail(PendingActivation pending) {
+        deliver(pending.accountId(), pending.attemptId(), true);
+    }
+
+    private String deliver(UUID accountId, UUID sendId, boolean background) {
         Delivery delivery = tx.execute(transaction -> {
             Account account = lock(accountId);
             Send pending = jdbc.query("""
                     SELECT s.state, s.version, c.state AS challenge_state, c.expires_at <= now() AS expired,
-                           c.encrypted_message
+                           c.encrypted_message, s.attempt_count
                       FROM activation_send s
                       JOIN activation_challenge c ON (c.account_id, c.version) = (s.account_id, s.version)
                      WHERE s.account_id = ? AND s.send_id = ?
                     """, (rs, row) -> new Send(rs.getString("state"), rs.getInt("version"),
-                    rs.getString("challenge_state"), rs.getBoolean("expired"), rs.getBytes("encrypted_message")),
+                    rs.getString("challenge_state"), rs.getBoolean("expired"), rs.getBytes("encrypted_message"),
+                    rs.getInt("attempt_count")),
                     accountId, sendId).stream().findFirst().orElseThrow(RegistrationFailure::unavailable);
             if ("ACCEPTED".equals(pending.state()) || "RETIRED".equals(pending.state())) {
                 return new Delivery(account.status(), true);
             }
+            if (background && pending.attemptCount() >= 3) return new Delivery(account.status(), true);
             if (!"CURRENT".equals(pending.challengeState()) || pending.expired()) {
                 jdbc.update("UPDATE activation_send SET state = 'RETIRED' WHERE send_id = ?", sendId);
                 return new Delivery(account.status(), true);
@@ -224,6 +274,7 @@ final class AccountShard {
 
     private record Account(String email, String status) {}
     private record Challenge(int version, String state, String hash, boolean expired, boolean cooldown) {}
-    private record Send(String state, int version, String challengeState, boolean expired, byte[] encryptedToken) {}
+    private record Send(String state, int version, String challengeState, boolean expired, byte[] encryptedToken,
+                        int attemptCount) {}
     private record Delivery(String accountStatus, boolean delivered) {}
 }

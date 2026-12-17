@@ -34,5 +34,10 @@ final class RegistrationFailure extends RuntimeException {
                 "Registration is temporarily unavailable. Retry with the same request.");
     }
 
+    static RegistrationFailure expiredAttempt() {
+        return new RegistrationFailure(HttpStatus.CONFLICT, "REGISTRATION_ATTEMPT_EXPIRED",
+                "This registration attempt expired. Start a new attempt.");
+    }
+
     record FieldError(String field, String message) {}
 }
