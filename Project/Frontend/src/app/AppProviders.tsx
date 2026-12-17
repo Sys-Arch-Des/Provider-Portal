@@ -10,6 +10,7 @@ import {
 import { BookingServiceProvider, createHttpBookingService, createMockBookingService } from '../features/bookings';
 import { RoomServiceProvider, createHttpRoomService, createMockRoomService } from '../features/rooms';
 import { HttpClient } from '../services/http/httpClient';
+import { ToastProvider } from '../components/common/Toast';
 import { env } from '../config/env';
 
 declare global {
@@ -39,7 +40,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <ProfileApiProvider api={profileApi}>
       <RoomServiceProvider service={roomService}>
-        <BookingServiceProvider service={bookingService}>{children}</BookingServiceProvider>
+        <BookingServiceProvider service={bookingService}>
+          <ToastProvider>{children}</ToastProvider>
+        </BookingServiceProvider>
       </RoomServiceProvider>
     </ProfileApiProvider>
   );

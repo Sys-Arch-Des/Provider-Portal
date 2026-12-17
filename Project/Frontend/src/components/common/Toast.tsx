@@ -1,0 +1,70 @@
+// Style E toasts (FE-M01) on top of the headless useToastQueue. <ToastProvider> (in app/AppProviders) renders the
+// region once; any page calls useToast().show({ message, tone }). The region is a polite live region, and a
+// danger toast is an alert, so screen readers announce both without moving focus.
+import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import { useToastQueue, type Toast, type ToastInput, type UseToastQueueOptions } from '../headless/useToastQueue';
+
+export interface ToastApi {
+  show: (toast: ToastInput) => number;
+  dismiss: (id: number) => void;
+}
+
+const ToastContext = createContext<ToastApi | null>(null);
+
+export interface ToastProviderProps extends UseToastQueueOptions {
+  children?: ReactNode;
+}
+
+export function ToastProvider({ children, ...options }: ToastProviderProps) {
+  const { toasts, show, dismiss } = useToastQueue(options);
+  const api = useMemo(() => ({ show, dismiss }), [show, dismiss]);
+  return (
+    <ToastContext.Provider value={api}>
+      {children}
+      <ToastRegion toasts={toasts} onDismiss={dismiss} />
+    </ToastContext.Provider>
+  );
+}
+
+// eslint-disable-next-line react-refresh/only-export-components -- hook belongs with its provider
+export function useToast(): ToastApi {
+  const api = useContext(ToastContext);
+  if (!api) throw new Error('useToast must be used inside <ToastProvider>');
+  return api;
+}
+
+export interface ToastRegionProps {
+  toasts: readonly Toast[];
+  onDismiss: (id: number) => void;
+}
+
+export function ToastRegion({ toasts, onDismiss }: ToastRegionProps) {
+  return (
+    <div className="ui-toasts" role="region" aria-label="Notifications" aria-live="polite">
+      {toasts.map((toast) => (
+        <div
+          key={toast.id}
+          className={`ui-toast ui-toast--${toast.tone}`}
+          role={toast.tone === 'danger' ? 'alert' : undefined}
+        >
+          <p className="ui-toast__text">{toast.message}</p>
+          {toast.action && (
+            <button
+              type="button"
+              className="ui-toast__action"
+              onClick={() => {
+                toast.action?.onClick();
+                onDismiss(toast.id);
+              }}
+            >
+              {toast.action.label}
+            </button>
+          )}
+          <button type="button" className="ui-toast__close" aria-label="Dismiss notification" onClick={() => onDismiss(toast.id)}>
+            <span aria-hidden="true">×</span>
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -89,6 +89,8 @@
   /* Shape and depth */
   --pp-radius: var(--e-radius-control);
   --pp-shadow-menu: 0 12px 24px rgba(22, 22, 22, 0.08);
+  --pp-shadow-dialog: 0 24px 48px rgba(22, 22, 22, 0.18);  /* dialogs and toasts float above the page */
+  --pp-backdrop: rgba(22, 22, 22, 0.45);                   /* dims the page behind a dialog */
 
   /* Spacing */
   --pp-space-xs: var(--e-space-xs);
