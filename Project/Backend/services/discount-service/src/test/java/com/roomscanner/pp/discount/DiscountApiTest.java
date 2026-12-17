@@ -38,7 +38,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * REST API of M2-15 against a real PostgreSQL: CRUD, draft/start/end, ownership 403, one package per room,
  * edge values, the contract error shape, and requests that arrive at the same time.
  */
-@SpringBootTest(properties = "eureka.client.enabled=false")
+@SpringBootTest(properties = {"eureka.client.enabled=false", "discount.responder.enabled=false"})
 @AutoConfigureMockMvc
 @Testcontainers
 class DiscountApiTest {
@@ -255,7 +255,10 @@ class DiscountApiTest {
         mvc.perform(as(providerA, delete(BASE + "/rooms/" + room101 + "/package"))).andExpect(status().isNoContent());
         assertThat(policies.findById(room101)).isEmpty();
 
-        mvc.perform(as(providerA, delete(BASE + "/rooms/" + room101 + "/package"))).andExpect(status().isNotFound());
+        mvc.perform(as(providerA, delete(BASE + "/rooms/" + room101 + "/package")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.error.retryable").value(false));
     }
 
     // ---- Concurrency ----

@@ -27,7 +27,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * Starts the app against a real PostgreSQL: Flyway runs V1, Hibernate validates the entities,
  * and the ERD constraints are exercised, including the composite FK from the ERD review.
  */
-@SpringBootTest(properties = "eureka.client.enabled=false")
+@SpringBootTest(properties = {"eureka.client.enabled=false", "discount.responder.enabled=false"})
 @Testcontainers
 class DiscountSchemaTest {
 
