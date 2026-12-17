@@ -2,9 +2,37 @@
 
 Account Service uses one PostgreSQL directory and two shards. It runs Flyway against the three explicit connections at startup. The directory receives the VN to shard 1 and AU to shard 2 mappings. Shard 1 is the default.
 
+## Account schema
+
+```mermaid
+erDiagram
+    REGISTRATION_ATTEMPT ||--o| ACCOUNT_PLACEMENT : reserves
+    ACCOUNT_PLACEMENT ||--o{ LOGIN_DIRECTORY_ENTRY : owns
+    ACCOUNT_PLACEMENT ||..|| PROVIDER_ACCOUNT : "routes by account ID"
+    LOGIN_DIRECTORY_ENTRY {
+        text identifier_type PK
+        text identifier_value PK
+        uuid account_id FK
+    }
+    PROVIDER_ACCOUNT {
+        uuid account_id PK
+        text email
+        text phone "canonical international number"
+        timestamptz created_at
+        timestamptz updated_at
+        timestamptz activated_at "nullable"
+    }
+```
+
+The directory enforces global uniqueness and lowercase email identifiers via `login_directory_entry`. The shard stores one complete international phone number. Country of residence determines the account shard and is independent of the phone calling code and Room Service's property-country mapping.
+
+`created_at` and `updated_at` are set by the shard. `activated_at` is recorded with the first activation and preserved on later writes. When upgrading older local shards, the migration uses the migration time for the previously untracked creation and update times. A historical activation time remains unknown until an activation is recorded. A cancelled registration outcome retains the reserved account ID even when no account row exists.
+
+Each shard runs the shared `pp-messaging` migration for `outbox_event` and `inbox_message`. The upgrade removes the empty placeholder outbox from the original Account Service schema. A populated placeholder stops the upgrade and retains its rows for reconciliation.
+
 ## Docker Compose
 
-Set `ACCOUNT_DB_USER` and `ACCOUNT_DB_PASSWORD` in `Project/Infra/.env` alongside the shared PostgreSQL settings. Use a distinct, dedicated login for Account Service. The database bootstrap provisions `account_directory`, `account_shard_1`, and `account_shard_2` on a fresh volume.
+Set `ACCOUNT_DB_USER` and `ACCOUNT_DB_PASSWORD` in `Project/Infra/.env` alongside the shared PostgreSQL settings. Compose and the bootstrap require the account password. Use a distinct, dedicated login for Account Service. The database bootstrap provisions `account_directory`, `account_shard_1`, and `account_shard_2` on a fresh volume.
 
 For an existing development volume, run the additive bootstrap after Compose picks up the environment values. Run these commands from `Project/Infra`.
 
