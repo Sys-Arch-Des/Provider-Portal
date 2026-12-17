@@ -9,8 +9,8 @@
 a.ui-btn { text-decoration: none; }
 .ui-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .ui-btn--primary { background: var(--pp-primary); border-color: var(--pp-primary); color: var(--pp-primary-ink); }
-/* Figma "Danger solid": destructive confirm in dialogs; text in e-on-main like the primary button. */
-/* White on danger is 6.9:1 (WCAG AA). Figma's dark e-on-main on danger is only 2.6:1, so code differs here on purpose. */
+/* Figma "Danger solid": destructive confirm in dialogs. Text is white (6.9:1 on danger, WCAG AA) instead of Figma's
+ * dark e-on-main (2.6:1), on purpose. */
 .ui-btn--danger { background: var(--pp-danger); border-color: var(--pp-danger); color: var(--pp-ink-inverse); }
 .ui-btn--link {
   background: none; border: none; padding: 0; color: var(--pp-ink);
