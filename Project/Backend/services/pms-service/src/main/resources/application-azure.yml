@@ -1,0 +1,41 @@
+# Azure / Docker deployment profile (pp-m2)
+# Activate with: SPRING_PROFILES_ACTIVE=azure
+# Required secrets: PMS_DB_PASSWORD, KAFKA_PP_PASSWORD, EUREKA_URL
+
+spring:
+  kafka:
+    properties:
+      # Confirm broker protocol/mechanism with Kafka infra owner (D2)
+      "[security.protocol]": ${KAFKA_SECURITY_PROTOCOL:SASL_PLAINTEXT}
+      "[sasl.mechanism]": ${KAFKA_SASL_MECHANISM:PLAIN}
+      "[sasl.jaas.config]": >-
+        org.apache.kafka.common.security.plain.PlainLoginModule required
+        username="${KAFKA_PP_USER:pp}"
+        password="${KAFKA_PP_PASSWORD}";
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+server:
+  shutdown: graceful
+
+eureka:
+  client:
+    enabled: ${EUREKA_ENABLED:true}
+    registry-fetch-interval-seconds: 15
+  instance:
+    prefer-ip-address: true
+    lease-renewal-interval-in-seconds: 10
+    lease-expiration-duration-in-seconds: 30
+
+management:
+  endpoint:
+    health:
+      show-details: never
+      group:
+        readiness:
+          include: readinessState,db
+
+logging:
+  level:
+    root: INFO
+    "[com.roomscanner.pms]": INFO
