@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { Button } from '../../../components/common/Button';
 import { Chip } from '../../../components/common/Chip';
-import { Select } from '../../../components/common/Select';
+import { SelectField } from '../../../components/common/SelectField';
 import { TextField } from '../../../components/common/TextField';
 import { formatMoney } from '../../../utils/money';
 import { AMENITIES, ROOM_TYPE_LABELS, type RoomType, type RoomView } from '../types';
@@ -92,12 +92,11 @@ function EditForm({ room }: { room: RoomView }) {
         <form className="re-form" onSubmit={(e) => e.preventDefault()} noValidate>
           <div className="re-grid">
             <TextField label="Room name" value={name} onChange={setName} error={nameError} required />
-            <Select<RoomType>
-              aria-label="Bed"
+            <SelectField
+              label="Bed"
               options={ROOM_TYPE_OPTIONS}
               value={roomType}
-              onChange={setRoomType}
-              className="re-select"
+              onChange={(value) => setRoomType(value as RoomType)}
             />
             <TextField label="Sleeps" value={maxGuests} onChange={setMaxGuests} inputMode="numeric"
               error={guestsError} />

@@ -39,7 +39,7 @@
 .re-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--pp-edit-field-gap) var(--pp-space-md); }
 .re-dates { grid-column: 2; display: grid; grid-template-columns: 1fr 1fr; gap: var(--pp-space-md); }
 .re-description { margin-top: var(--pp-edit-field-gap); }
-.re-form input, .re-form .re-select { width: 100%; }
+.re-form input, .re-form select { width: 100%; }
 
 .re-label {
   margin: 0 0 var(--pp-space-sm);
