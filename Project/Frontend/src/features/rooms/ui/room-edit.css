@@ -1,0 +1,81 @@
+/* Edit a room (Figma "2.4 Edit a room" and "M · 2.4 Edit a room").
+ * Values come from src/styles/tokens.css; add a token there rather than a number here.
+ * Media queries use literal numbers (CSS variables do not work in them):
+ *   >= 1024px   form on the left, photos and facilities on the right
+ *   <= 1023px   one column, the photos and facilities go under the form
+ *   <= 767px    phone: full-width fields, actions stacked under the title
+ */
+.re-page {
+  font-family: var(--pp-font-text);
+  color: var(--pp-text);
+  max-width: var(--pp-content-max);
+  margin: 0 auto;
+  padding: var(--pp-edit-page-top) var(--pp-gutter) var(--pp-edit-page-bottom);
+}
+.re-back { display: inline-block; color: var(--pp-ink); text-decoration: none; font-size: var(--e-type-body-size); }
+.re-back:focus-visible, .re-photo:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+.re-message { margin: var(--pp-space-md) 0; }
+.re-note { margin: 0 0 var(--pp-space-md); font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-ink-soft); }
+
+.re-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--pp-space-md); margin-top: var(--pp-space-md); }
+.re-title {
+  margin: 0;
+  font-family: var(--pp-font-display);
+  font-size: var(--e-type-title-size);
+  line-height: var(--e-type-title-line);
+  letter-spacing: var(--e-type-title-tracking);
+  color: var(--pp-ink);
+}
+.re-sub { margin: var(--pp-space-xs) 0 0; font-size: var(--e-type-body-size); color: var(--pp-ink-soft); }
+.re-actions { display: flex; gap: var(--pp-tight-gap); flex: none; }
+
+.re-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--pp-edit-side-width);
+  gap: var(--pp-edit-layout-gap);
+  align-items: start;
+  margin-top: var(--pp-edit-section-gap);
+}
+.re-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--pp-edit-field-gap) var(--pp-space-md); }
+.re-dates { grid-column: 2; display: grid; grid-template-columns: 1fr 1fr; gap: var(--pp-space-md); }
+.re-description { margin-top: var(--pp-edit-field-gap); }
+.re-form input, .re-form .re-select { width: 100%; }
+
+.re-label {
+  margin: 0 0 var(--pp-space-sm);
+  font-family: var(--pp-font-ui);
+  font-size: var(--e-type-label-size);
+  line-height: var(--e-type-label-line);
+  font-weight: 600;
+  color: var(--pp-ink);
+}
+.re-side section + section { margin-top: var(--pp-edit-section-gap); }
+.re-photos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--pp-tight-gap); }
+.re-photo {
+  aspect-ratio: var(--pp-edit-photo-aspect);
+  border-radius: var(--pp-radius);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--pp-surface-muted);
+}
+.re-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.re-photo--add { border: 1px dashed var(--pp-border); color: var(--pp-ink-soft); }
+.re-hint { margin: var(--pp-tight-gap) 0 0; font-size: var(--e-type-caption-size); line-height: var(--e-type-caption-line); color: var(--pp-ink-soft); }
+.re-chips { display: flex; flex-wrap: wrap; gap: var(--pp-space-xs); }
+
+/* Tablet and phone: one column. */
+@media (max-width: 1023px) {
+  .re-layout { grid-template-columns: minmax(0, 1fr); gap: var(--pp-edit-layout-gap-stacked); }
+}
+
+/* Phone: full-width fields, actions stacked. */
+@media (max-width: 767px) {
+  .re-title { font-size: var(--pp-edit-title-size-phone); }
+  .re-head { flex-direction: column; align-items: stretch; }
+  .re-actions { flex-direction: column; }
+  .re-grid { grid-template-columns: minmax(0, 1fr); }
+  .re-dates { grid-column: auto; grid-template-columns: minmax(0, 1fr); }
+  .re-photos { grid-template-columns: repeat(2, 1fr); }
+}

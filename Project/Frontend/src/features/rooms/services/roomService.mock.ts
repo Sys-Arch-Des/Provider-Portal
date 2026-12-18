@@ -104,6 +104,12 @@ export function createMockRoomService(latencyMs = 400): RoomService {
       await sleep(latencyMs);
       return structuredClone(ROOMS.filter((r) => r.branchId === branchId));
     },
+    async getRoom(roomId) {
+      await sleep(latencyMs);
+      const found = ROOMS.find((r) => r.roomId === roomId);
+      if (!found) throw new Error(`No room ${roomId}`);
+      return structuredClone(found);
+    },
     async getOccupancy(branchId): Promise<Occupancy> {
       await sleep(latencyMs);
       const rooms = ROOMS.filter((r) => r.branchId === branchId);

@@ -8,6 +8,8 @@ export interface RoomService {
   listBranches(signal?: AbortSignal): Promise<BranchView[]>;
   /** The rooms of one branch, newest first. */
   listRooms(branchId: string, signal?: AbortSignal): Promise<RoomView[]>;
+  /** One room. GET /api/v1/rooms/{roomId} */
+  getRoom(roomId: string, signal?: AbortSignal): Promise<RoomView>;
   /** Booked and requested nights per room; null while no backend provides them. */
   getOccupancy(branchId: string, signal?: AbortSignal): Promise<Occupancy | null>;
   /** The deleted rooms of one branch; null while no backend provides them. */
@@ -19,6 +21,7 @@ export function createHttpRoomService(http: HttpClient): RoomService {
     listBranches: (signal) => http.get<BranchView[]>('/api/v1/branches', { signal }),
     listRooms: (branchId, signal) =>
       http.get<RoomView[]>(`/api/v1/branches/${encodeURIComponent(branchId)}/rooms`, { signal }),
+    getRoom: (roomId, signal) => http.get<RoomView>(`/api/v1/rooms/${encodeURIComponent(roomId)}`, { signal }),
     // Nights belong to Booking Service (2.6), which has no endpoint for them yet.
     getOccupancy: async () => null,
     // room-service has the room_archive table but no endpoint to read it yet (Sprint 2).
