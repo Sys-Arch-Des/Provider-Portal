@@ -29,6 +29,22 @@ export interface BranchRequest {
   cityCode: string;
 }
 
+/** Body of POST /api/v1/branches/{branchId}/rooms. The currency comes from the property's city. */
+export interface RoomRequest {
+  name: string;
+  description?: string;
+  roomType: RoomType;
+  maxGuests: number;
+  quantity: number;
+  /** In the smallest unit of the city's currency: dong for VND, cents for USD. */
+  pricePerNightMinor: number;
+  /** YYYY-MM-DD; left out means no limit. */
+  availableFrom?: string;
+  availableUntil?: string;
+  bookable: boolean;
+  amenities: string[];
+}
+
 /** A city a property can be in. GET /api/v1/cities */
 export interface CityView {
   cityCode: string;

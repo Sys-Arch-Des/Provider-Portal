@@ -65,6 +65,7 @@ const ROOMS = [
 ];
 
 // One letter per night: Booked, new Request, Free.
+const NIGHT_COUNT = 14;
 const NIGHTS: Record<string, string> = {
   'deluxe-double': 'BBBRRRFFBBBBBF',
   'river-view-double': 'FFBBBBFFFFRRBB',
@@ -107,6 +108,7 @@ function localToday(): string {
 export function createMockRoomService(latencyMs = 400): RoomService {
   // Each mock keeps its own list, so a property added in one test or session does not leak into another.
   const branches: BranchView[] = structuredClone(BRANCHES);
+  const rooms: RoomView[] = structuredClone(ROOMS);
   return {
     async listBranches() {
       await sleep(latencyMs);
@@ -140,21 +142,51 @@ export function createMockRoomService(latencyMs = 400): RoomService {
     },
     async listRooms(branchId) {
       await sleep(latencyMs);
-      return structuredClone(ROOMS.filter((r) => r.branchId === branchId));
+      return structuredClone(rooms.filter((r) => r.branchId === branchId));
+    },
+    async createRoom(branchId, request) {
+      await sleep(latencyMs);
+      const owner = branches.find((b) => b.branchId === branchId);
+      if (!owner) throw new Error(`No property ${branchId}`);
+      const currency = CITIES.find((c) => c.cityCode === owner.cityCode)?.currency ?? 'VND';
+      const now = new Date().toISOString();
+      const created: RoomView = {
+        roomId: `room-${rooms.length + 1}`,
+        branchId,
+        name: request.name.trim(),
+        description: request.description?.trim() ?? '',
+        roomType: request.roomType,
+        maxGuests: request.maxGuests,
+        quantity: request.quantity,
+        pricePerNight: { amount: request.pricePerNightMinor, currency },
+        availableFrom: request.availableFrom ?? null,
+        availableUntil: request.availableUntil ?? null,
+        bookable: request.bookable,
+        amenities: [...request.amenities],
+        images: [],
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+      };
+      rooms.unshift(created);
+      return structuredClone(created);
     },
     async getRoom(roomId) {
       await sleep(latencyMs);
-      const found = ROOMS.find((r) => r.roomId === roomId);
+      const found = rooms.find((r) => r.roomId === roomId);
       if (!found) throw new Error(`No room ${roomId}`);
       return structuredClone(found);
     },
     async getOccupancy(branchId): Promise<Occupancy> {
       await sleep(latencyMs);
-      const rooms = ROOMS.filter((r) => r.branchId === branchId);
+      const branchRooms = rooms.filter((r) => r.branchId === branchId);
       return {
         from: localToday(),
-        nightsByRoom: Object.fromEntries(rooms.map((r) => [r.roomId, [...NIGHTS[r.roomId]].map((n) => NIGHT[n])])),
-        tonightByRoom: Object.fromEntries(rooms.map((r) => [r.roomId, TONIGHT[r.roomId]])),
+        // A room added in this session has no bookings yet.
+        nightsByRoom: Object.fromEntries(branchRooms.map((r) => [
+          r.roomId, [...(NIGHTS[r.roomId] ?? 'F'.repeat(NIGHT_COUNT))].map((n) => NIGHT[n]),
+        ])),
+        tonightByRoom: Object.fromEntries(branchRooms.map((r) => [r.roomId, TONIGHT[r.roomId] ?? { booked: 0, newRequests: 0 }])),
       };
     },
     async listArchivedRooms(branchId) {

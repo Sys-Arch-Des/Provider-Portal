@@ -123,8 +123,8 @@
   --pp-edit-section-gap: 32px;          /* between photos and facilities */
   --pp-tight-gap: 10px;                 /* photo grid, action buttons, hint under photos */
 
-  /* Add a property page (2.4, "2.4 Add a property" and its mobile frame) */
-  --pp-property-side-width: 380px;      /* where-you-can-add note, desktop */
+  /* Add a property and Add a room (2.4, "2.4 Add a property" and its mobile frame) */
+  --pp-add-side-width: 380px;           /* side column (note, facilities), desktop */
 }
 
 /* Phones (<= 767px). */

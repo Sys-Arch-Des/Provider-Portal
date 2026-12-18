@@ -1,7 +1,7 @@
 // Service layer (FE-L04): all backend communication for branches and rooms.
 // Hooks depend on the RoomService interface only, so the mock and the HTTP version are interchangeable.
 import type { HttpClient } from '../../../services/http/httpClient';
-import type { ArchivedRoomView, BranchRequest, BranchView, CityView, Occupancy, RoomView } from '../types';
+import type { ArchivedRoomView, BranchRequest, BranchView, CityView, Occupancy, RoomRequest, RoomView } from '../types';
 
 export interface RoomService {
   /** The caller's branches, newest first. */
@@ -12,6 +12,8 @@ export interface RoomService {
   listCities(signal?: AbortSignal): Promise<CityView[]>;
   /** The rooms of one branch, newest first. */
   listRooms(branchId: string, signal?: AbortSignal): Promise<RoomView[]>;
+  /** Creates a room in one property. POST /api/v1/branches/{branchId}/rooms */
+  createRoom(branchId: string, request: RoomRequest, signal?: AbortSignal): Promise<RoomView>;
   /** One room. GET /api/v1/rooms/{roomId} */
   getRoom(roomId: string, signal?: AbortSignal): Promise<RoomView>;
   /** Booked and requested nights per room; null while no backend provides them. */
@@ -27,6 +29,8 @@ export function createHttpRoomService(http: HttpClient): RoomService {
     listCities: (signal) => http.get<CityView[]>('/api/v1/cities', { signal }),
     listRooms: (branchId, signal) =>
       http.get<RoomView[]>(`/api/v1/branches/${encodeURIComponent(branchId)}/rooms`, { signal }),
+    createRoom: (branchId, request, signal) =>
+      http.post<RoomView>(`/api/v1/branches/${encodeURIComponent(branchId)}/rooms`, { body: request, signal }),
     getRoom: (roomId, signal) => http.get<RoomView>(`/api/v1/rooms/${encodeURIComponent(roomId)}`, { signal }),
     // Nights belong to Booking Service (2.6), which has no endpoint for them yet.
     getOccupancy: async () => null,

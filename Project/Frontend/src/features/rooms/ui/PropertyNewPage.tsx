@@ -10,9 +10,9 @@ import { TextField } from '../../../components/common/TextField';
 import { useCities } from '../hooks/useCities';
 import { useCreateBranch } from '../hooks/useCreateBranch';
 import '../../../components/common/ui.css';
-import './property-new.css';
+import './add-form.css';
 
-const FORM_ID = 'pn-form';
+const FORM_ID = 'af-form';
 
 const COUNTRY_NAMES: Record<string, string> = { VN: 'Vietnam', US: 'United States' };
 
@@ -55,29 +55,29 @@ export function PropertyNewPage() {
   }
 
   return (
-    <section className="ui-page pn-page">
-      <Link className="pn-back" to="/rooms">‹ Rooms</Link>
+    <section className="ui-page af-page">
+      <Link className="af-back" to="/rooms">‹ Rooms</Link>
 
-      <div className="pn-head">
+      <div className="af-head">
         <PageHeading title="Add a property" lede="A property is one address. Add its rooms after you save." />
       </div>
 
-      <div className="pn-actions">
+      <div className="af-actions">
         <Button variant="secondary" onClick={() => navigate('/rooms')}>Cancel</Button>
         <Button variant="primary" type="submit" form={FORM_ID} busy={creating.status === 'saving'}>
           Save property
         </Button>
       </div>
 
-      <form id={FORM_ID} className="pn-form" onSubmit={onSubmit} noValidate>
-        {creating.status === 'error' && <p className="pn-error" role="alert">{creating.message}</p>}
-        <div className="pn-grid">
+      <form id={FORM_ID} className="af-form" onSubmit={onSubmit} noValidate>
+        {creating.status === 'error' && <p className="af-error" role="alert">{creating.message}</p>}
+        <div className="af-grid">
           <TextField label="Property name" value={name} onChange={setName} error={shown(errors.name)}
             autoComplete="organization" required />
           <TextField label="Street" value={street} onChange={setStreet} error={shown(errors.street)}
             autoComplete="address-line1" required />
           <TextField label="District" value={district} onChange={setDistrict} autoComplete="address-level3" />
-          <div className="pn-city">
+          <div className="af-retry">
             <SelectField
               label="City"
               options={cityList.map((c) => ({ value: c.cityCode, label: c.name }))}
@@ -96,14 +96,14 @@ export function PropertyNewPage() {
         </div>
       </form>
 
-      <aside className="pn-side">
-        <div className="pn-note">
-          <h2 className="pn-note__title">Where you can add properties</h2>
-          <p className="pn-note__text">
+      <aside className="af-side">
+        <div className="af-note af-note--text-on-phone">
+          <h2 className="af-note__title">Where you can add properties</h2>
+          <p className="af-note__text">
             RoomScanner lists places in the countries of our region. A city outside them can’t be saved.
           </p>
         </div>
-        <p className="pn-after">
+        <p className="af-after">
           After saving, add room types to this property. Guests see it once it has at least one room open for booking.
         </p>
       </aside>
