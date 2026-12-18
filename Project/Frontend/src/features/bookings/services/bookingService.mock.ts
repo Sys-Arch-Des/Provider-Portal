@@ -1,0 +1,84 @@
+// In-memory BookingService with the people and properties of the Figma frame "2.6 New requests".
+// Dates are relative to `now`, so the list always has requests that "just arrived" and stays still to come.
+import type { BookingListItem, BookingStatus } from '../types';
+import type { BookingService } from './bookingService';
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+const RIVERSIDE = { branchId: 'b-riverside', branchAddress: 'Riverside, Da Nang' };
+const OLD_TOWN = { branchId: 'b-old-town', branchAddress: 'Old Town, Hoi An' };
+const DISTRICT_1 = { branchId: 'b-district-1', branchAddress: 'District 1, Ho Chi Minh City' };
+
+interface Seed {
+  customerName: string;
+  property: typeof RIVERSIDE;
+  roomName: string;
+  /** Check-in this many days from now (negative: in the past). */
+  startInDays: number;
+  nights: number;
+  adults: number;
+  children?: number;
+  rooms?: number;
+  vnd: number;
+  status: BookingStatus;
+  receivedMinutesAgo: number;
+  archivedDaysAgo?: number;
+}
+
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+const SEEDS: readonly Seed[] = [
+  { customerName: 'Nguyen Thi Mai', property: RIVERSIDE, roomName: 'Deluxe Double', startInDays: 4, nights: 4, adults: 3, children: 1, rooms: 2, vnd: 6_400_000, status: 'PENDING', receivedMinutesAgo: 4 },
+  { customerName: 'Tran Minh Duc', property: OLD_TOWN, roomName: 'Single or twin', startInDays: 6, nights: 1, adults: 1, vnd: 850_000, status: 'PENDING', receivedMinutesAgo: 22 },
+  { customerName: 'Le Hoang Anh', property: RIVERSIDE, roomName: 'Family bunk room', startInDays: 12, nights: 3, adults: 2, children: 2, vnd: 3_150_000, status: 'PENDING', receivedMinutesAgo: 60 },
+  { customerName: 'Pham Quoc Bao', property: DISTRICT_1, roomName: 'Deluxe Double', startInDays: 25, nights: 3, adults: 2, vnd: 4_200_000, status: 'PENDING', receivedMinutesAgo: 180 },
+  { customerName: 'Vo Thanh Huong', property: OLD_TOWN, roomName: 'Single or twin', startInDays: 31, nights: 2, adults: 3, rooms: 2, vnd: 2_890_000, status: 'PENDING', receivedMinutesAgo: 1_500 },
+  { customerName: 'Dang Gia Linh', property: RIVERSIDE, roomName: 'Deluxe Double', startInDays: 37, nights: 3, adults: 2, vnd: 3_600_000, status: 'PENDING', receivedMinutesAgo: 1_800 },
+  { customerName: 'Bui Quang Huy', property: RIVERSIDE, roomName: 'River View Double', startInDays: 2, nights: 3, adults: 2, vnd: 3_900_000, status: 'APPROVED', receivedMinutesAgo: 4_000 },
+  { customerName: 'Ngo Thi Lan', property: OLD_TOWN, roomName: 'Courtyard Twin', startInDays: 10, nights: 3, adults: 2, vnd: 2_700_000, status: 'APPROVED', receivedMinutesAgo: 6_000 },
+  { customerName: 'Hoang Van Nam', property: DISTRICT_1, roomName: 'Deluxe Double', startInDays: 17, nights: 2, adults: 2, vnd: 2_800_000, status: 'APPROVED', receivedMinutesAgo: 7_000 },
+  { customerName: 'Do Thi Hoa', property: RIVERSIDE, roomName: 'Garden Twin', startInDays: -2, nights: 3, adults: 2, vnd: 2_400_000, status: 'CANCELLED_BY_CUSTOMER', receivedMinutesAgo: 9_000 },
+  { customerName: 'Truong Minh Tam', property: OLD_TOWN, roomName: 'Single or twin', startInDays: -5, nights: 1, adults: 1, vnd: 800_000, status: 'CANCELLED_BY_PROVIDER', receivedMinutesAgo: 12_000 },
+  { customerName: 'Luu Bao Ngoc', property: RIVERSIDE, roomName: 'Deluxe Double', startInDays: -11, nights: 3, adults: 2, vnd: 3_600_000, status: 'COMPLETED', receivedMinutesAgo: 30_000 },
+  { customerName: 'Phan Duc Thang', property: DISTRICT_1, roomName: 'Deluxe Double', startInDays: -15, nights: 2, adults: 2, vnd: 2_800_000, status: 'COMPLETED', receivedMinutesAgo: 40_000 },
+  { customerName: 'Vu Khanh Chi', property: OLD_TOWN, roomName: 'Courtyard Twin', startInDays: -29, nights: 2, adults: 2, vnd: 1_800_000, status: 'COMPLETED', receivedMinutesAgo: 60_000, archivedDaysAgo: 19 },
+];
+
+function bookingsAt(now: Date): BookingListItem[] {
+  return SEEDS.map((s, i) => {
+    const checkIn = now.getTime() + s.startInDays * DAY;
+    return {
+      bookingId: `bk-${i + 1}`,
+      orderId: `o-${i + 1}`,
+      providerId: 'p-1',
+      providerName: 'Lotus Riverside Hotel',
+      ...s.property,
+      roomId: `r-${s.roomName.toLowerCase().replace(/\W+/g, '-')}`,
+      roomName: s.roomName,
+      checkIn: day(checkIn),
+      checkOut: day(checkIn + s.nights * DAY),
+      quantity: s.rooms ?? 1,
+      adults: s.adults,
+      children: s.children ?? 0,
+      reservationVersion: 1,
+      bookingStatus: s.status,
+      totalAmount: { amount: s.vnd, currency: 'VND' },
+      propertyTimeZone: 'Asia/Ho_Chi_Minh',
+      customerName: s.customerName,
+      receivedAt: new Date(now.getTime() - s.receivedMinutesAgo * MINUTE).toISOString(),
+      archivedAt: s.archivedDaysAgo === undefined ? null : new Date(now.getTime() - s.archivedDaysAgo * DAY).toISOString(),
+    };
+  });
+}
+
+/** `latencyMs` is the pause before each answer and `now` the moment the data is relative to; tests pass 0 and a fixed date. */
+export function createMockBookingService(latencyMs = 300, now: () => Date = () => new Date()): BookingService {
+  return {
+    async listBookings() {
+      await sleep(latencyMs);
+      return bookingsAt(now());
+    },
+  };
+}

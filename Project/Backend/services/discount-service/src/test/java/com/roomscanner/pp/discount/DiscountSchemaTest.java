@@ -27,7 +27,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * Starts the app against a real PostgreSQL: Flyway runs V1, Hibernate validates the entities,
  * and the ERD constraints are exercised, including the composite FK from the ERD review.
  */
-@SpringBootTest(properties = "eureka.client.enabled=false")
+@SpringBootTest(properties = {"eureka.client.enabled=false", "discount.responder.enabled=false"})
 @Testcontainers
 class DiscountSchemaTest {
 
@@ -115,6 +115,15 @@ class DiscountSchemaTest {
     void cancelledStatusNeedsACancelTime() {
         assertThatThrownBy(() -> jdbc.update(
                 "UPDATE discount_package SET status = 'CANCELLED' WHERE package_id = ?", packageOfA))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void statusIsDraftActiveOrCancelled() {
+        // V2 adds DRAFT to the CHECK; anything else is refused.
+        jdbc.update("UPDATE discount_package SET status = 'DRAFT' WHERE package_id = ?", packageOfA);
+        assertThatThrownBy(() -> jdbc.update(
+                "UPDATE discount_package SET status = 'ENDED' WHERE package_id = ?", packageOfA))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 

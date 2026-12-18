@@ -1,0 +1,97 @@
+# Booking Service with its own databases: 1 Booking Directory DB and 2 Booking shard DBs (M2-12 DoD).
+# Kafka here is a local stand-in for Machine 4. Separate from Project/Infra, which has one "booking" DB only.
+#   docker compose -f Project/Backend/services/booking-service/compose.yaml up -d --build
+name: pp-booking
+
+x-postgres: &postgres
+  image: postgres:17-alpine
+  environment:
+    POSTGRES_USER: ${BOOKING_DB_USER:-booking}
+    POSTGRES_PASSWORD: ${BOOKING_DB_PASSWORD:-booking}
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER}"]
+    interval: 5s
+    timeout: 3s
+    retries: 20
+
+services:
+  booking-directory-db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: ${BOOKING_DB_USER:-booking}
+      POSTGRES_PASSWORD: ${BOOKING_DB_PASSWORD:-booking}
+      POSTGRES_DB: booking_directory
+    ports: ["127.0.0.1:5440:5432"]
+    volumes: [booking_directory_data:/var/lib/postgresql/data]
+
+  booking-shard-1-db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: ${BOOKING_DB_USER:-booking}
+      POSTGRES_PASSWORD: ${BOOKING_DB_PASSWORD:-booking}
+      POSTGRES_DB: booking_shard
+    ports: ["127.0.0.1:5441:5432"]
+    volumes: [booking_shard_1_data:/var/lib/postgresql/data]
+
+  booking-shard-2-db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: ${BOOKING_DB_USER:-booking}
+      POSTGRES_PASSWORD: ${BOOKING_DB_PASSWORD:-booking}
+      POSTGRES_DB: booking_shard
+    ports: ["127.0.0.1:5442:5432"]
+    volumes: [booking_shard_2_data:/var/lib/postgresql/data]
+
+  kafka:
+    image: apache/kafka:4.1.1
+    environment:
+      CLUSTER_ID: pp-booking-local-0001
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: INTERNAL://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:29092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 15s
+
+  kafka-topics:
+    image: apache/kafka:4.1.1
+    depends_on:
+      kafka: { condition: service_healthy }
+    entrypoint: ["/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:29092",
+                 "--create", "--if-not-exists", "--topic", "pp.room.events", "--partitions", "3",
+                 "--config", "cleanup.policy=compact"]
+    restart: "no"
+
+  booking-service:
+    build: { context: ../.., dockerfile: services/booking-service/Dockerfile }
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      EUREKA_CLIENT_ENABLED: "false"
+      BOOKING_DB_USER: ${BOOKING_DB_USER:-booking}
+      BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD:-booking}
+      BOOKING_DIRECTORY_URL: jdbc:postgresql://booking-directory-db:5432/booking_directory
+      BOOKING_SHARD_1_URL: jdbc:postgresql://booking-shard-1-db:5432/booking_shard
+      BOOKING_SHARD_2_URL: jdbc:postgresql://booking-shard-2-db:5432/booking_shard
+    ports: ["127.0.0.1:8084:8084"]
+    depends_on:
+      booking-directory-db: { condition: service_healthy }
+      booking-shard-1-db: { condition: service_healthy }
+      booking-shard-2-db: { condition: service_healthy }
+      kafka-topics: { condition: service_completed_successfully }
+
+volumes:
+  booking_directory_data: {}
+  booking_shard_1_data: {}
+  booking_shard_2_data: {}

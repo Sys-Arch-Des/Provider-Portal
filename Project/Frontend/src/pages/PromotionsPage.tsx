@@ -1,5 +1,5 @@
-import { PagePlaceholder } from '../components/common/PageHeading';
+import { PromotionsOverviewPage } from '../features/promotions';
 
 export function PromotionsPage() {
-  return <PagePlaceholder title="Promotions" feature="2.8 Discounts" />;
+  return <PromotionsOverviewPage />;
 }

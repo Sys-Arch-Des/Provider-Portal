@@ -20,6 +20,7 @@
   --e-ok-tint: #eef6ef;         /* success background */
   --e-warn-tint: #fbf5e5;       /* warning background */
   --e-danger: #a33326;
+  --e-scrim: #121211;           /* dialog scrim, shown at 45 % */
   --e-terrace: #c7a96a;         /* illustration / photo placeholder palette */
   --e-sky: #5f9fd8;
   --e-field2: #697030;
@@ -39,6 +40,7 @@
 
   /* Funnel Display */
   --e-type-title-size: 42px;      --e-type-title-line: 1;      --e-type-title-tracking: -0.035em;
+  --e-type-dialog-title-size: 30px; --e-type-dialog-title-line: 1.1; --e-type-dialog-title-tracking: -0.02em;
   --e-type-row-date-size: 30px;   --e-type-row-date-line: 1.1; --e-type-row-date-tracking: -0.02em;
   /* Funnel Sans */
   --e-type-body-size: 16px;       --e-type-body-line: 1.45;
@@ -65,6 +67,8 @@
   --pp-surface-muted: var(--e-soft);    /* read-only inputs */
   --pp-selected: var(--e-sel);          /* selected rows and options */
   --pp-media-placeholder: var(--e-sky); /* photo placeholder until a photo is uploaded */
+  --pp-media-placeholder-2: var(--e-terrace); /* lists cycle through the three placeholder colours */
+  --pp-media-placeholder-3: var(--e-field2);
 
   /* Colour: lines */
   --pp-border: #cfcfc8;                 /* inputs, chips, secondary buttons */
@@ -81,10 +85,13 @@
   --pp-positive-tint: var(--e-ok-tint);
   --pp-warning-tint: var(--e-warn-tint);
   --pp-new-request: var(--e-new-request);
+  --pp-night-booked: var(--e-main);     /* night strip on Rooms */
+  --pp-night-request: var(--e-terrace);
 
   /* Shape and depth */
   --pp-radius: var(--e-radius-control);
   --pp-shadow-menu: 0 12px 24px rgba(22, 22, 22, 0.08);
+  --pp-backdrop: color-mix(in srgb, var(--e-scrim) 45%, transparent); /* Figma Scrim: e-scrim at 45 % */
 
   /* Spacing */
   --pp-space-xs: var(--e-space-xs);

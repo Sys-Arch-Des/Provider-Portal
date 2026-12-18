@@ -1,0 +1,121 @@
+// In-memory RoomService with the data of the Figma frame "2.4 Rooms".
+// Hoi An is in the design only: room-service doesn't list it as a city.
+import type { ArchivedRoomView, BranchView, NightStatus, Occupancy, RoomImageView, RoomType, RoomView, Tonight } from '../types';
+import type { RoomService } from './roomService';
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const CREATED = '2026-12-01T00:00:00Z';
+
+function branch(branchId: string, name: string, cityCode: string, cityName: string): BranchView {
+  return {
+    branchId, name, cityCode, cityName,
+    addressLine: '1 Example Street', countryCode: 'VN', postcode: '550000', phone: '+84905123456',
+    version: 1, createdAt: CREATED, updatedAt: CREATED,
+  };
+}
+
+function room(
+  roomId: string, branchId: string, name: string, roomType: RoomType, quantity: number, amount: number,
+  amenities: string[], images: RoomImageView[] = [],
+): RoomView {
+  return {
+    roomId, branchId, name, roomType, quantity, amenities, images,
+    description: '', maxGuests: 2, pricePerNight: { amount, currency: 'VND' },
+    availableFrom: null, availableUntil: null, bookable: true,
+    version: 1, createdAt: CREATED, updatedAt: CREATED,
+  };
+}
+
+/** A flat coloured picture standing in for an uploaded photo. */
+function picture(label: string, color: string, sortOrder: number): RoomImageView {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect x="-96" width="288" height="96" fill="${color}"/><text x="48" y="52" font-family="sans-serif" font-size="13" text-anchor="middle" fill="#3a3935">${label}</text></svg>`;
+  const url = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  return { url, thumbUrl: url, sortOrder, altText: label };
+}
+
+const BRANCHES = [
+  branch('riverside', 'Riverside', 'da-nang', 'Da Nang'),
+  branch('old-town', 'Old Town', 'hoi-an', 'Hoi An'),
+  branch('district-1', 'District 1', 'hcmc', 'Ho Chi Minh City'),
+];
+
+const BASICS = ['FREE_WIFI', 'PRIVATE_BATHROOM', 'AIR_CONDITIONING'];
+
+const ROOMS = [
+  room('deluxe-double', 'riverside', 'Deluxe Double', 'DOUBLE_BED', 10, 1_200_000, BASICS, [
+    picture('Bed', '#5f9fd8', 0),
+    picture('Lamp', '#c7a96a', 1),
+  ]),
+  room('river-view-double', 'riverside', 'River View Double', 'DOUBLE_BED', 6, 1_650_000, [...BASICS, 'KITCHEN']),
+  room('garden-twin', 'riverside', 'Garden Twin', 'SINGLE_TWIN_BED', 8, 1_250_000, [...BASICS, 'PETS_ALLOWED']),
+  room('lantern-double', 'old-town', 'Lantern Double', 'DOUBLE_BED', 7, 980_000, BASICS),
+  room('courtyard-twin', 'old-town', 'Courtyard Twin', 'SINGLE_TWIN_BED', 5, 900_000, ['FREE_WIFI']),
+  room('city-double', 'district-1', 'City Double', 'DOUBLE_BED', 12, 1_400_000, BASICS),
+  room('bunk-room', 'district-1', 'Bunk Room', 'BUNK_BED', 6, 450_000, ['FREE_WIFI', 'WASHING_MACHINE']),
+];
+
+// One letter per night: Booked, new Request, Free.
+const NIGHTS: Record<string, string> = {
+  'deluxe-double': 'BBBRRRFFBBBBBF',
+  'river-view-double': 'FFBBBBFFFFRRBB',
+  'garden-twin': 'BBFFFFBBBFFFBB',
+  'lantern-double': 'FFFBBBBFFRRFFF',
+  'courtyard-twin': 'BBBBFFFFFFFBBB',
+  'city-double': 'BBBBBBBFFRRRBB',
+  'bunk-room': 'FFFFFBBFFFFFBB',
+};
+const NIGHT: Record<string, NightStatus> = { B: 'BOOKED', R: 'NEW_REQUEST', F: 'FREE' };
+
+// From the phone frame. It disagrees with the desktop one on Garden Twin: "all free" here, booked there.
+const TONIGHT: Record<string, Tonight> = {
+  'deluxe-double': { booked: 4, newRequests: 0 },
+  'river-view-double': { booked: 0, newRequests: 1 },
+  'garden-twin': { booked: 0, newRequests: 0 },
+  'lantern-double': { booked: 0, newRequests: 0 },
+  'courtyard-twin': { booked: 5, newRequests: 0 },
+  'city-double': { booked: 9, newRequests: 2 },
+  'bunk-room': { booked: 0, newRequests: 0 },
+};
+
+const ARCHIVED: ArchivedRoomView[] = [
+  {
+    roomId: 'attic-twin', branchId: 'riverside', name: 'Attic Twin', roomType: 'SINGLE_TWIN_BED',
+    pricePerNight: { amount: 850_000, currency: 'VND' }, archivedAt: '2026-11-02T03:00:00Z',
+  },
+  {
+    roomId: 'family-bunk', branchId: 'district-1', name: 'Family Bunk', roomType: 'BUNK_BED',
+    pricePerNight: { amount: 600_000, currency: 'VND' }, archivedAt: '2026-10-18T03:00:00Z',
+  },
+];
+
+/** Today in the browser's time zone, YYYY-MM-DD. */
+function localToday(): string {
+  const d = new Date();
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+}
+
+export function createMockRoomService(latencyMs = 400): RoomService {
+  return {
+    async listBranches() {
+      await sleep(latencyMs);
+      return structuredClone(BRANCHES);
+    },
+    async listRooms(branchId) {
+      await sleep(latencyMs);
+      return structuredClone(ROOMS.filter((r) => r.branchId === branchId));
+    },
+    async getOccupancy(branchId): Promise<Occupancy> {
+      await sleep(latencyMs);
+      const rooms = ROOMS.filter((r) => r.branchId === branchId);
+      return {
+        from: localToday(),
+        nightsByRoom: Object.fromEntries(rooms.map((r) => [r.roomId, [...NIGHTS[r.roomId]].map((n) => NIGHT[n])])),
+        tonightByRoom: Object.fromEntries(rooms.map((r) => [r.roomId, TONIGHT[r.roomId]])),
+      };
+    },
+    async listArchivedRooms(branchId) {
+      await sleep(latencyMs);
+      return structuredClone(ARCHIVED.filter((r) => r.branchId === branchId));
+    },
+  };
+}
