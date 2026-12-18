@@ -71,7 +71,7 @@ public abstract class RoomServiceTestSupport {
     void emptyTables() {
         directory().execute("TRUNCATE room_route, branch_route");
         for (String country : List.of("VN", "US")) {
-            shard(country).execute("TRUNCATE outbox_event, room_amenity, room_image, room, branch, provider_snapshot");
+            shard(country).execute("TRUNCATE outbox_event, room_archive, room_amenity, room_image, room, branch, provider_snapshot");
         }
     }
 

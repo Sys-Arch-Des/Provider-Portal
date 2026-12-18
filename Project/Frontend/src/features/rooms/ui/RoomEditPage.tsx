@@ -1,13 +1,16 @@
 // Edit a room (SRS 2.4, Figma "2.4 Edit a room" and "M · 2.4 Edit a room").
 // Desktop: the form on the left, photos and facilities on the right. Phone: one column, as in the mobile frame.
-// The form is shown and checked here; saving and archiving need Room Service endpoints that do not exist yet
-// (PUT /api/v1/rooms/{roomId} and an archive call), so those buttons stay disabled and say why.
+// The form is shown and checked here; saving needs PUT /api/v1/rooms/{roomId}, which Room Service does not have yet.
+// Archive asks for confirmation (Figma "2.4 Archive a room"), then says it is waiting for Booking Service: Room may
+// only archive after Booking confirms the room has no active bookings (PP-ROOM-S04), and Booking has no such check yet.
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { Button } from '../../../components/common/Button';
+import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
 import { Chip } from '../../../components/common/Chip';
 import { SelectField } from '../../../components/common/SelectField';
 import { TextField } from '../../../components/common/TextField';
+import { useConfirmDialog } from '../../../components/headless/useConfirmDialog';
 import { formatMoney } from '../../../utils/money';
 import { AMENITIES, ROOM_TYPE_LABELS, type RoomType, type RoomView } from '../types';
 import { useRoom } from '../hooks/useRoom';
@@ -41,6 +44,8 @@ export function RoomEditPage() {
 
 function EditForm({ room }: { room: RoomView }) {
   const navigate = useNavigate();
+  const dialog = useConfirmDialog();
+  const [archiveWaiting, setArchiveWaiting] = useState(false);
   const [name, setName] = useState(room.name);
   const [roomType, setRoomType] = useState<RoomType>(room.roomType);
   const [maxGuests, setMaxGuests] = useState(String(room.maxGuests));
@@ -61,6 +66,19 @@ function EditForm({ room }: { room: RoomView }) {
   const datesError = from && until && until < from ? 'The end date is before the start date.' : undefined;
   const invalid = Boolean(priceError || guestsError || quantityError || nameError || datesError);
 
+  async function onArchive() {
+    const answer = await dialog.confirm({
+      title: `Archive ${room.name}?`,
+      message:
+        'Guests won’t find it any more and it leaves your room list. Past bookings keep its name, price and photos. '
+        + 'You’ll find it under Archived rooms.',
+      confirmLabel: 'Archive room',
+      cancelLabel: 'Keep room',
+      tone: 'danger',
+    });
+    if (answer.confirmed) setArchiveWaiting(true);
+  }
+
   const toggleAmenity = (code: string, on: boolean) =>
     setAmenities((current) => (on ? [...current, code] : current.filter((c) => c !== code)));
 
@@ -74,9 +92,7 @@ function EditForm({ room }: { room: RoomView }) {
           <p className="re-sub">{room.quantity} rooms · last changed {formatDay(room.updatedAt)}</p>
         </div>
         <div className="re-actions">
-          <Button variant="danger" disabled title="Archiving needs a Room Service endpoint (not built yet)">
-            Archive room
-          </Button>
+          <Button variant="secondary" className="re-archive" onClick={onArchive}>Archive room</Button>
           <Button variant="secondary" onClick={() => navigate('/rooms')}>Cancel</Button>
           <Button variant="primary" disabled={invalid} title="Saving needs a Room Service endpoint (not built yet)">
             Save room
@@ -85,7 +101,10 @@ function EditForm({ room }: { room: RoomView }) {
       </header>
 
       <p className="re-note" role="status">
-        Saving and archiving are not connected yet: Room Service has no update or archive endpoint.
+        {archiveWaiting
+          ? 'The room was not archived: archiving is waiting for Booking Service, which must first confirm the room '
+            + 'has no active bookings.'
+          : 'Saving is not connected yet: Room Service has no update endpoint.'}
       </p>
 
       <div className="re-layout">
@@ -141,6 +160,7 @@ function EditForm({ room }: { room: RoomView }) {
           </section>
         </aside>
       </div>
+      <ConfirmDialog dialog={dialog} />
     </main>
   );
 }

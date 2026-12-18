@@ -1,6 +1,6 @@
 // In-memory RoomService with the data of the Figma frame "2.4 Rooms".
 // Hoi An is in the design only: room-service doesn't list it as a city.
-import type { ArchivedRoomView, BranchView, CityView, NightStatus, Occupancy, RoomImageView, RoomType, RoomView, Tonight } from '../types';
+import type { ArchivedRoomDetail, ArchivedRoomView, BranchView, CityView, NightStatus, Occupancy, RoomImageView, RoomType, RoomView, Tonight } from '../types';
 import type { RoomService } from './roomService';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -87,6 +87,31 @@ const TONIGHT: Record<string, Tonight> = {
   'city-double': { booked: 9, newRequests: 2 },
   'bunk-room': { booked: 0, newRequests: 0 },
 };
+
+// The archived rooms as they were when archived: what "View details" shows.
+const ARCHIVED_DETAILS: ArchivedRoomDetail[] = [
+  {
+    room: {
+      ...room('attic-twin', 'riverside', 'Attic Twin', 'SINGLE_TWIN_BED', 3, 850_000, ['FREE_WIFI', 'PRIVATE_BATHROOM'], [
+        picture('Attic', '#9fb7c9', 0),
+      ]),
+      description: 'Two single beds under the roof, with a skylight.',
+      availableFrom: '2026-01-01',
+      availableUntil: '2026-10-31',
+    },
+    archivedAt: '2026-11-02T03:00:00Z',
+    reason: 'Closed for renovation',
+  },
+  {
+    room: {
+      ...room('family-bunk', 'district-1', 'Family Bunk', 'BUNK_BED', 2, 600_000, ['FREE_WIFI', 'WASHING_MACHINE']),
+      maxGuests: 4,
+      bookable: false,
+    },
+    archivedAt: '2026-10-18T03:00:00Z',
+    reason: 'Room turned into a staff room',
+  },
+];
 
 const ARCHIVED: ArchivedRoomView[] = [
   {
@@ -192,6 +217,12 @@ export function createMockRoomService(latencyMs = 400): RoomService {
     async listArchivedRooms(branchId) {
       await sleep(latencyMs);
       return structuredClone(ARCHIVED.filter((r) => r.branchId === branchId));
+    },
+    async getArchivedRoom(roomId) {
+      await sleep(latencyMs);
+      const found = ARCHIVED_DETAILS.find((d) => d.room.roomId === roomId);
+      if (!found) throw new Error(`No archived room ${roomId}`);
+      return structuredClone(found);
     },
   };
 }

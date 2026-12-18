@@ -102,7 +102,15 @@ export interface Tonight {
   newRequests: number;
 }
 
-/** A deleted room, from the room_archive table (ERD 2.4). */
+/** One archived room, read-only. GET /api/v1/rooms/archived/{roomId} */
+export interface ArchivedRoomDetail {
+  /** The room as it was when it was archived. */
+  room: RoomView;
+  archivedAt: string;
+  reason: string;
+}
+
+/** A deleted room, from the room_archive table (ERD 2.4). GET /api/v1/branches/{branchId}/rooms/archived */
 export interface ArchivedRoomView {
   roomId: string;
   branchId: string;

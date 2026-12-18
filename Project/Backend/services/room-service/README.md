@@ -17,7 +17,7 @@ Owns the provider's branches and rooms, and publishes every change on `pp.room.e
 
 ## REST API
 
-Through the Gateway. Every request needs `X-Provider-Id` (a UUID, set by the Gateway). Editing and archiving come in Sprint 2.
+Through the Gateway. Every request needs `X-Provider-Id` (a UUID, set by the Gateway). Editing and archiving a room are not built yet (archiving waits for Booking Service's active-booking check, PP-ROOM-S04); archived rooms can be read.
 
 | Method and path | Body | Result |
 |---|---|---|
@@ -27,6 +27,8 @@ Through the Gateway. Every request needs `X-Provider-Id` (a UUID, set by the Gat
 | `POST /api/v1/branches/{branchId}/rooms` | `{ name, description?, roomType, maxGuests, quantity, pricePerNightMinor, availableFrom?, availableUntil?, bookable?, amenities? }` | `201`. The currency comes from the city |
 | `GET /api/v1/branches/{branchId}/rooms` | | The branch's rooms, newest first |
 | `GET /api/v1/rooms/{roomId}` | | One room with its amenities and images |
+| `GET /api/v1/branches/{branchId}/rooms/archived` | | The branch's archived rooms, most recently archived first: `roomId, branchId, name, roomType, pricePerNight, archivedAt` |
+| `GET /api/v1/rooms/archived/{roomId}` | | One archived room, read-only: `{ room, archivedAt, reason }`. `room` is `room_archive.snapshot`: the room as `GET /api/v1/rooms/{roomId}` showed it when it was archived |
 | `GET /api/v1/cities` | | The cities a branch can be in: `cityCode, name, countryCode, currency`, by country and name. No `X-Provider-Id` needed |
 
 | Status | When |

@@ -70,7 +70,9 @@ describe('RoomsPage', () => {
 
     const archive = await screen.findByRole('region', { name: 'Archived rooms' });
     expect(within(archive).getByText('Attic Twin')).toBeTruthy();
-    expect(within(archive).queryByRole('link')).toBeNull();
+    // The only way in is the read-only details page, never the edit page.
+    const links = within(archive).getAllByRole('link');
+    expect(links.map((l) => [l.textContent, l.getAttribute('href')])).toEqual([['View details', '/rooms/archived/attic-twin']]);
 
     await user.click(screen.getByRole('tab', { name: /Old Town/ }));
     expect(screen.getByText('No archived rooms in this property.')).toBeTruthy();
@@ -121,5 +123,13 @@ describe('RoomsPage', () => {
   it('says so when the provider has no properties', async () => {
     renderPage({ listBranches: async () => [] });
     expect(await screen.findByText(/You have no properties yet/)).toBeTruthy();
+  });
+
+  it('opens the details of an archived room', async () => {
+    const user = userEvent.setup();
+    const router = renderPage();
+
+    await user.click(await screen.findByRole('link', { name: 'View details of Attic Twin' }));
+    expect(router.state.location.pathname).toBe('/rooms/archived/attic-twin');
   });
 });

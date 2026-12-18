@@ -28,6 +28,8 @@
 }
 .re-sub { margin: var(--pp-space-xs) 0 0; font-size: var(--e-type-body-size); color: var(--pp-ink-soft); }
 .re-actions { display: flex; gap: var(--pp-tight-gap); flex: none; }
+/* Figma: Archive room is an outlined button with danger text; only the dialog's confirm is filled. */
+.re-archive { color: var(--pp-danger); }
 
 .re-layout {
   display: grid;
@@ -65,6 +67,12 @@
 .re-hint { margin: var(--pp-tight-gap) 0 0; font-size: var(--e-type-caption-size); line-height: var(--e-type-caption-line); color: var(--pp-ink-soft); }
 .re-chips { display: flex; flex-wrap: wrap; gap: var(--pp-space-xs); }
 
+/* Archived room details (read-only): label over value, two columns like the edit form. */
+.re-details { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--pp-edit-field-gap) var(--pp-space-md); }
+.re-details dt { margin: 0 0 var(--pp-space-xs); font-size: var(--e-type-label-size); line-height: var(--e-type-label-line); font-weight: 500; color: var(--pp-ink); }
+.re-details dd { margin: 0; font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--pp-text); overflow-wrap: anywhere; }
+.re-details__wide { grid-column: 1 / -1; }
+
 /* Tablet and phone: one column. */
 @media (max-width: 1023px) {
   .re-layout { grid-template-columns: minmax(0, 1fr); gap: var(--pp-edit-layout-gap-stacked); }
@@ -75,7 +83,7 @@
   .re-title { font-size: var(--pp-edit-title-size-phone); }
   .re-head { flex-direction: column; align-items: stretch; }
   .re-actions { flex-direction: column; }
-  .re-grid { grid-template-columns: minmax(0, 1fr); }
+  .re-grid, .re-details { grid-template-columns: minmax(0, 1fr); }
   .re-dates { grid-column: auto; grid-template-columns: minmax(0, 1fr); }
   .re-photos { grid-template-columns: repeat(2, 1fr); }
 }

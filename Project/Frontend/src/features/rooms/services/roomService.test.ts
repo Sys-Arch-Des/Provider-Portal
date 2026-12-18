@@ -48,4 +48,17 @@ describe('createHttpRoomService', () => {
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body as string)).toMatchObject({ name: 'Garden Double', pricePerNightMinor: 900000 });
   });
+
+  it('reads archived rooms', async () => {
+    const fetchMock = vi.fn(async () => new Response('[]', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const service = createHttpRoomService(new HttpClient({ baseUrl: '' }));
+
+    expect(await service.listArchivedRooms('b-1')).toEqual([]);
+    await service.getArchivedRoom('r-1');
+    expect(fetchMock.mock.calls.map((c: unknown[]) => c[0])).toEqual([
+      '/api/v1/branches/b-1/rooms/archived',
+      '/api/v1/rooms/archived/r-1',
+    ]);
+  });
 });
