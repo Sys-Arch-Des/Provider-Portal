@@ -1,10 +1,11 @@
 // Edit a room (SRS 2.4, Figma "2.4 Edit a room" and "M · 2.4 Edit a room").
 // Desktop: the form on the left, photos and facilities on the right. Phone: one column, as in the mobile frame.
 // The form is shown and checked here; saving needs PUT /api/v1/rooms/{roomId}, which Room Service does not have yet.
+// Photos are the exception: each one is uploaded or removed at once (POST/DELETE /api/v1/rooms/{roomId}/images).
 // Archive asks for confirmation (Figma "2.4 Archive a room"), then says it is waiting for Booking Service: Room may
 // only archive after Booking confirms the room has no active bookings (PP-ROOM-S04), and Booking has no such check yet.
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Button } from '../../../components/common/Button';
 import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
 import { Chip } from '../../../components/common/Chip';
@@ -14,6 +15,8 @@ import { useConfirmDialog } from '../../../components/headless/useConfirmDialog'
 import { formatMoney } from '../../../utils/money';
 import { AMENITIES, ROOM_TYPE_LABELS, type RoomType, type RoomView } from '../types';
 import { useRoom } from '../hooks/useRoom';
+import { useRoomPhotos } from '../hooks/useRoomPhotos';
+import { RoomPhotos } from './RoomPhotos';
 import '../../../components/common/ui.css';
 import './room-edit.css';
 
@@ -44,7 +47,11 @@ export function RoomEditPage() {
 
 function EditForm({ room }: { room: RoomView }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  // Set by Add a room when the room was saved but some of its photos were not.
+  const notice = (location.state as { notice?: string } | null)?.notice;
   const dialog = useConfirmDialog();
+  const photos = useRoomPhotos(room);
   const [archiveWaiting, setArchiveWaiting] = useState(false);
   const [name, setName] = useState(room.name);
   const [roomType, setRoomType] = useState<RoomType>(room.roomType);
@@ -100,11 +107,13 @@ function EditForm({ room }: { room: RoomView }) {
         </div>
       </header>
 
+      {notice && <p className="re-notice" role="alert">{notice}</p>}
       <p className="re-note" role="status">
         {archiveWaiting
           ? 'The room was not archived: archiving is waiting for Booking Service, which must first confirm the room '
             + 'has no active bookings.'
-          : 'Saving is not connected yet: Room Service has no update endpoint.'}
+          : 'Photos are saved as soon as you add or remove them. Saving the other fields is not connected yet: '
+            + 'Room Service has no update endpoint.'}
       </p>
 
       <div className="re-layout">
@@ -134,18 +143,7 @@ function EditForm({ room }: { room: RoomView }) {
         </form>
 
         <aside className="re-side">
-          <section aria-labelledby="re-photos-label">
-            <h2 id="re-photos-label" className="re-label">Photos</h2>
-            <ul className="re-photos">
-              {room.images.map((image) => (
-                <li key={image.sortOrder} className="re-photo">
-                  <img src={image.thumbUrl} alt={image.altText ?? ''} />
-                </li>
-              ))}
-              <li className="re-photo re-photo--add" aria-disabled="true">+ Add</li>
-            </ul>
-            <p className="re-hint">JPG or PNG, at least 1600 px wide. The first photo shows in search.</p>
-          </section>
+          <RoomPhotos {...photos} onRemove={photos.remove} labelClassName="re-label" />
 
           <section aria-labelledby="re-facilities-label">
             <h2 id="re-facilities-label" className="re-label">Facilities</h2>

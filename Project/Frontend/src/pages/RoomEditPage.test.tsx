@@ -3,15 +3,18 @@ import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { RoomServiceProvider, createMockRoomService, type RoomService } from '../features/rooms';
+import { HttpError } from '../services/http/httpClient';
 import { RoomEditPage } from './RoomEditPage';
 
-function renderPage(overrides: Partial<RoomService> = {}) {
+const jpeg = (name: string) => new File(['jpeg'], name, { type: 'image/jpeg' });
+
+function renderPage(overrides: Partial<RoomService> = {}, state?: unknown) {
   const router = createMemoryRouter(
     [
       { path: '/rooms/:roomId/edit', element: <RoomEditPage /> },
       { path: '/rooms', element: <p>rooms page</p> },
     ],
-    { initialEntries: ['/rooms/deluxe-double/edit'] },
+    { initialEntries: [{ pathname: '/rooms/deluxe-double/edit', state }] },
   );
   render(
     <RoomServiceProvider service={{ ...createMockRoomService(0), ...overrides }}>
@@ -61,5 +64,76 @@ describe('RoomEditPage', () => {
 
     expect(await screen.findByText(/archiving is waiting for Booking Service/)).toBeTruthy();
     expect(router.state.location.pathname).toBe('/rooms/deluxe-double/edit');
+  });
+
+  it('uploads picked photos at once, after the ones the room has', async () => {
+    const user = userEvent.setup();
+    const mock = createMockRoomService(0);
+    const uploadRoomImage = vi.fn(mock.uploadRoomImage);
+    renderPage({ ...mock, uploadRoomImage });
+    await screen.findByRole('heading', { level: 1, name: 'Deluxe Double' });
+
+    await user.upload(screen.getByLabelText('Choose photos'), [jpeg('desk.jpg'), jpeg('view.jpg')]);
+
+    await vi.waitFor(() => expect(screen.getAllByRole('button', { name: /^Remove photo/ })).toHaveLength(4));
+    expect(uploadRoomImage.mock.calls.map(([roomId, file]) => [roomId, file.name])).toEqual([
+      ['deluxe-double', 'desk.jpg'],
+      ['deluxe-double', 'view.jpg'],
+    ]);
+    expect(screen.getByText(/Photos are saved as soon as you add or remove them/)).toBeTruthy();
+  });
+
+  it('removes a photo, and the next one becomes the cover', async () => {
+    const user = userEvent.setup();
+    const mock = createMockRoomService(0);
+    const removeRoomImage = vi.fn(mock.removeRoomImage);
+    renderPage({ ...mock, removeRoomImage });
+
+    await user.click(await screen.findByRole('button', { name: 'Remove photo 1 (cover)' }));
+
+    await vi.waitFor(() => expect(screen.getAllByRole('button', { name: /^Remove photo/ })).toHaveLength(1));
+    expect(removeRoomImage).toHaveBeenCalledWith('deluxe-double', 'bed-0');
+    expect(screen.getByRole('img', { name: 'Lamp' })).toBeTruthy();
+  });
+
+  it('refuses a file that is not a photo before uploading it', async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const uploadRoomImage = vi.fn();
+    renderPage({ uploadRoomImage });
+    await screen.findByRole('heading', { level: 1, name: 'Deluxe Double' });
+
+    await user.upload(screen.getByLabelText('Choose photos'), new File(['x'], 'notes.txt', { type: 'text/plain' }));
+
+    expect(screen.getByRole('alert').textContent).toBe('Use a JPEG, PNG or WebP image.');
+    expect(uploadRoomImage).not.toHaveBeenCalled();
+  });
+
+  it('says why an upload failed and drops its tile', async () => {
+    const user = userEvent.setup();
+    renderPage({ uploadRoomImage: vi.fn().mockRejectedValue(new HttpError(503, null)) });
+    await screen.findByRole('heading', { level: 1, name: 'Deluxe Double' });
+
+    await user.upload(screen.getByLabelText('Choose photos'), jpeg('desk.jpg'));
+
+    expect(await screen.findByText('Photos can’t be saved right now. Try again in a moment.')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /^Remove photo/ })).toHaveLength(2);
+  });
+
+  it('stops offering + Add at 10 photos', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole('heading', { level: 1, name: 'Deluxe Double' });
+
+    await user.upload(screen.getByLabelText('Choose photos'), Array.from({ length: 9 }, (_, i) => jpeg(`p${i}.jpg`)));
+
+    await vi.waitFor(() => expect(screen.getAllByRole('button', { name: /^Remove photo/ })).toHaveLength(10));
+    expect(screen.queryByRole('button', { name: '+ Add' })).toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe('A room can have at most 10 photos.');
+  });
+
+  it('shows the message Add a room leaves when photos could not be uploaded', async () => {
+    renderPage({}, { notice: 'The room was added, but its photos could not be uploaded. Add them again here.' });
+
+    expect(await screen.findByText(/its photos could not be uploaded/)).toBeTruthy();
   });
 });

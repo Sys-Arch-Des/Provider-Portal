@@ -1,6 +1,7 @@
 package com.roomscanner.pp.room;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.roomscanner.pp.room.image.InMemoryImageStorage;
 import com.roomscanner.pp.room.shard.RoomDatabases;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -26,9 +28,11 @@ import org.testcontainers.kafka.KafkaContainer;
 /**
  * Starts the service with a directory and two shard databases in one PostgreSQL container, and a real Kafka.
  * The containers are shared by all tests. The relay's timer is off, so tests decide when events are published.
+ * Room images go to {@link InMemoryImageStorage} instead of MinIO.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"eureka.client.enabled=false", "pp.messaging.outbox.poll-interval=1h"})
+@Import(InMemoryImageStorage.Config.class)
 public abstract class RoomServiceTestSupport {
 
     protected static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");

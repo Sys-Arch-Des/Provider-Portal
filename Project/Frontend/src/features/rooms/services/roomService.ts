@@ -16,6 +16,10 @@ export interface RoomService {
   createRoom(branchId: string, request: RoomRequest, signal?: AbortSignal): Promise<RoomView>;
   /** One room. GET /api/v1/rooms/{roomId} */
   getRoom(roomId: string, signal?: AbortSignal): Promise<RoomView>;
+  /** Adds a photo after the room's other photos. POST /api/v1/rooms/{roomId}/images (multipart, field "file") */
+  uploadRoomImage(roomId: string, file: File, signal?: AbortSignal): Promise<RoomView>;
+  /** Removes a photo; the next one moves up. DELETE /api/v1/rooms/{roomId}/images/{imageId} */
+  removeRoomImage(roomId: string, imageId: string, signal?: AbortSignal): Promise<RoomView>;
   /** Booked and requested nights per room; null while no backend provides them. */
   getOccupancy(branchId: string, signal?: AbortSignal): Promise<Occupancy | null>;
   /** The archived rooms of one branch, most recently archived first; null while no backend provides them. */
@@ -34,6 +38,14 @@ export function createHttpRoomService(http: HttpClient): RoomService {
     createRoom: (branchId, request, signal) =>
       http.post<RoomView>(`/api/v1/branches/${encodeURIComponent(branchId)}/rooms`, { body: request, signal }),
     getRoom: (roomId, signal) => http.get<RoomView>(`/api/v1/rooms/${encodeURIComponent(roomId)}`, { signal }),
+    uploadRoomImage: (roomId, file, signal) => {
+      const body = new FormData();
+      body.append('file', file);
+      return http.post<RoomView>(`/api/v1/rooms/${encodeURIComponent(roomId)}/images`, { body, signal });
+    },
+    removeRoomImage: (roomId, imageId, signal) =>
+      http.delete<RoomView>(
+        `/api/v1/rooms/${encodeURIComponent(roomId)}/images/${encodeURIComponent(imageId)}`, { signal }),
     // Nights belong to Booking Service (2.6), which has no endpoint for them yet.
     getOccupancy: async () => null,
     listArchivedRooms: (branchId, signal) =>

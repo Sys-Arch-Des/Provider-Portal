@@ -2,6 +2,8 @@
 // column) and uses the fields of "2.4 Edit a room". Desktop: the form on the left, facilities and a note on the
 // right, actions top right. Phone: one column, actions last.
 // The price is typed in the property's currency (from its city) and sent in that currency's minor units.
+// Photos (as on Edit a room) stay in the browser until the room is saved, then upload one by one. If one fails,
+// the room exists already, so the page opens Edit a room to add it again instead of saving a second room.
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { Button } from '../../../components/common/Button';
@@ -14,8 +16,10 @@ import { formatMoney, minorDigitsOf, parseMinorUnits } from '../../../utils/mone
 import { useBranches } from '../hooks/useBranches';
 import { useCities } from '../hooks/useCities';
 import { useCreateRoom } from '../hooks/useCreateRoom';
+import { usePendingPhotos } from '../hooks/useRoomPhotos';
 import { AMENITIES, ROOM_TYPE_LABELS, type RoomType } from '../types';
 import '../../../components/common/ui.css';
+import { RoomPhotos } from './RoomPhotos';
 import './add-form.css';
 
 const FORM_ID = 'af-room-form';
@@ -34,6 +38,9 @@ export function RoomNewPage() {
   const branches = useBranches();
   const cities = useCities();
   const creating = useCreateRoom();
+  const photos = usePendingPhotos();
+  const [uploadingPhotos, setUploadingPhotos] = useState(false);
+  const saving = creating.status === 'saving' || uploadingPhotos;
 
   const branchList = branches.status === 'ready' ? branches.branches : [];
   // The property comes from the Rooms tab the user was on; with one property there is nothing to choose.
@@ -81,7 +88,7 @@ export function RoomNewPage() {
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setSubmitted(true);
-    if (invalid || !branch || !roomType || priceMinor === null || creating.status === 'saving') return;
+    if (invalid || !branch || !roomType || priceMinor === null || saving) return;
     const created = await creating.save(branch.branchId, {
       name: name.trim(),
       description: description.trim() || undefined,
@@ -94,7 +101,22 @@ export function RoomNewPage() {
       bookable,
       amenities,
     });
-    if (created) navigate(backTo(created.branchId));
+    if (!created) return;
+    if (photos.count === 0) {
+      navigate(backTo(created.branchId));
+      return;
+    }
+    setUploadingPhotos(true);
+    const failed = await photos.uploadTo(created.roomId);
+    setUploadingPhotos(false);
+    if (failed === 0) {
+      navigate(backTo(created.branchId));
+      return;
+    }
+    const which = failed === photos.count ? 'its photos' : `${failed} of its ${photos.count} photos`;
+    navigate(`/rooms/${encodeURIComponent(created.roomId)}/edit`, {
+      state: { notice: `The room was added, but ${which} could not be uploaded. Add them again here.` },
+    });
   }
 
   const priceHint = (() => {
@@ -115,13 +137,14 @@ export function RoomNewPage() {
 
       <div className="af-actions">
         <Button variant="secondary" onClick={() => navigate(backTo(branch?.branchId))}>Cancel</Button>
-        <Button variant="primary" type="submit" form={FORM_ID} busy={creating.status === 'saving'}>
+        <Button variant="primary" type="submit" form={FORM_ID} busy={saving}>
           Save room
         </Button>
       </div>
 
       <form id={FORM_ID} className="af-form" onSubmit={onSubmit} noValidate>
         {creating.status === 'error' && <p className="af-error" role="alert">{creating.message}</p>}
+        {uploadingPhotos && <p className="af-after" role="status">Room saved. Uploading its photos…</p>}
         <div className="af-grid">
           <div className="af-retry">
             <SelectField
@@ -173,6 +196,7 @@ export function RoomNewPage() {
       </form>
 
       <aside className="af-side">
+        <RoomPhotos {...photos} onRemove={photos.remove} labelClassName="af-label" />
         <section aria-labelledby="af-facilities-label">
           <h2 id="af-facilities-label" className="af-label">Facilities</h2>
           <div className="af-chips">

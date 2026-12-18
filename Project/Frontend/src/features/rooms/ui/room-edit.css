@@ -15,6 +15,7 @@
 .re-back { display: inline-block; color: var(--pp-ink); text-decoration: none; font-size: var(--e-type-body-size); }
 .re-back:focus-visible, .re-photo:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
 .re-message { margin: var(--pp-space-md) 0; }
+.re-notice { margin: 0 0 var(--pp-space-sm); font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-danger); }
 .re-note { margin: 0 0 var(--pp-space-md); font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-ink-soft); }
 
 .re-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--pp-space-md); margin-top: var(--pp-space-md); }
@@ -66,6 +67,8 @@
 .re-photo--add { border: 1px dashed var(--pp-border); color: var(--pp-ink-soft); }
 .re-hint { margin: var(--pp-tight-gap) 0 0; font-size: var(--e-type-caption-size); line-height: var(--e-type-caption-line); color: var(--pp-ink-soft); }
 .re-chips { display: flex; flex-wrap: wrap; gap: var(--pp-space-xs); }
+
+/* .re-photos and .re-photo: the read-only photos of an archived room. Editable photos use RoomPhotos. */
 
 /* Archived room details (read-only): label over value, two columns like the edit form. */
 .re-details { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--pp-edit-field-gap) var(--pp-space-md); }

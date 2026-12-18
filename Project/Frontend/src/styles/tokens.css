@@ -119,6 +119,7 @@
   --pp-edit-page-bottom: 64px;
   --pp-edit-title-size-phone: 34px;
   --pp-edit-photo-aspect: 1 / 1.1;      /* photo tiles */
+  --pp-photo-remove-size: 28px;         /* round remove button on a photo tile */
   --pp-edit-field-gap: 20px;            /* between field rows */
   --pp-edit-section-gap: 32px;          /* between photos and facilities */
   --pp-tight-gap: 10px;                 /* photo grid, action buttons, hint under photos */

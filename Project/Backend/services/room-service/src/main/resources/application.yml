@@ -14,6 +14,11 @@ spring:
     properties:
       hibernate.jdbc.time_zone: UTC
       hibernate.default_batch_fetch_size: 50
+  servlet:
+    multipart:
+      # Room images: the service refuses anything over room.images.max-size itself, with a clear message.
+      max-file-size: 10MB
+      max-request-size: 11MB
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     producer:
@@ -40,6 +45,16 @@ room:
         url: ${ROOM_SHARD_US_URL:jdbc:postgresql://localhost:5432/room_us}
         username: ${ROOM_DB_USER:pp}
         password: ${ROOM_DB_PASSWORD:}
+
+  # Room images (PP-ROOM-S05): MinIO over the S3 API. Browsers load them from public-base-url.
+  images:
+    endpoint: ${ROOM_IMAGES_ENDPOINT:http://localhost:9000}
+    access-key: ${ROOM_IMAGES_ACCESS_KEY:}
+    secret-key: ${ROOM_IMAGES_SECRET_KEY:}
+    bucket: ${ROOM_IMAGES_BUCKET:room-images}
+    public-base-url: ${ROOM_IMAGES_PUBLIC_URL:http://localhost:9000/room-images}
+    max-size: 10MB
+    max-per-room: 10
 
 eureka:
   client:

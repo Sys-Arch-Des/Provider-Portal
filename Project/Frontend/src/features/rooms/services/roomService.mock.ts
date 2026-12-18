@@ -30,7 +30,7 @@ function room(
 function picture(label: string, color: string, sortOrder: number): RoomImageView {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect x="-96" width="288" height="96" fill="${color}"/><text x="48" y="52" font-family="sans-serif" font-size="13" text-anchor="middle" fill="#3a3935">${label}</text></svg>`;
   const url = `data:image/svg+xml,${encodeURIComponent(svg)}`;
-  return { url, thumbUrl: url, sortOrder, altText: label };
+  return { imageId: `${label.toLowerCase()}-${sortOrder}`, url, thumbUrl: url, sortOrder, altText: label };
 }
 
 // The seed of room-service (db/shard/V2__reference_data.sql), in the order GET /api/v1/cities gives.
@@ -130,10 +130,18 @@ function localToday(): string {
   return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 }
 
+const MAX_PHOTOS = 10;
+
+function touch(room: RoomView) {
+  room.version += 1;
+  room.updatedAt = new Date().toISOString();
+}
+
 export function createMockRoomService(latencyMs = 400): RoomService {
   // Each mock keeps its own list, so a property added in one test or session does not leak into another.
   const branches: BranchView[] = structuredClone(BRANCHES);
   const rooms: RoomView[] = structuredClone(ROOMS);
+  let imageCount = 0;
   return {
     async listBranches() {
       await sleep(latencyMs);
@@ -200,6 +208,27 @@ export function createMockRoomService(latencyMs = 400): RoomService {
       await sleep(latencyMs);
       const found = rooms.find((r) => r.roomId === roomId);
       if (!found) throw new Error(`No room ${roomId}`);
+      return structuredClone(found);
+    },
+    async uploadRoomImage(roomId, file) {
+      await sleep(latencyMs);
+      const found = rooms.find((r) => r.roomId === roomId);
+      if (!found) throw new Error(`No room ${roomId}`);
+      if (found.images.length >= MAX_PHOTOS) throw new Error('A room can have at most 10 images');
+      // The browser shows the file itself; tests (no object URLs) get a picture with the file's name.
+      const url = typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : picture(file.name, '#cfd8c4', 0).url;
+      found.images.push({
+        imageId: `image-${++imageCount}`, url, thumbUrl: url, sortOrder: found.images.length, altText: null,
+      });
+      touch(found);
+      return structuredClone(found);
+    },
+    async removeRoomImage(roomId, imageId) {
+      await sleep(latencyMs);
+      const found = rooms.find((r) => r.roomId === roomId);
+      if (!found?.images.some((i) => i.imageId === imageId)) throw new Error(`No image ${imageId}`);
+      found.images = found.images.filter((i) => i.imageId !== imageId).map((i, sortOrder) => ({ ...i, sortOrder }));
+      touch(found);
       return structuredClone(found);
     },
     async getOccupancy(branchId): Promise<Occupancy> {

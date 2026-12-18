@@ -55,7 +55,10 @@ export interface CityView {
 }
 
 export interface RoomImageView {
+  imageId: string;
+  /** WebP, at most 1600 px wide. */
   url: string;
+  /** WebP, 400 px wide. */
   thumbUrl: string;
   /** 0 is the cover. */
   sortOrder: number;

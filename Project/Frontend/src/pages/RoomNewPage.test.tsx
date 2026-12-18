@@ -12,6 +12,7 @@ function renderPage(overrides: Partial<RoomService> = {}, entry = '/rooms/new?pr
     [
       { path: '/rooms/new', element: <RoomNewPage /> },
       { path: '/rooms', element: <p>rooms page</p> },
+      { path: '/rooms/:roomId/edit', element: <p>edit page</p> },
     ],
     { initialEntries: [entry] },
   );
@@ -22,6 +23,8 @@ function renderPage(overrides: Partial<RoomService> = {}, entry = '/rooms/new?pr
   );
   return router;
 }
+
+const jpeg = (name: string) => new File(['jpeg'], name, { type: 'image/jpeg' });
 
 async function fillIn(user: ReturnType<typeof userEvent.setup>, price = '1,200,000') {
   await user.type(screen.getByLabelText(/Room name/), 'Garden Double');
@@ -123,5 +126,48 @@ describe('RoomNewPage', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     await user.click(toggle);
     expect(toggle.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('keeps picked photos until the room is saved, then uploads them to it in order', async () => {
+    const user = userEvent.setup();
+    const mock = createMockRoomService(0);
+    const createRoom = vi.fn(mock.createRoom);
+    const uploadRoomImage = vi.fn(mock.uploadRoomImage);
+    const router = renderPage({ ...mock, createRoom, uploadRoomImage });
+
+    await screen.findByRole('combobox', { name: /Property/ });
+    await user.upload(screen.getByLabelText('Choose photos'), [jpeg('bed.jpg'), jpeg('lamp.jpg'), jpeg('desk.jpg')]);
+    await user.click(screen.getByRole('button', { name: 'Remove photo 3' }));
+    expect(screen.getAllByRole('button', { name: /^Remove photo/ })).toHaveLength(2);
+    expect(uploadRoomImage).not.toHaveBeenCalled();
+
+    await fillIn(user);
+    await user.click(screen.getByRole('button', { name: 'Save room' }));
+
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/rooms'));
+    const roomId = (await createRoom.mock.results[0].value).roomId;
+    expect(uploadRoomImage.mock.calls.map(([id, file]) => [id, file.name])).toEqual([
+      [roomId, 'bed.jpg'],
+      [roomId, 'lamp.jpg'],
+    ]);
+    expect((await mock.getRoom(roomId)).images).toHaveLength(2);
+  });
+
+  it('opens Edit a room when a photo could not be uploaded, so the room is not saved twice', async () => {
+    const user = userEvent.setup();
+    const mock = createMockRoomService(0);
+    const uploadRoomImage = vi.fn(mock.uploadRoomImage).mockRejectedValueOnce(new HttpError(503, null));
+    const router = renderPage({ ...mock, uploadRoomImage });
+
+    await screen.findByRole('combobox', { name: /Property/ });
+    await user.upload(screen.getByLabelText('Choose photos'), [jpeg('bed.jpg'), jpeg('lamp.jpg')]);
+    await fillIn(user);
+    await user.click(screen.getByRole('button', { name: 'Save room' }));
+
+    await vi.waitFor(() => expect(router.state.location.pathname).toMatch(/^\/rooms\/.+\/edit$/));
+    expect(router.state.location.state).toEqual({
+      notice: 'The room was added, but 1 of its 2 photos could not be uploaded. Add them again here.',
+    });
+    expect(uploadRoomImage).toHaveBeenCalledTimes(2);
   });
 });

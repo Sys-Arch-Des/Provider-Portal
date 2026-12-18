@@ -127,6 +127,11 @@ public class Room extends AssignedIdEntity {
         return roomId;
     }
 
+    /** Its images were added, removed or moved: a new version, so readers of room.upserted see the change. */
+    void imagesChanged(Instant now) {
+        this.updatedAt = now;
+    }
+
     public UUID getRoomId() {
         return roomId;
     }

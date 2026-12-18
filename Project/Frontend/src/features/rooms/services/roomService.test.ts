@@ -61,4 +61,24 @@ describe('createHttpRoomService', () => {
       '/api/v1/rooms/archived/r-1',
     ]);
   });
+
+  it('uploads a photo as multipart and removes one with DELETE', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const service = createHttpRoomService(new HttpClient({ baseUrl: '' }));
+    const file = new File(['jpeg'], 'bed.jpg', { type: 'image/jpeg' });
+
+    await service.uploadRoomImage('r-1', file);
+    await service.removeRoomImage('r-1', 'i-1');
+
+    const [uploadUrl, uploadInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(uploadUrl).toBe('/api/v1/rooms/r-1/images');
+    expect(uploadInit.method).toBe('POST');
+    expect((uploadInit.body as FormData).get('file')).toBe(file);
+    // The browser sets the multipart boundary itself.
+    expect((uploadInit.headers as Record<string, string>)['Content-Type']).toBeUndefined();
+    const [removeUrl, removeInit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(removeUrl).toBe('/api/v1/rooms/r-1/images/i-1');
+    expect(removeInit.method).toBe('DELETE');
+  });
 });
