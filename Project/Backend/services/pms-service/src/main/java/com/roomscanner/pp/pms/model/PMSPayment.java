@@ -6,6 +6,11 @@ import jakarta.persistence.*;
 import java.time.Instant;
 import java.util.UUID;
 
+import org.hibernate.annotations.JdbcType;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+import org.hibernate.type.descriptor.jdbc.CharJdbcType;
+
 @Entity
 @Table(name = "pms_payment")
 public class PMSPayment {
@@ -20,13 +25,15 @@ public class PMSPayment {
     @Column(name = "amount", nullable = false)
     private long amount;
 
-    @Column(name = "currency", nullable = false, length = 3, columnDefinition = "char(3)")
+    @JdbcType(CharJdbcType.class)
+    @Column(name = "currency", nullable = false, length = 3)
     private String currency;
 
     @Column(name = "gateway_reference", nullable = false, unique = true)
     private String gatewayReference;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
     @Column(name = "status", nullable = false, columnDefinition = "pms_pay_status")
     private PaymentStatus status;
 

@@ -5,6 +5,11 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import org.hibernate.annotations.JdbcType;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+import org.hibernate.type.descriptor.jdbc.CharJdbcType;
+
 @Entity
 @Table(name = "pms_room_publication")
 @IdClass(PMSRoomPublication.PmsRoomPublicationId.class)
@@ -24,11 +29,13 @@ public class PMSRoomPublication {
 
     // Stored as a PostgreSQL text[] column; requires hypersistence-utils or
     // a custom JPA converter. Using a plain List mapping here.
+    @JdbcTypeCode(SqlTypes.ARRAY)
     @Column(name = "allowed_platforms", nullable = false, columnDefinition = "text[]")
     private List<String> allowedPlatforms;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, columnDefinition = "publication_status")
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
     private PublicationStatus status;
 
     @Column(name = "published_at", nullable = false)
