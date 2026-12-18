@@ -1,5 +1,3 @@
-
-
 BEGIN;
 
 -- Note: gen_random_uuid() is built into PostgreSQL 13+.
@@ -41,7 +39,7 @@ CREATE TABLE pms_payment (
     currency          char(3)        NOT NULL DEFAULT 'USD',
     gateway_reference varchar        NOT NULL,
     status            pms_pay_status NOT NULL DEFAULT 'PENDING',
-    failure_code      varchar,
+    failure_code      varchar(64),
     created_at        timestamptz    NOT NULL DEFAULT now(),
     paid_at           timestamptz,
 
@@ -59,7 +57,9 @@ CREATE INDEX idx_pms_payment_provider_status
 CREATE INDEX idx_pms_payment_created_at
     ON pms_payment (created_at);
 
-
+-- -----------------------------------------------------------------------------
+-- Table: pms_subscription
+-- -----------------------------------------------------------------------------
 CREATE TABLE pms_subscription (
     subscription_id uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
     provider_id     uuid        NOT NULL,
@@ -83,7 +83,9 @@ CREATE TABLE pms_subscription (
 CREATE INDEX idx_pms_subscription_provider_status_period
     ON pms_subscription (provider_id, status, period_start, period_end);
 
-
+-- -----------------------------------------------------------------------------
+-- Table: pms_room_publication
+-- -----------------------------------------------------------------------------
 CREATE TABLE pms_room_publication (
     room_id           uuid               PRIMARY KEY,
     provider_id       uuid               NOT NULL,
@@ -112,7 +114,30 @@ CREATE INDEX idx_pms_room_publication_provider_status
 CREATE INDEX idx_pms_room_publication_allowed_platforms
     ON pms_room_publication USING gin (allowed_platforms);
 
+-- -----------------------------------------------------------------------------
+-- View: currently entitled room publications (PP-PMS-S01 / S02)
+-- -----------------------------------------------------------------------------
+CREATE VIEW v_active_pms_room_publications AS
+SELECT
+    pub.room_id,
+    pub.provider_id,
+    pub.subscription_id,
+    pub.allowed_platforms,
+    pub.published_at,
+    sub.period_start,
+    sub.period_end
+FROM pms_room_publication pub
+JOIN pms_subscription sub
+  ON sub.subscription_id = pub.subscription_id
+ AND sub.provider_id     = pub.provider_id
+WHERE pub.status = 'PUBLISHED'
+  AND pub.withdrawn_at IS NULL
+  AND sub.status = 'ACTIVE'
+  AND CURRENT_DATE BETWEEN sub.period_start AND sub.period_end;
 
+-- -----------------------------------------------------------------------------
+-- Triggers
+-- -----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION set_updated_at()
 RETURNS trigger
 LANGUAGE plpgsql
