@@ -21,12 +21,13 @@ Through the Gateway. Every request needs `X-Provider-Id` (a UUID, set by the Gat
 
 | Method and path | Body | Result |
 |---|---|---|
-| `POST /api/v1/branches` | `{ name, addressLine, cityCode, postcode, phone }` | `201`. The country comes from the city |
+| `POST /api/v1/branches` | `{ name, addressLine, district?, cityCode, postcode?, phone? }` | `201`. The country comes from the city |
 | `GET /api/v1/branches` | | My branches, newest first |
 | `GET /api/v1/branches/{branchId}` | | One branch |
 | `POST /api/v1/branches/{branchId}/rooms` | `{ name, description?, roomType, maxGuests, quantity, pricePerNightMinor, availableFrom?, availableUntil?, bookable?, amenities? }` | `201`. The currency comes from the city |
 | `GET /api/v1/branches/{branchId}/rooms` | | The branch's rooms, newest first |
 | `GET /api/v1/rooms/{roomId}` | | One room with its amenities and images |
+| `GET /api/v1/cities` | | The cities a branch can be in: `cityCode, name, countryCode, currency`, by country and name. No `X-Provider-Id` needed |
 
 | Status | When |
 |---|---|
@@ -41,11 +42,11 @@ Errors use the contract's shape: `{ "error": { "code", "message", "retryable" } 
 
 ## Events on `pp.room.events`
 
-The event row is saved in the same transaction as the change, in the shard's `outbox_event` table, through the `pp-messaging` `OutboxWriter`. One `OutboxRelay` per shard (run by `OutboxRelayScheduler`) then publishes it in the `pp-messaging` envelope. The wiring is in `RoomOutboxConfig`. Each event carries a `correlationId`. This is a documented deviation (D-1) from contract §1.2, which doesn't ask for one on events: CP's decoder rejects a message without it.
+The event row is saved in the same transaction as the change, in the shard's `outbox_event` table, through the `pp-messaging` `OutboxWriter`. One `OutboxRelay` per shard (run by `OutboxRelayScheduler`) then publishes it in the `pp-messaging` envelope. The wiring is in `pp-messaging` (its sharded outbox), switched on by the `OutboxShards` bean in `RoomDatabaseConfig`. Each event carries a `correlationId`. This is a documented deviation (D-1) from contract §1.2, which doesn't ask for one on events: CP's decoder rejects a message without it.
 
 | Type | Key | Payload |
 |---|---|---|
-| `branch.upserted` | `branchId` | `branchId, providerId, name, address, cityCode, countryCode, postcode, timezone, sourceVersion, updatedAt` |
+| `branch.upserted` | `branchId` | `branchId, providerId, name, address, district?, cityCode, countryCode, postcode?, timezone, sourceVersion, updatedAt` (`?` may be null) |
 | `room.upserted` | `roomId` | `roomId, branchId, providerId, countryCode, cityCode, branchAddress, timezone, name, description, roomType, capacity, quantity, pricePerNight { amount, currency }, availableFrom, availableUntil, bookable, status, amenities[], images[{ url, thumbUrl, sortOrder }], sourceVersion, updatedAt` |
 
 For consumers:

@@ -1,6 +1,6 @@
 // In-memory RoomService with the data of the Figma frame "2.4 Rooms".
 // Hoi An is in the design only: room-service doesn't list it as a city.
-import type { ArchivedRoomView, BranchView, NightStatus, Occupancy, RoomImageView, RoomType, RoomView, Tonight } from '../types';
+import type { ArchivedRoomView, BranchView, CityView, NightStatus, Occupancy, RoomImageView, RoomType, RoomView, Tonight } from '../types';
 import type { RoomService } from './roomService';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -9,7 +9,7 @@ const CREATED = '2026-12-01T00:00:00Z';
 function branch(branchId: string, name: string, cityCode: string, cityName: string): BranchView {
   return {
     branchId, name, cityCode, cityName,
-    addressLine: '1 Example Street', countryCode: 'VN', postcode: '550000', phone: '+84905123456',
+    addressLine: '1 Example Street', district: null, countryCode: 'VN', postcode: '550000', phone: '+84905123456',
     version: 1, createdAt: CREATED, updatedAt: CREATED,
   };
 }
@@ -32,6 +32,16 @@ function picture(label: string, color: string, sortOrder: number): RoomImageView
   const url = `data:image/svg+xml,${encodeURIComponent(svg)}`;
   return { url, thumbUrl: url, sortOrder, altText: label };
 }
+
+// The seed of room-service (db/shard/V2__reference_data.sql), in the order GET /api/v1/cities gives.
+const CITIES: CityView[] = [
+  { cityCode: 'chicago', name: 'Chicago', countryCode: 'US', currency: 'USD' },
+  { cityCode: 'los-angeles', name: 'Los Angeles', countryCode: 'US', currency: 'USD' },
+  { cityCode: 'new-york', name: 'New York', countryCode: 'US', currency: 'USD' },
+  { cityCode: 'da-nang', name: 'Da Nang', countryCode: 'VN', currency: 'VND' },
+  { cityCode: 'hanoi', name: 'Hanoi', countryCode: 'VN', currency: 'VND' },
+  { cityCode: 'hcmc', name: 'Ho Chi Minh City', countryCode: 'VN', currency: 'VND' },
+];
 
 const BRANCHES = [
   branch('riverside', 'Riverside', 'da-nang', 'Da Nang'),
@@ -95,10 +105,38 @@ function localToday(): string {
 }
 
 export function createMockRoomService(latencyMs = 400): RoomService {
+  // Each mock keeps its own list, so a property added in one test or session does not leak into another.
+  const branches: BranchView[] = structuredClone(BRANCHES);
   return {
     async listBranches() {
       await sleep(latencyMs);
-      return structuredClone(BRANCHES);
+      return structuredClone(branches);
+    },
+    async createBranch(request) {
+      await sleep(latencyMs);
+      const city = CITIES.find((c) => c.cityCode === request.cityCode);
+      if (!city) throw new Error(`City ${request.cityCode} is not one of the agreed cities`);
+      const now = new Date().toISOString();
+      const created: BranchView = {
+        branchId: `branch-${branches.length + 1}`,
+        name: request.name.trim(),
+        addressLine: request.addressLine.trim(),
+        district: request.district?.trim() || null,
+        cityCode: city.cityCode,
+        cityName: city.name,
+        countryCode: city.countryCode,
+        postcode: null,
+        phone: null,
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+      };
+      branches.unshift(created);
+      return structuredClone(created);
+    },
+    async listCities() {
+      await sleep(latencyMs);
+      return structuredClone(CITIES);
     },
     async listRooms(branchId) {
       await sleep(latencyMs);

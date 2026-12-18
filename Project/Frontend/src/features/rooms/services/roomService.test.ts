@@ -17,4 +17,19 @@ describe('createHttpRoomService', () => {
       '/api/v1/branches/b-1/rooms',
     ]);
   });
+
+  it('creates a property with POST and reads the cities', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const service = createHttpRoomService(new HttpClient({ baseUrl: '' }));
+
+    await service.createBranch({ name: 'Lotus', addressLine: 'Tran Phu Street', cityCode: 'da-nang' });
+    await service.listCities();
+
+    const [createUrl, createInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(createUrl).toBe('/api/v1/branches');
+    expect(createInit.method).toBe('POST');
+    expect(JSON.parse(createInit.body as string)).toEqual({ name: 'Lotus', addressLine: 'Tran Phu Street', cityCode: 'da-nang' });
+    expect((fetchMock.mock.calls[1] as unknown as [string])[0]).toBe('/api/v1/cities');
+  });
 });

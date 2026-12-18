@@ -2,6 +2,8 @@ package com.roomscanner.pp.room.branch;
 
 import com.roomscanner.pp.room.shard.Shards;
 import com.roomscanner.pp.room.web.RoomServiceException;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
@@ -27,6 +29,13 @@ public class CityCatalog {
             throw new IllegalStateException("service_city has countries " + cityCountries
                     + " but room.databases.shards has " + shards.countries());
         }
+    }
+
+    /** Every agreed city, by country and then by name. */
+    public List<ServiceCity> all() {
+        return cities.values().stream()
+                .sorted(Comparator.comparing(ServiceCity::getCountryCode).thenComparing(ServiceCity::getName))
+                .toList();
     }
 
     /** A city a provider asked for. Rejects one outside the sub-region (PP-ROOM-S01). */

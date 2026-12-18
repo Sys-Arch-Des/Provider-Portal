@@ -1,0 +1,66 @@
+/* Add a property (Figma "2.4 Add a property" and "M · 2.4 Add a property").
+ * Values come from src/styles/tokens.css; add a token there rather than a number here.
+ * The page is one grid, so the actions can sit top right on desktop and under the note on a phone:
+ *   >= 1024px   heading | actions, then form | note
+ *   <= 1023px   one column: heading, form, note, actions
+ *   <= 767px    phone: the same, actions full width
+ */
+.pn-page {
+  font-family: var(--pp-font-text);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--pp-property-side-width);
+  grid-template-areas:
+    'back    back'
+    'head    actions'
+    'form    side';
+  column-gap: var(--pp-edit-layout-gap);
+  align-items: start;
+}
+.pn-back { grid-area: back; justify-self: start; color: var(--pp-ink); text-decoration: none; font-size: var(--e-type-body-size); margin-bottom: var(--pp-space-md); }
+.pn-back:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+.pn-head { grid-area: head; margin-bottom: var(--pp-space-md); }
+.pn-actions { grid-area: actions; align-self: center; justify-self: end; display: flex; gap: var(--pp-tight-gap); }
+
+.pn-form { grid-area: form; }
+.pn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--pp-edit-field-gap) var(--pp-space-md); }
+.pn-form input, .pn-form select { width: 100%; }
+.pn-city { display: flex; flex-direction: column; align-items: flex-start; gap: var(--pp-space-xs); }
+.pn-city > .ui-field { align-self: stretch; }
+.pn-error { margin: 0 0 var(--pp-space-md); color: var(--pp-danger); }
+
+.pn-side { grid-area: side; }
+.pn-note { padding: var(--pp-space-md); background: var(--pp-surface-muted); border-radius: var(--pp-radius); }
+.pn-note__title {
+  margin: 0 0 var(--pp-space-xs);
+  font-family: var(--pp-font-ui);
+  font-size: var(--e-type-body-size);
+  line-height: var(--e-type-body-line);
+  font-weight: 600;
+  color: var(--pp-ink);
+}
+.pn-note__text, .pn-after {
+  margin: 0;
+  font-size: var(--e-type-body-sm-size);
+  line-height: var(--e-type-body-sm-line);
+  color: var(--pp-ink-soft);
+}
+.pn-after { margin-top: var(--pp-space-md); }
+
+/* Tablet and phone: one column, actions last. */
+@media (max-width: 1023px) {
+  .pn-page {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'back' 'head' 'form' 'side' 'actions';
+  }
+  .pn-side { margin-top: var(--pp-edit-layout-gap-stacked); }
+  .pn-actions { justify-self: stretch; justify-content: flex-end; margin-top: var(--pp-edit-layout-gap-stacked); }
+}
+
+/* Phone: one field per row, as in the mobile frame; Save above Cancel, full width. */
+@media (max-width: 767px) {
+  .pn-back { color: var(--pp-accent-ink); font-weight: 600; }
+  .pn-grid { grid-template-columns: minmax(0, 1fr); }
+  .pn-note__title { display: none; } /* the mobile frame shows the note text only */
+  .pn-actions { flex-direction: column-reverse; }
+  .pn-actions > .ui-btn { width: 100%; }
+}

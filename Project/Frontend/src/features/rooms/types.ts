@@ -8,15 +8,34 @@ export type RoomType = 'BUNK_BED' | 'SINGLE_TWIN_BED' | 'DOUBLE_BED';
 export interface BranchView {
   branchId: string;
   name: string;
+  /** The street line. */
   addressLine: string;
+  district: string | null;
   cityCode: string;
   cityName: string;
   countryCode: string;
-  postcode: string;
-  phone: string;
+  postcode: string | null;
+  phone: string | null;
   version: number;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Body of POST /api/v1/branches ("2.4 Add a property"). The country comes from the city. */
+export interface BranchRequest {
+  name: string;
+  addressLine: string;
+  district?: string;
+  cityCode: string;
+}
+
+/** A city a property can be in. GET /api/v1/cities */
+export interface CityView {
+  cityCode: string;
+  name: string;
+  countryCode: string;
+  /** Rooms in this city are priced in this currency. */
+  currency: string;
 }
 
 export interface RoomImageView {

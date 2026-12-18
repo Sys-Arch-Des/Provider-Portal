@@ -4,6 +4,7 @@ import com.roomscanner.pp.messaging.EnvelopeCodec;
 import com.roomscanner.pp.messaging.inbox.InboxDeduplicator;
 import com.roomscanner.pp.messaging.outbox.OutboxRelay;
 import com.roomscanner.pp.messaging.outbox.OutboxRelayScheduler;
+import com.roomscanner.pp.messaging.outbox.OutboxShards;
 import com.roomscanner.pp.messaging.outbox.OutboxWriter;
 import com.roomscanner.pp.messaging.requestreply.EnvelopeSender;
 import com.roomscanner.pp.messaging.schema.MessagingSchema;
@@ -28,10 +29,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Outbox, inbox and relay for a service with ONE database, switched on with {@code pp.messaging.outbox.enabled=true}.
- * It backs off when there is not exactly one DataSource, but a {@code @Primary} routing DataSource counts as one:
- * a sharded service must leave {@code enabled} off, that is the only protection. A sharded service builds {@link OutboxWriter},
- * {@link OutboxRelay} and {@link MessagingSchema#migrate} per shard itself and gives one
- * {@link OutboxRelayScheduler} all the relays.
+ * It backs off when there is not exactly one DataSource, and when the service declares {@link OutboxShards}: a
+ * {@code @Primary} routing DataSource counts as one, so that bean is what keeps a sharded service on
+ * {@link PpMessagingShardedOutboxAutoConfiguration}.
  */
 @AutoConfiguration(after = {PpMessagingAutoConfiguration.class, DataSourceAutoConfiguration.class,
         DataSourceTransactionManagerAutoConfiguration.class, JdbcTemplateAutoConfiguration.class})
@@ -39,6 +39,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @ConditionalOnProperty(prefix = "pp.messaging.outbox", name = "enabled", havingValue = "true")
 @ConditionalOnSingleCandidate(DataSource.class)
 @ConditionalOnBean({JdbcTemplate.class, PlatformTransactionManager.class, EnvelopeSender.class})
+@ConditionalOnMissingBean(OutboxShards.class)
 public class PpMessagingPersistenceAutoConfiguration {
 
     @Bean
