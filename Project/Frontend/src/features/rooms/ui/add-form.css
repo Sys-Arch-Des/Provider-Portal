@@ -1,0 +1,82 @@
+/* The "add" pages of Rooms: Add a property (Figma "2.4 Add a property" and "M · 2.4 Add a property") and Add a room
+ * (no Figma frame; it follows Add a property).
+ * Values come from src/styles/tokens.css; add a token there rather than a number here.
+ * The page is one grid, so the actions can sit top right on desktop and under the side column on a phone:
+ *   >= 1024px   heading | actions, then form | side column
+ *   <= 1023px   one column: heading, form, side column, actions
+ *   <= 767px    phone: one field per row, actions full width
+ */
+.af-page {
+  font-family: var(--pp-font-text);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--pp-add-side-width);
+  grid-template-areas:
+    'back    back'
+    'head    actions'
+    'form    side';
+  column-gap: var(--pp-edit-layout-gap);
+  align-items: start;
+}
+.af-back { grid-area: back; justify-self: start; color: var(--pp-ink); text-decoration: none; font-size: var(--e-type-body-size); margin-bottom: var(--pp-space-md); }
+.af-back:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+.af-head { grid-area: head; margin-bottom: var(--pp-space-md); }
+.af-actions { grid-area: actions; align-self: center; justify-self: end; display: flex; gap: var(--pp-tight-gap); }
+
+.af-form { grid-area: form; }
+.af-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--pp-edit-field-gap) var(--pp-space-md); }
+.af-form input, .af-form select { width: 100%; }
+.af-retry { display: flex; flex-direction: column; align-items: flex-start; gap: var(--pp-space-xs); }
+.af-retry > .ui-field { align-self: stretch; }
+.af-error { margin: 0 0 var(--pp-space-md); color: var(--pp-danger); }
+.af-wide { grid-column: 1 / -1; }
+.af-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--pp-space-md); }
+.af-switch { display: flex; align-items: center; gap: var(--pp-tight-gap); }
+.af-switch__text { margin: 0; font-size: var(--e-type-body-size); color: var(--pp-ink); }
+
+.af-label {
+  margin: 0 0 var(--pp-space-sm);
+  font-family: var(--pp-font-ui);
+  font-size: var(--e-type-label-size);
+  line-height: var(--e-type-label-line);
+  font-weight: 600;
+  color: var(--pp-ink);
+}
+.af-chips { display: flex; flex-wrap: wrap; gap: var(--pp-space-xs); }
+.af-side section + * { margin-top: var(--pp-edit-section-gap); }
+
+.af-side { grid-area: side; }
+.af-note { padding: var(--pp-space-md); background: var(--pp-surface-muted); border-radius: var(--pp-radius); }
+.af-note__title {
+  margin: 0 0 var(--pp-space-xs);
+  font-family: var(--pp-font-ui);
+  font-size: var(--e-type-body-size);
+  line-height: var(--e-type-body-line);
+  font-weight: 600;
+  color: var(--pp-ink);
+}
+.af-note__text, .af-after {
+  margin: 0;
+  font-size: var(--e-type-body-sm-size);
+  line-height: var(--e-type-body-sm-line);
+  color: var(--pp-ink-soft);
+}
+.af-after { margin-top: var(--pp-space-md); }
+
+/* Tablet and phone: one column, actions last. */
+@media (max-width: 1023px) {
+  .af-page {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'back' 'head' 'form' 'side' 'actions';
+  }
+  .af-side { margin-top: var(--pp-edit-layout-gap-stacked); }
+  .af-actions { justify-self: stretch; justify-content: flex-end; margin-top: var(--pp-edit-layout-gap-stacked); }
+}
+
+/* Phone: one field per row, as in the mobile frame; Save above Cancel, full width. */
+@media (max-width: 767px) {
+  .af-back { color: var(--pp-accent-ink); font-weight: 600; }
+  .af-grid, .af-pair { grid-template-columns: minmax(0, 1fr); }
+  .af-note--text-on-phone .af-note__title { display: none; } /* Add a property: its mobile frame shows the text only */
+  .af-actions { flex-direction: column-reverse; }
+  .af-actions > .ui-btn { width: 100%; }
+}

@@ -34,7 +34,8 @@ public class BranchService {
     public BranchView create(UUID providerId, BranchRequest request) {
         ServiceCity city = cities.require(request.cityCode());
         Branch branch = new Branch(UUID.randomUUID(), providerId, request.name().trim(), request.addressLine().trim(),
-                city, request.postcode().trim(), request.phone().trim(), Instant.now().truncatedTo(ChronoUnit.MICROS));
+                optional(request.district()), city, optional(request.postcode()), optional(request.phone()),
+                Instant.now().truncatedTo(ChronoUnit.MICROS));
         directory.addBranch(branch.getBranchId(), providerId, city.getCountryCode());
         return shards.write(city.getCountryCode(), () -> {
             branches.ensureProviderSnapshot(providerId);
@@ -74,6 +75,11 @@ public class BranchService {
 
     private BranchView view(Branch branch) {
         return BranchView.from(branch, cities.require(branch.getCityCode()));
+    }
+
+    /** Trimmed, or null when blank. */
+    private static String optional(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private static RoomServiceException notFound() {

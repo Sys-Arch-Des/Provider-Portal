@@ -10,18 +10,12 @@
 import type { Country, LogoView, ProfileApiError, ProfileView } from '../types';
 import type { ProfileApi } from './profileApi';
 
-// [GUESS] shard map from design §3.1: squad country A -> s1, B -> s2, rest -> s3.
-const SHARD_BY_COUNTRY: Record<string, string> = { VN: 's1', TH: 's2' };
+// Shard map from design §3.1: the squad countries are Vietnam (s1) and the USA (s2); s3 holds any other country.
+const SHARD_BY_COUNTRY: Record<string, string> = { VN: 's1', US: 's2' };
 const shardOf = (country: string): string => SHARD_BY_COUNTRY[country] ?? 's3';
 
 const COUNTRIES: Country[] = [
   { code: 'VN', name: 'Vietnam', dialCode: '+84' },
-  { code: 'TH', name: 'Thailand', dialCode: '+66' },
-  { code: 'KH', name: 'Cambodia', dialCode: '+855' },
-  { code: 'LA', name: 'Laos', dialCode: '+856' },
-  { code: 'SG', name: 'Singapore', dialCode: '+65' },
-  { code: 'MY', name: 'Malaysia', dialCode: '+60' },
-  { code: 'AU', name: 'Australia', dialCode: '+61' },
   { code: 'US', name: 'United States', dialCode: '+1' },
 ];
 
@@ -153,7 +147,7 @@ export function createMockProfileApi(latencyMs = 400): MockProfileApi {
         photoUrl: null,
         rating: 4.6,
         reviewCount: 212,
-        amenities: ['Free WiFi', 'Private bathroom', 'Air-conditioning'],
+        amenities: ['Free Wi-Fi', 'Private bathroom', 'Air conditioning'],
         fromPrice: { amount: 1_200_000, currency: 'VND' },
       };
     },

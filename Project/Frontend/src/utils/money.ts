@@ -11,13 +11,26 @@ export function minorDigitsOf(currency: string): number {
   return currency === 'VND' ? 0 : 2;
 }
 
+/**
+ * A typed amount ("1,200,000" or "85.50") as minor units of a currency with `minorDigits` digits. Null when it is not
+ * an amount above 0 or has more decimals than the currency has. Works on the digits, so no floating-point rounding.
+ */
+export function parseMinorUnits(text: string, minorDigits: number): number | null {
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(text.replace(/[,\s]/g, ''));
+  if (!match || (match[2] ?? '').length > minorDigits) return null;
+  const minor = Number(match[1] + (match[2] ?? '').padEnd(minorDigits, '0'));
+  return minor > 0 && Number.isSafeInteger(minor) ? minor : null;
+}
+
+/** "$85" for a whole amount, "$85.50" (never "$85.5") otherwise; "₫1,200,000" for VND. */
 export function formatMoney(m: Money): string {
   const minorDigits = minorDigitsOf(m.currency);
+  const whole = m.amount % 10 ** minorDigits === 0;
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency: m.currency,
     currencyDisplay: 'narrowSymbol',
     maximumFractionDigits: minorDigits,
-    minimumFractionDigits: 0,
+    minimumFractionDigits: whole ? 0 : minorDigits,
   }).format(m.amount / 10 ** minorDigits);
 }

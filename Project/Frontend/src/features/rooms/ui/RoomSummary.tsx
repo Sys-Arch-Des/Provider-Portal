@@ -1,4 +1,5 @@
-// Photos and facilities of one room. Everything here is changed on the edit page, so it links there.
+// Photos and facilities of one room. Photos are added on the edit page, so "+ Add" links there. The facilities
+// only show what the room has; clicking the room in the list opens its edit page.
 import { Link } from 'react-router';
 import { Chip } from '../../../components/common/Chip';
 import { AMENITIES, type RoomView } from '../types';
@@ -24,7 +25,7 @@ export function RoomSummary({ room }: { room: RoomView }) {
       <ul className="rm-summary__facilities">
         {AMENITIES.map(({ code, label }) => (
           <li key={code}>
-            <Chip to={edit} selected={room.amenities.includes(code)}>
+            <Chip selected={room.amenities.includes(code)}>
               {label}
             </Chip>
           </li>

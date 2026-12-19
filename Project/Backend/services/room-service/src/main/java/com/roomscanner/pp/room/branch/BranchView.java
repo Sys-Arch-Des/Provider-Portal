@@ -7,6 +7,7 @@ public record BranchView(
         UUID branchId,
         String name,
         String addressLine,
+        String district,
         String cityCode,
         String cityName,
         String countryCode,
@@ -17,7 +18,7 @@ public record BranchView(
         Instant updatedAt) {
 
     static BranchView from(Branch branch, ServiceCity city) {
-        return new BranchView(branch.getBranchId(), branch.getName(), branch.getAddressLine(), branch.getCityCode(),
+        return new BranchView(branch.getBranchId(), branch.getName(), branch.getAddressLine(), branch.getDistrict(), branch.getCityCode(),
                 city.getName(), branch.getCountryCode(), branch.getPostcode(), branch.getPhone(), branch.getVersion(),
                 branch.getCreatedAt(), branch.getUpdatedAt());
     }
