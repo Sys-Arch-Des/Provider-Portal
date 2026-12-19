@@ -13,7 +13,10 @@ import java.util.Base64;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.annotation.DirtiesContext;
 
+// Startup tests can replace Eureka's JVM-wide state after Spring caches this context.
+@DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "EUREKA_USERNAME=pp-test", "EUREKA_PASSWORD=pp-test-secret"})
 class DiscoveryAuthTest {
