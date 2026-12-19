@@ -1,6 +1,7 @@
 // Page for SRS 2.3 "Property profile". Composes the headless hooks with the
 // presentational pieces; it has no backend calls of its own (FE-L02).
 import { useCallback } from 'react';
+import { Link } from 'react-router';
 import { Button } from '../../../components/common/Button';
 import { useProfileEditor } from '../headless/useProfileEditor';
 import { useGuestPreview } from '../hooks/useGuestPreview';
@@ -19,7 +20,7 @@ export interface ProfilePageLinks {
   manageSharing: string;
 }
 
-const DEFAULT_LINKS: ProfilePageLinks = { passwordAndSignIn: '/account/password', manageSharing: '/sharing' };
+const DEFAULT_LINKS: ProfilePageLinks = { passwordAndSignIn: '/profile/password', manageSharing: '/sharing' };
 
 export interface PropertyProfilePageProps {
   links?: ProfilePageLinks;
@@ -111,7 +112,7 @@ export function PropertyProfilePage({ links = DEFAULT_LINKS, onSignOut }: Proper
             {editor.isSso ? (
               <span className="pp-muted">Signed in with {profile.ssoProvider?.toLowerCase() ?? 'SSO'}</span>
             ) : (
-              <a href={links.passwordAndSignIn}>Password and sign-in</a>
+              <Link to={links.passwordAndSignIn}>Password and sign-in</Link>
             )}
             <Button variant="link" onClick={onSignOut}>
               Sign out

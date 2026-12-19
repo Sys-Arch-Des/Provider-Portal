@@ -126,6 +126,14 @@
 
   /* Add a property and Add a room (2.4, "2.4 Add a property" and its mobile frame) */
   --pp-add-side-width: 380px;           /* side column (note, facilities), desktop */
+
+  /* Password and sign-in (2.3, "2.3 Password and sign-in" and its mobile frame) */
+  --pp-subnav-width: 220px;             /* profile side nav column, desktop */
+  --pp-subnav-gap: 48px;                /* between side nav and content, desktop */
+  --pp-subnav-selected: #efefe9;        /* current item in the profile side nav */
+  --pp-signin-content-max: 820px;       /* content column, desktop */
+  --pp-signin-row-pad: 24px;            /* top/bottom padding of the Password and Google rows */
+  --pp-signin-device-pad: 20px;         /* top/bottom padding of a device row */
 }
 
 /* Phones (<= 767px). */
@@ -135,7 +143,7 @@
 
 /* Wide screens (>= 1800px). */
 @media (min-width: 1800px) {
-  :root { --pp-content-max: 1440px; }
+  :root { --pp-content-max: 1440px; --pp-signin-content-max: 960px; }
 }
 
 body {
