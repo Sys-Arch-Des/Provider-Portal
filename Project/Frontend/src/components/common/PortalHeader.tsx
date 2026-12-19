@@ -53,7 +53,7 @@ export function PortalHeader({ propertyName, items }: PortalHeaderProps) {
   return (
     <header className="ui-header" ref={headerRef} data-menu-open={menuOpen || undefined}>
       <Link className="ui-header__brand" to="/">
-        RoomScanner <span>Partner</span>
+        RoomScanner <span>for Provider</span>
       </Link>
       <nav aria-label="Main" id={navId} ref={navRef}>
         {items.map((i) => (
