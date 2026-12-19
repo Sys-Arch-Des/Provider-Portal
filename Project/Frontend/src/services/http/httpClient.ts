@@ -1,5 +1,6 @@
 // Shared REST helper (FE-S03). Every feature service uses this class for
 // GET / POST / PUT / PATCH / DELETE. UI and hooks never call fetch directly.
+import type { SessionStore } from './sessionStore';
 
 export interface HttpErrorBody {
   code: string;
@@ -8,22 +9,38 @@ export interface HttpErrorBody {
   fieldErrors?: { field: string; message: string }[];
 }
 
-export class HttpError extends Error {
+export class ApiError extends Error {
   readonly status: number;
   readonly body: HttpErrorBody | null;
+  readonly code: string;
+  readonly retryable: boolean;
+  readonly httpStatus: number;
+  readonly fieldErrors?: HttpErrorBody['fieldErrors'];
 
   constructor(status: number, body: HttpErrorBody | null) {
     super(body?.message ?? `HTTP ${status}`);
-    this.name = 'HttpError';
+    this.name = 'ApiError';
     this.status = status;
     this.body = body;
+    this.code = body?.code ?? 'HTTP_ERROR';
+    this.retryable = body?.retryable ?? status >= 500;
+    this.httpStatus = status;
+    this.fieldErrors = body?.fieldErrors;
   }
 }
+
+// Existing feature adapters use the same error class via this name.
+export { ApiError as HttpError };
 
 export interface HttpClientConfig {
   baseUrl: string;
   /** Returns the current access token (JWE). The gateway decrypts it. */
   getAccessToken?: () => string | null | Promise<string | null>;
+  sessionStore?: SessionStore;
+  /** Renews the active session. The exchange itself must use skipAuth or a separate transport. */
+  refreshAccessToken?: () => Promise<string | null>;
+  /** The app uses this callback to navigate to sign-in when the session expires. */
+  onSessionExpired?: () => void;
 }
 
 export interface RequestOptions {
@@ -31,6 +48,8 @@ export interface RequestOptions {
   /** FormData is sent as multipart; anything else is sent as JSON. */
   body?: unknown;
   signal?: AbortSignal;
+  /** Use for public requests such as sign-in and the refresh exchange. */
+  skipAuth?: boolean;
 }
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -60,8 +79,9 @@ export class HttpClient {
 
   async request<T>(method: HttpMethod, path: string, opts: RequestOptions = {}): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json', ...opts.headers };
-    const token = await this.config.getAccessToken?.();
-    if (token) headers.Authorization = `Bearer ${token}`;
+    const { sessionStore, refreshAccessToken, onSessionExpired } = this.config;
+    const session = opts.skipAuth ? null : sessionStore?.getSession();
+    const token = session?.accessToken ?? (opts.skipAuth ? null : await this.config.getAccessToken?.());
 
     let body: BodyInit | undefined;
     if (opts.body instanceof FormData) {
@@ -71,21 +91,37 @@ export class HttpClient {
       body = JSON.stringify(opts.body);
     }
 
-    const res = await fetch(this.config.baseUrl + path, {
+    const send = (accessToken?: string | null) => fetch(this.config.baseUrl + path, {
       method,
-      headers,
+      headers: accessToken ? { ...headers, Authorization: `Bearer ${accessToken}` } : headers,
       body,
       signal: opts.signal,
     });
 
+    let res = await send(token);
+    if (res.status === 401 && sessionStore && session && token && refreshAccessToken) {
+      opts.signal?.throwIfAborted();
+      const renewed = await sessionStore.refresh(session, token, refreshAccessToken, onSessionExpired);
+      opts.signal?.throwIfAborted();
+
+      if (renewed && sessionStore.getSession() === session) {
+        const retryToken = session.accessToken;
+        res = await send(retryToken);
+        if (res.status === 401) sessionStore.expire(session, retryToken, onSessionExpired);
+      }
+    }
+
     if (!res.ok) {
       let errBody: HttpErrorBody | null = null;
       try {
-        errBody = (await res.json()) as HttpErrorBody;
+        const payload = (await res.json()) as HttpErrorBody | { error: HttpErrorBody } | null;
+        if (payload && typeof payload === 'object') {
+          errBody = 'error' in payload ? payload.error : payload;
+        }
       } catch {
         /* non-JSON error */
       }
-      throw new HttpError(res.status, errBody);
+      throw new ApiError(res.status, errBody);
     }
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
