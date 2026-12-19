@@ -2,6 +2,7 @@ package com.roomscanner.pp.room.web;
 
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.roomscanner.pp.common.error.ErrorCode;
+import com.roomscanner.pp.room.image.ImageProcessingBusyException;
 import com.roomscanner.pp.room.image.ImageStorageException;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -80,6 +81,15 @@ class ApiExceptionHandler {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .header(HttpHeaders.RETRY_AFTER, "5")
                 .body(ErrorResponse.of(ErrorCode.TEMPORARILY_UNAVAILABLE.name(), "Try again later", true));
+    }
+
+    /** Every image-processing slot is taken: protects the service's memory. */
+    @ExceptionHandler(ImageProcessingBusyException.class)
+    ResponseEntity<ErrorResponse> imagesBusy(ImageProcessingBusyException e) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, "5")
+                .body(ErrorResponse.of(ErrorCode.TEMPORARILY_UNAVAILABLE.name(),
+                        "Busy processing images, try again shortly", true));
     }
 
     /** The directory or a shard can't be reached. */

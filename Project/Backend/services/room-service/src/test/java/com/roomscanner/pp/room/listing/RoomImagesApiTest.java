@@ -1,9 +1,13 @@
 package com.roomscanner.pp.room.listing;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.roomscanner.pp.room.RoomServiceTestSupport;
+import com.roomscanner.pp.room.image.ImageProcessingBusyException;
+import com.roomscanner.pp.room.image.ImageProcessor;
 import com.roomscanner.pp.room.image.InMemoryImageStorage;
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -24,6 +28,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.util.MultiValueMap;
 
 /** PP-ROOM-S05: uploading and removing room images, with the room's version and room.upserted event. */
@@ -31,6 +36,9 @@ class RoomImagesApiTest extends RoomServiceTestSupport {
 
     @Autowired
     private InMemoryImageStorage storage;
+
+    @MockitoSpyBean
+    private ImageProcessor processor;
 
     @AfterEach
     void storageUp() {
@@ -134,6 +142,20 @@ class RoomImagesApiTest extends RoomServiceTestSupport {
         assertThat(response.getBody().at("/error/retryable").asBoolean()).isTrue();
         assertThat(count("VN", "room_image")).isZero();
         assertThat(get(alice, "/api/v1/rooms/" + room).getBody().get("version").asLong()).isEqualTo(1);
+    }
+
+    @Test
+    void whenImageProcessingIsBusyTheUploadGets503WithRetryAfter() throws IOException {
+        String room = createRoom();
+        doThrow(new ImageProcessingBusyException()).when(processor).process(any());
+
+        ResponseEntity<JsonNode> response = upload(alice, room, png(), "p.png");
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("5");
+        assertThat(response.getBody().at("/error/retryable").asBoolean()).isTrue();
+        assertThat(storage.files).isEmpty();
+        assertThat(count("VN", "room_image")).isZero();
     }
 
     @Test

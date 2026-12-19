@@ -1,5 +1,6 @@
 package com.roomscanner.pp.room.image;
 
+import com.luciad.imageio.webp.WebPReadParam;
 import com.roomscanner.pp.room.web.RoomServiceException;
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -11,8 +12,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Iterator;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
@@ -25,6 +29,10 @@ import org.springframework.stereotype.Component;
  * the photo is turned upright from its EXIF orientation, and it is drawn again into a new image, so no
  * metadata (EXIF, GPS, camera) is kept. The result is a WebP at most {@code width} px wide and a WebP
  * thumbnail {@code thumbWidth} px wide. A smaller photo is not enlarged.
+ *
+ * <p>Memory: a 10 MB file can hold a 50-megapixel image, about 200 MB once decoded. So the image is decoded
+ * already shrunk, to about twice the stored width and never more than {@link #DECODE_BUDGET_PIXELS}, and at
+ * most {@code maxConcurrent} uploads are processed at once; the next one waits {@code busyWait}, then gets 503.
  */
 @Component
 public class ImageProcessor {
@@ -32,10 +40,16 @@ public class ImageProcessor {
     /** Refuses images that would take too much memory to decode, for example a crafted 50000 x 50000 PNG. */
     static final long MAX_PIXELS = 50_000_000L;
 
+    /** The most pixels one upload is decoded to: about 32 MB as RGB. A 6000 x 4000 photo becomes 3000 x 2000. */
+    static final long DECODE_BUDGET_PIXELS = 8_000_000L;
+
     private final RoomImageProperties properties;
+    /** Package-private so tests can take the permits and see the busy answer. */
+    final Semaphore permits;
 
     public ImageProcessor(RoomImageProperties properties) {
         this.properties = properties;
+        this.permits = new Semaphore(properties.maxConcurrent(), true);
         ImageIO.setUseCache(false); // work in memory, no temporary files
     }
 
@@ -50,15 +64,43 @@ public class ImageProcessor {
         if (type == null) {
             throw RoomServiceException.invalid("Use a JPEG, PNG or WebP image");
         }
-        BufferedImage decoded = decode(upload);
-        BufferedImage upright = type == ImageType.JPEG ? ExifOrientation.apply(decoded, ExifOrientation.read(upload))
-                : decoded;
-        BufferedImage image = scaleToWidth(upright, properties.width());
-        BufferedImage thumb = scaleToWidth(image, properties.thumbWidth());
-        return new Processed(encode(image), encode(thumb));
+        acquire();
+        try {
+            int orientation = type == ImageType.JPEG ? ExifOrientation.read(upload) : 1;
+            BufferedImage decoded = decode(upload, type, orientation);
+            BufferedImage upright = ExifOrientation.apply(decoded, orientation);
+            BufferedImage image = scaleToWidth(upright, properties.width());
+            BufferedImage thumb = scaleToWidth(image, properties.thumbWidth());
+            return new Processed(encode(image), encode(thumb));
+        } finally {
+            permits.release();
+        }
     }
 
-    private static BufferedImage decode(byte[] upload) {
+    private void acquire() {
+        try {
+            if (!permits.tryAcquire(properties.busyWait().toMillis(), TimeUnit.MILLISECONDS)) {
+                throw new ImageProcessingBusyException();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ImageProcessingBusyException();
+        }
+    }
+
+    /**
+     * Every n-th pixel in each direction is read, so the decoded image is about twice the stored width
+     * (once turned upright) and within the budget. 1 for a photo that is small already.
+     */
+    int sampleStep(int width, int height, int orientation) {
+        int uprightWidth = orientation >= 5 ? height : width;
+        int forWidth = Math.max(1, uprightWidth / (2 * properties.width()));
+        int forBudget = (int) Math.ceil(Math.sqrt((double) width * height / DECODE_BUDGET_PIXELS));
+        return Math.max(forWidth, Math.max(1, forBudget));
+    }
+
+    /** Package-private for tests: the image as decoded, before it is turned and scaled. */
+    BufferedImage decode(byte[] upload, ImageType type, int orientation) {
         try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(upload))) {
             Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
             if (!readers.hasNext()) {
@@ -67,11 +109,27 @@ public class ImageProcessor {
             ImageReader reader = readers.next();
             try {
                 reader.setInput(in, true, true);
-                long pixels = (long) reader.getWidth(0) * reader.getHeight(0);
-                if (pixels > MAX_PIXELS) {
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                if ((long) width * height > MAX_PIXELS) {
                     throw RoomServiceException.invalid("The image is too large: use one under 50 megapixels");
                 }
-                return reader.read(0);
+                int step = sampleStep(width, height, orientation);
+                ImageReadParam param;
+                if (type == ImageType.WEBP) {
+                    // The WebP reader ignores source subsampling; libwebp scales while decoding instead.
+                    WebPReadParam webp = new WebPReadParam();
+                    if (step > 1) {
+                        webp.setUseScaling(true);
+                        webp.setScaledWidth(Math.max(1, width / step));
+                        webp.setScaledHeight(Math.max(1, height / step));
+                    }
+                    param = webp;
+                } else {
+                    param = reader.getDefaultReadParam();
+                    param.setSourceSubsampling(step, step, 0, 0);
+                }
+                return reader.read(0, param);
             } finally {
                 reader.dispose();
             }
