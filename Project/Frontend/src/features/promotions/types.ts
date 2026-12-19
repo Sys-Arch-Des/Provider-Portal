@@ -8,7 +8,10 @@ export type PackageStatus = 'DRAFT' | 'ACTIVE' | 'CANCELLED';
 export interface DiscountPackage {
   packageId: string;
   name: string;
-  /** Percent off for Premium members: more than 0, up to 100, at most two decimals. */
+  /**
+   * Percent off for Premium members, more than 0, at most two decimals. A new or draft package gives at most
+   * MAX_DISCOUNT_PERCENT; an ended package may keep an older, higher percentage.
+   */
   discountPercent: number;
   status: PackageStatus;
   createdAt: string;
@@ -37,3 +40,6 @@ export interface PackageInput {
   name: string;
   discountPercent: number;
 }
+
+/** Highest discount a package may give (D23 in PP contract v0.6.1, agreed with CP). */
+export const MAX_DISCOUNT_PERCENT = 90;

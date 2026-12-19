@@ -4,7 +4,7 @@ Premium discount packages and the package each room uses.
 
 | Table | Purpose |
 |---|---|
-| `discount_package` | Name, percentage (more than 0, at most 100, two decimals), status `DRAFT`, `ACTIVE` or `CANCELLED`. Ending a package sets `CANCELLED` and keeps the row, so old quotes can still find it. |
+| `discount_package` | Name, percentage (more than 0, at most 90, two decimals; D23 in PP contract v0.6.1; an ended package may keep an older, higher percentage), status `DRAFT`, `ACTIVE` or `CANCELLED`. Ending a package sets `CANCELLED` and keeps the row, so old quotes can still find it. |
 | `room_policy` | `room_id` is the primary key, so each room has at most one package. `(package_id, provider_id)` is a composite FK to `discount_package`, so a room can only use a package of the same provider. |
 
 Schema: `src/main/resources/db/migration` (Flyway). Hibernate only validates it. `V2` adds the `DRAFT` status (M2-15).
@@ -27,7 +27,7 @@ Reached through the Gateway on `/api/v1/discounts/**`. Every request needs the `
 
 | Status | When |
 |---|---|
-| `400 VALIDATION_ERROR` | Empty name, name over 100 characters, percentage not in (0, 100] or with more than two decimals |
+| `400 VALIDATION_ERROR` | Empty name, name over 100 characters, percentage not in (0, 90] or with more than two decimals |
 | `401 UNAUTHORIZED` | No `X-Provider-Id` header |
 | `403 FORBIDDEN` | The package or the room belongs to another provider |
 | `404 NOT_FOUND` | No such package, or the room has no package to remove |

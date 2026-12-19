@@ -25,6 +25,8 @@ export default defineConfig(({ mode }) => {
       environment: 'jsdom',
       setupFiles: ['./src/test/setup.ts'],
       include: ['src/**/*.test.{ts,tsx}'],
+      // Dates in tests read the same on every machine and in CI ("1 Dec 2026"), whatever its time zone.
+      env: { TZ: 'UTC' },
     },
   }
 })

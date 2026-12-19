@@ -91,13 +91,27 @@ class DiscountSchemaTest {
     }
 
     @Test
-    void percentMustBeAboveZeroAndAtMostOneHundred() {
-        for (String percent : new String[] {"0", "120"}) {
+    void percentMustBeAboveZeroAndAtMostNinety() {
+        for (String percent : new String[] {"0", "90.01", "120"}) {
             assertThatThrownBy(() -> jdbc.update(
                     "INSERT INTO discount_package (package_id, provider_id, name, discount_percent) VALUES (?, ?, 'Bad', ?)",
                     UUID.randomUUID(), providerA, new BigDecimal(percent)))
                     .isInstanceOf(DataIntegrityViolationException.class);
         }
+        jdbc.update(
+                "INSERT INTO discount_package (package_id, provider_id, name, discount_percent) VALUES (?, ?, 'Edge', ?)",
+                UUID.randomUUID(), providerA, new BigDecimal("90"));
+    }
+
+    @Test
+    void anEndedPackageMayKeepAnOlderHigherPercentage() {
+        UUID id = UUID.randomUUID();
+        jdbc.update(
+                "INSERT INTO discount_package (package_id, provider_id, name, discount_percent, status, cancelled_at)"
+                        + " VALUES (?, ?, 'Old', ?, 'CANCELLED', now())",
+                id, providerA, new BigDecimal("100"));
+
+        assertThat(packageRepository.findById(id).orElseThrow().getDiscountPercent()).isEqualByComparingTo("100");
     }
 
     @Test
