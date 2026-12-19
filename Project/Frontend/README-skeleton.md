@@ -70,10 +70,14 @@ src/
       PortalHeader.tsx      #   header nav + phone burger menu; active link from the route
       MobileTabBar.tsx      #   phone tab bar
       PageHeading.tsx       #   page title, and PagePlaceholder for pages not built yet
+      ConfirmDialog.tsx     #   confirm dialog (+ .test.tsx), renders useConfirmDialog
+      Toast.tsx             #   ToastProvider (in app/AppProviders) + useToast() (+ .test.tsx)
     headless/               # FE-U01 common headless: behaviour + ARIA, no markup
       useTextField.ts       #   label/input/error ids and aria wiring
       useChoiceGroup.ts     #   radiogroup with roving tabindex + arrow keys (+ .test.tsx)
       useFilePicker.ts      #   hidden file input, type/size checks, open()
+      useConfirmDialog.ts   #   open/close, focus trap, optional reason, returns a promise (+ .test.tsx)
+      useToastQueue.ts      #   toast ids, auto-dismiss timers, max shown at once
   features/
     profile/                # SRS 2.3
       types.ts              # API shapes (ProfileView, ProfilePatchRequest, ...) and constants
@@ -92,6 +96,39 @@ src/
   stores/                   # FE-L05 global state; empty for now (profile needs none)
   test/setup.ts             # Vitest setup (Testing Library cleanup, scrollTo stub)
 ```
+
+## Confirm dialog and toasts (M2-16)
+
+Shared by "End a promotion" (2.8), cancel booking (2.6) and archive room (2.4):
+
+```tsx
+import { useConfirmDialog } from '../components/headless/useConfirmDialog';
+import { ConfirmDialog } from '../components/common/ConfirmDialog';
+import { useToast } from '../components/common/Toast';
+
+const dialog = useConfirmDialog();
+const toast = useToast();
+
+async function onEnd() {
+  const result = await dialog.confirm({
+    title: 'End this promotion?',
+    message: 'Rooms lose the discount for new quotes. Quotes already made keep it.',
+    confirmLabel: 'End promotion',
+    tone: 'danger',                                  // alertdialog + danger button
+    reason: { label: 'Reason', required: false },    // optional text box; comes back trimmed as result.reason
+  });
+  if (!result.confirmed) return;
+  await endPromotion(result.reason);
+  toast.show({ message: 'Promotion ended', tone: 'ok' });
+}
+
+return <><button onClick={onEnd}>End</button><ConfirmDialog dialog={dialog} /></>;
+```
+
+- Focus moves to the reason box, or to Cancel; Tab stays inside; Escape, Cancel or a click on the backdrop resolve `{ confirmed: false }`; focus returns to the button that opened it.
+- `reason: { label, required, hint }`: a required box shows "(required)" in red, the hint sits under it (Figma 2.6 Cancel booking). Extra content, such as the "When" chips of 2.8 End a promotion, goes in as children: `<ConfirmDialog dialog={dialog}>…</ConfirmDialog>`.
+- `toast.show({ message, tone: 'info' | 'ok' | 'danger', durationMs, action })`: closes after 5 s; `durationMs: 0` keeps it and adds an "OK" link; at most 3 at once. A danger toast is announced as an alert.
+- Styles follow Figma "Style E/Dialog" (4:72) and "Style E/Toast" (4:69): `components/common/ui.css` (`.ui-dialog*`, `.ui-toast*`).
 
 Import rules (2.5/2.6 design doc §5), enforced by `no-restricted-imports` in `eslint.config.js`, test files included:
 

@@ -20,6 +20,7 @@
   --e-ok-tint: #eef6ef;         /* success background */
   --e-warn-tint: #fbf5e5;       /* warning background */
   --e-danger: #a33326;
+  --e-scrim: #121211;           /* dialog scrim, shown at 45 % */
   --e-terrace: #c7a96a;         /* illustration / photo placeholder palette */
   --e-sky: #5f9fd8;
   --e-field2: #697030;
@@ -39,6 +40,7 @@
 
   /* Funnel Display */
   --e-type-title-size: 42px;      --e-type-title-line: 1;      --e-type-title-tracking: -0.035em;
+  --e-type-dialog-title-size: 30px; --e-type-dialog-title-line: 1.1; --e-type-dialog-title-tracking: -0.02em;
   --e-type-row-date-size: 30px;   --e-type-row-date-line: 1.1; --e-type-row-date-tracking: -0.02em;
   /* Funnel Sans */
   --e-type-body-size: 16px;       --e-type-body-line: 1.45;
@@ -89,6 +91,7 @@
   /* Shape and depth */
   --pp-radius: var(--e-radius-control);
   --pp-shadow-menu: 0 12px 24px rgba(22, 22, 22, 0.08);
+  --pp-backdrop: color-mix(in srgb, var(--e-scrim) 45%, transparent); /* Figma Scrim: e-scrim at 45 % */
 
   /* Spacing */
   --pp-space-xs: var(--e-space-xs);
@@ -107,6 +110,22 @@
   --pp-topbar-height: 64px;             /* Figma desktop; 56px on phones, see below */
   --pp-tabbar-height: 64px;             /* phone tab bar, without the iOS home-indicator inset */
   --pp-card-padding: 14px 16px;
+
+  /* Edit room page (2.4, "2.4 Edit a room" and its mobile frame) */
+  --pp-edit-side-width: 320px;          /* photos and facilities column, desktop */
+  --pp-edit-layout-gap: 48px;           /* between form and side column, desktop */
+  --pp-edit-layout-gap-stacked: 32px;   /* between form and side column, one column */
+  --pp-edit-page-top: 24px;
+  --pp-edit-page-bottom: 64px;
+  --pp-edit-title-size-phone: 34px;
+  --pp-edit-photo-aspect: 1 / 1.1;      /* photo tiles */
+  --pp-photo-remove-size: 28px;         /* round remove button on a photo tile */
+  --pp-edit-field-gap: 20px;            /* between field rows */
+  --pp-edit-section-gap: 32px;          /* between photos and facilities */
+  --pp-tight-gap: 10px;                 /* photo grid, action buttons, hint under photos */
+
+  /* Add a property and Add a room (2.4, "2.4 Add a property" and its mobile frame) */
+  --pp-add-side-width: 380px;           /* side column (note, facilities), desktop */
 }
 
 /* Phones (<= 767px). */

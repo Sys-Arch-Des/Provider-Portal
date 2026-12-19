@@ -60,9 +60,9 @@ After the cause is fixed, apply an event again by sending its `payload` to `pp.r
 
 ## Known limits
 
-- **A booking-service that is new (or has an empty directory) learns only the rooms whose events Kafka still has.** `pp.room.events` is keyed by `roomId`, so it should be created with `cleanup.policy=compact` (the latest event of every room is kept for ever); `compose.yaml` does this. Whoever creates the topic on Machine 4 needs to do the same. Without it, a room that has not changed for longer than the retention is missing until it is edited.
+- **A booking-service that is new (or has an empty directory) learns only the rooms whose events Kafka still has.** `pp.room.events` is keyed by `roomId`, so it should be created with `cleanup.policy=compact` (the latest event of every room is kept for ever); `compose.yaml` does this. Whoever creates the topic on Machine 4 needs to do the same. Without it, a room that has not changed for longer than the retention is missing until it is edited. `--create --if-not-exists` does not change a topic that already exists, so an existing topic keeps its old retention; switch it on with `kafka-configs.sh --bootstrap-server <broker> [--command-config <file>] --alter --entity-type topics --entity-name pp.room.events --add-config cleanup.policy=compact`.
 - **An archived room stays bookable.** The Room Service's archive event is not handled yet (its type is not defined in the Room Service README); it comes with the PP-08 task.
 - **An existing Postgres volume has no booking databases.** The init script runs only when a volume is created. Without deleting the volume, create them once:
-  `docker exec provider-portal-postgres-1 psql -U pp -c 'CREATE DATABASE booking_directory' -c 'CREATE DATABASE booking_shard_1' -c 'CREATE DATABASE booking_shard_2'`
+  `docker exec provider-portal-postgres-1 psql -U pp -d postgres -c 'CREATE DATABASE booking_directory' -c 'CREATE DATABASE booking_shard_1' -c 'CREATE DATABASE booking_shard_2'`
 
 `compose.yaml` runs a local Kafka as a stand-in for Machine 4. `Project/Infra` runs the same service with three databases (`booking_directory`, `booking_shard_1`, `booking_shard_2`) on its one PostgreSQL server; they are created when the postgres volume is first created, so recreate the volume after pulling this change.

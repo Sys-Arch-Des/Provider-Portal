@@ -35,16 +35,18 @@ describe('RoomsPage', () => {
     expect(tab.getAttribute('aria-selected')).toBe('true');
   });
 
-  it('shows the facilities of the room being pointed at', async () => {
+  it('shows the facilities of the room being pointed at, read-only', async () => {
     const user = userEvent.setup();
     renderPage();
 
     const first = await screen.findByRole('complementary', { name: 'Deluxe Double summary' });
-    expect(within(first).getByRole('link', { name: 'Kitchen (off)' })).toBeTruthy();
+    expect(within(first).getByText('Kitchen').textContent).toBe('Kitchen (off)');
+    // Only "+ Add" links to the edit page; the facilities are not links.
+    expect(within(first).getAllByRole('link').map((l) => l.textContent)).toEqual(['+ Add']);
 
     await user.hover(screen.getByRole('link', { name: /River View Double.*sleeps 2/ }));
     const second = screen.getByRole('complementary', { name: 'River View Double summary' });
-    expect(within(second).getByRole('link', { name: 'Kitchen (on)' })).toBeTruthy();
+    expect(within(second).getByText('Kitchen').textContent).toBe('Kitchen (on)');
   });
 
   it('does not invent booked nights when there are none to show', async () => {
@@ -68,7 +70,9 @@ describe('RoomsPage', () => {
 
     const archive = await screen.findByRole('region', { name: 'Archived rooms' });
     expect(within(archive).getByText('Attic Twin')).toBeTruthy();
-    expect(within(archive).queryByRole('link')).toBeNull();
+    // The only way in is the read-only details page, never the edit page.
+    const links = within(archive).getAllByRole('link');
+    expect(links.map((l) => [l.textContent, l.getAttribute('href')])).toEqual([['View details', '/rooms/archived/attic-twin']]);
 
     await user.click(screen.getByRole('tab', { name: /Old Town/ }));
     expect(screen.getByText('No archived rooms in this property.')).toBeTruthy();
@@ -81,8 +85,51 @@ describe('RoomsPage', () => {
     expect(screen.getByText('Archived rooms are not available right now.')).toBeTruthy();
   });
 
+  it('says so when the properties cannot be loaded, and shows the rooms after Try again', async () => {
+    const user = userEvent.setup();
+    const mock = createMockRoomService(0);
+    let down = true;
+    renderPage({ listBranches: () => (down ? Promise.reject(new Error('503')) : mock.listBranches()) });
+
+    expect((await screen.findByRole('alert')).textContent).toBe('We could not load your rooms.');
+    expect(screen.queryByRole('tab')).toBeNull();
+
+    down = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('link', { name: /Deluxe Double.*sleeps/ })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps the other properties when one fails, and loads it again on Try again', async () => {
+    const user = userEvent.setup();
+    const mock = createMockRoomService(0);
+    let down = true;
+    renderPage({ listRooms: (id) => (down && id === 'old-town' ? Promise.reject(new Error('503')) : mock.listRooms(id)) });
+
+    expect(await screen.findByRole('link', { name: /Deluxe Double.*sleeps/ })).toBeTruthy();
+    await user.click(screen.getByRole('tab', { name: /Old Town/ }));
+    expect((await screen.findByRole('alert')).textContent).toBe('We could not load the rooms of this property.');
+
+    await user.click(screen.getByRole('tab', { name: /Riverside/ }));
+    expect(screen.getByRole('link', { name: /Deluxe Double.*sleeps/ })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    down = false;
+    await user.click(screen.getByRole('tab', { name: /Old Town/ }));
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('link', { name: /Courtyard Twin.*sleeps 2/ })).toBeTruthy();
+  });
+
   it('says so when the provider has no properties', async () => {
     renderPage({ listBranches: async () => [] });
     expect(await screen.findByText(/You have no properties yet/)).toBeTruthy();
+  });
+
+  it('opens the details of an archived room', async () => {
+    const user = userEvent.setup();
+    const router = renderPage();
+
+    await user.click(await screen.findByRole('link', { name: 'View details of Attic Twin' }));
+    expect(router.state.location.pathname).toBe('/rooms/archived/attic-twin');
   });
 });

@@ -18,7 +18,7 @@ spring:
             - id: room-service
               uri: lb://room-service
               predicates:
-                - Path=/api/v1/branches/**,/api/v1/rooms/**
+                - Path=/api/v1/branches/**,/api/v1/rooms/**,/api/v1/cities/**
             - id: search-service
               uri: lb://search-service
               predicates:

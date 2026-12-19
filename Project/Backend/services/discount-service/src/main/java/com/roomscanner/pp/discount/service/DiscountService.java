@@ -3,6 +3,7 @@ package com.roomscanner.pp.discount.service;
 import com.roomscanner.pp.discount.domain.DiscountPackage;
 import com.roomscanner.pp.discount.domain.PackageStatus;
 import com.roomscanner.pp.discount.domain.RoomPolicy;
+import com.roomscanner.pp.discount.messaging.DiscountQuote;
 import com.roomscanner.pp.discount.repository.DiscountPackageRepository;
 import com.roomscanner.pp.discount.repository.RoomPolicyRepository;
 import java.math.BigDecimal;
@@ -118,6 +119,24 @@ public class DiscountService {
             }
             throw DiscountException.notFound("This room has no package");
         }
+    }
+
+    // ---- Quote lookup (Kafka, PP-08) ----
+
+    /**
+     * The package and percentage Booking freezes into a quote for this room. No discount when the room has no
+     * package, when its package is not ACTIVE, or when the room's policy belongs to another provider than the one
+     * Booking quotes for: one provider's percentage is never applied to another provider's room.
+     * Premium eligibility (CP-04) and the amounts are Booking's job.
+     */
+    @Transactional(readOnly = true)
+    public DiscountQuote quoteDiscount(UUID providerId, UUID roomId) {
+        return policies.findById(roomId)
+                .filter(policy -> policy.getProviderId().equals(providerId))
+                .flatMap(policy -> packages.findById(policy.getPackageId()))
+                .filter(DiscountPackage::isActive)
+                .map(pkg -> new DiscountQuote(roomId, providerId, pkg.getPackageId(), pkg.getDiscountPercent()))
+                .orElseGet(() -> DiscountQuote.none(roomId, providerId));
     }
 
     // ---- Helpers ----

@@ -40,7 +40,8 @@ export function RoomsOverviewPage() {
           <Link className="ui-btn ui-btn--secondary" to="/rooms/properties/new">
             Add a property
           </Link>
-          <Link className="ui-btn ui-btn--primary" to="/rooms/new">
+          <Link className="ui-btn ui-btn--primary"
+            to={open ? `/rooms/new?property=${encodeURIComponent(open.branch.branchId)}` : '/rooms/new'}>
             Add a room
           </Link>
         </div>

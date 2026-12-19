@@ -1,5 +1,7 @@
 // Deleted rooms of one property. Read-only: an archived room can be viewed but not changed (PP-ROOM-S04).
+// "View details" opens the room as it was when archived.
 import { useId } from 'react';
+import { Link } from 'react-router';
 import { formatMoney } from '../../../utils/money';
 import { ROOM_TYPE_LABELS, type ArchivedRoomView } from '../types';
 import { formatDate } from './roomText';
@@ -22,6 +24,10 @@ export function ArchivedRooms({ rooms }: { rooms: ArchivedRoomView[] | null }) {
                 {ROOM_TYPE_LABELS[room.roomType]} · {formatMoney(room.pricePerNight)} per night · archived{' '}
                 {formatDate(room.archivedAt)}
               </span>
+              <Link className="ui-btn ui-btn--secondary rm-archive__view" to={`/rooms/archived/${encodeURIComponent(room.roomId)}`}
+                aria-label={`View details of ${room.name}`}>
+                View details
+              </Link>
             </li>
           ))}
         </ul>

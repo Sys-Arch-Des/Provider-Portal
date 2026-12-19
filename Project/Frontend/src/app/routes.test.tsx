@@ -49,11 +49,12 @@ describe('app routes', () => {
   it.each([
     ['/rooms/new', 'Add a room'],
     ['/rooms/properties/new', 'Add a property'],
-    ['/rooms/42/edit', 'Edit room'],
-  ])('has a placeholder at %s and keeps Rooms highlighted', async (path, title) => {
+    // The edit page loads the room from the mock service and shows its name.
+    ['/rooms/deluxe-double/edit', 'Deluxe Double'],
+  ])('opens %s and keeps Rooms highlighted', async (path, title) => {
     renderAt(path);
 
-    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: title }, { timeout: 3000 })).toBeTruthy();
     expect(within(mainNav()).getByRole('link', { name: 'Rooms' }).getAttribute('aria-current')).toBe('page');
   });
 

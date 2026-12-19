@@ -2,6 +2,8 @@ package com.roomscanner.pp.room.web;
 
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.roomscanner.pp.common.error.ErrorCode;
+import com.roomscanner.pp.room.image.ImageProcessingBusyException;
+import com.roomscanner.pp.room.image.ImageStorageException;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,6 +17,8 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /** Turns errors into {@link ErrorResponse} with the right status. */
@@ -56,6 +60,36 @@ class ApiExceptionHandler {
             return badRequest(mapping.getPath().get(0).getFieldName() + " is not valid");
         }
         return badRequest("Request body is not valid JSON");
+    }
+
+    /** Larger than spring.servlet.multipart.max-file-size, refused before the service sees it. */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    ResponseEntity<ErrorResponse> uploadTooLarge(MaxUploadSizeExceededException e) {
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+                .body(ErrorResponse.of("IMAGE_TOO_LARGE", "The image is too large", false));
+    }
+
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    ResponseEntity<ErrorResponse> missingPart(MissingServletRequestPartException e) {
+        return badRequest(e.getRequestPartName() + " is required");
+    }
+
+    /** Object storage can't be reached: nothing was saved, so the upload can be tried again. */
+    @ExceptionHandler(ImageStorageException.class)
+    ResponseEntity<ErrorResponse> storageDown(ImageStorageException e) {
+        log.error("Room image storage is unavailable", e);
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, "5")
+                .body(ErrorResponse.of(ErrorCode.TEMPORARILY_UNAVAILABLE.name(), "Try again later", true));
+    }
+
+    /** Every image-processing slot is taken: protects the service's memory. */
+    @ExceptionHandler(ImageProcessingBusyException.class)
+    ResponseEntity<ErrorResponse> imagesBusy(ImageProcessingBusyException e) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, "5")
+                .body(ErrorResponse.of(ErrorCode.TEMPORARILY_UNAVAILABLE.name(),
+                        "Busy processing images, try again shortly", true));
     }
 
     /** The directory or a shard can't be reached. */

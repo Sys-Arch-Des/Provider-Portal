@@ -72,6 +72,38 @@ class BranchAndRoomApiTest extends RoomServiceTestSupport {
     }
 
     @Test
+    void createsABranchFromTheAddAPropertyFormWithoutPostcodeOrPhone() {
+        Map<String, Object> body = Map.of("name", "Lotus Riverside, Old Town", "addressLine", "Tran Phu Street",
+                "district", " Minh An ", "cityCode", "da-nang");
+
+        ResponseEntity<JsonNode> created = post(alice, "/api/v1/branches", body);
+
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(created.getBody().get("district").asText()).isEqualTo("Minh An");
+        assertThat(created.getBody().get("countryCode").asText()).isEqualTo("VN");
+        assertThat(created.getBody().get("postcode").isNull()).isTrue();
+        assertThat(created.getBody().get("phone").isNull()).isTrue();
+    }
+
+    @Test
+    void rejectsAPhoneThatIsNotOne() {
+        Map<String, Object> body = branchIn("hcmc");
+        body.put("phone", "call me");
+
+        assertThat(post(alice, "/api/v1/branches", body).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void listsTheCitiesOfTheSubregionByCountryAndName() {
+        ResponseEntity<JsonNode> response = get(null, "/api/v1/cities");
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).extracting(city -> city.get("cityCode").asText())
+                .containsExactly("chicago", "los-angeles", "new-york", "da-nang", "hanoi", "hcmc");
+        assertThat(response.getBody().get(3).get("currency").asText()).isEqualTo("VND");
+    }
+
+    @Test
     void rejectsACityOutsideTheSubregionAndSavesNothing() {
         ResponseEntity<JsonNode> response = post(alice, "/api/v1/branches", branchIn("paris"));
 

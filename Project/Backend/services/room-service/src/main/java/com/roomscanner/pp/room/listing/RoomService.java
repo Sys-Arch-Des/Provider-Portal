@@ -67,12 +67,18 @@ public class RoomService {
     }
 
     public RoomView get(UUID providerId, UUID roomId) {
+        Route route = requireOwned(providerId, roomId);
+        return shards.read(route.countryCode(),
+                () -> rooms.findById(roomId).map(RoomView::from).orElseThrow(RoomService::notFound));
+    }
+
+    /** The room's route; 404 when there is no such live room, 403 when it is another provider's. */
+    Route requireOwned(UUID providerId, UUID roomId) {
         Route route = directory.findRoom(roomId).orElseThrow(RoomService::notFound);
         if (!route.providerId().equals(providerId)) {
             throw RoomServiceException.forbidden("This room belongs to another provider");
         }
-        return shards.read(route.countryCode(),
-                () -> rooms.findById(roomId).map(RoomView::from).orElseThrow(RoomService::notFound));
+        return route;
     }
 
     private Set<String> knownAmenities(Set<String> requested) {
@@ -87,7 +93,7 @@ public class RoomService {
         return requested;
     }
 
-    private static RoomServiceException notFound() {
+    static RoomServiceException notFound() {
         return RoomServiceException.notFound("Room not found");
     }
 }

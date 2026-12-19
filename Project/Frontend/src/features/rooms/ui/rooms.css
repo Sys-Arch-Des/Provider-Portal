@@ -54,6 +54,8 @@
 .rm-archive__rows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--pp-border-subtle); }
 .rm-archive__rows li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px var(--pp-space-md); padding: 14px 0; border-bottom: 1px solid var(--pp-border-subtle); }
 .rm-archive__name { color: var(--pp-ink); font-weight: 500; overflow-wrap: anywhere; }
+.rm-archive__rows li { align-items: center; }
+.rm-archive__view { flex: none; margin-left: auto; }
 .rm-archive__note { margin: 0; font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-ink-soft); }
 
 /* Summary of one room. */

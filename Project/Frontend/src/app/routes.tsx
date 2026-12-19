@@ -5,6 +5,7 @@ import { BookingsPage } from '../pages/BookingsPage';
 import { GuestViewPage } from '../pages/GuestViewPage';
 import { RoomsPage } from '../pages/RoomsPage';
 import { RoomEditPage } from '../pages/RoomEditPage';
+import { ArchivedRoomPage } from '../pages/ArchivedRoomPage';
 import { RoomNewPage } from '../pages/RoomNewPage';
 import { PropertyNewPage } from '../pages/PropertyNewPage';
 import { SearchPage } from '../pages/SearchPage';
@@ -26,6 +27,7 @@ export const routes: RouteObject[] = [
       { path: 'rooms/new', element: <RoomNewPage /> },
       { path: 'rooms/properties/new', element: <PropertyNewPage /> },
       { path: 'rooms/:roomId/edit', element: <RoomEditPage /> },
+      { path: 'rooms/archived/:roomId', element: <ArchivedRoomPage /> },
       { path: 'search', element: <SearchPage /> },
       { path: 'reviews', element: <ReviewsPage /> },
       { path: 'promotions', element: <PromotionsPage /> },
