@@ -33,6 +33,16 @@ public class RoomServiceException extends RuntimeException {
                 "City " + cityCode + " is not one of the agreed cities");
     }
 
+    public static RoomServiceException imageTooLarge(long maxBytes) {
+        return new RoomServiceException(HttpStatus.PAYLOAD_TOO_LARGE, "IMAGE_TOO_LARGE",
+                "The image must be " + (maxBytes / (1024 * 1024)) + " MB or smaller");
+    }
+
+    public static RoomServiceException imageLimitReached(int maxPerRoom) {
+        return new RoomServiceException(HttpStatus.CONFLICT, "IMAGE_LIMIT_REACHED",
+                "A room can have at most " + maxPerRoom + " images");
+    }
+
     public HttpStatus getStatus() {
         return status;
     }

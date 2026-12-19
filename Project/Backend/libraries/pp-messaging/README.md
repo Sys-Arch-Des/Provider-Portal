@@ -99,27 +99,22 @@ Turn it on with `pp.messaging.outbox.enabled=true` (single database). The tables
 
 ### A sharded service (room, booking)
 
-The outbox row must be in the **shard** that holds the change, so a sharded service has one outbox per shard and wires it itself (leave `outbox.enabled` off: a routing `DataSource` must not get a default relay):
+The outbox row must be in the **shard** that holds the change, so a sharded service has one outbox per shard. Leave `outbox.enabled` off and declare one `OutboxShards` bean: `PpMessagingShardedOutboxAutoConfiguration` does the rest.
 
 ```java
-@Configuration
-class RoomOutbox {
-    @Bean Map<ShardId, OutboxWriter> outboxWriters(Map<ShardId, DataSource> shards, EnvelopeCodec codec) {
-        shards.values().forEach(MessagingSchema::migrate);                    // tables in every shard
-        return mapOf(shards, ds -> new OutboxWriter(new JdbcTemplate(ds), codec));
-    }
-
-    @Bean OutboxRelayScheduler outboxRelays(Map<ShardId, DataSource> shards, EnvelopeSender sender) {
-        List<OutboxRelay> relays = shards.values().stream()
-                .map(ds -> new OutboxRelay(new JdbcTemplate(ds), new TransactionTemplate(new DataSourceTransactionManager(ds)),
-                        sender, 100, Duration.ofSeconds(10)))
-                .toList();
-        return new OutboxRelayScheduler(relays, Duration.ofMillis(500));      // each relay gets its own thread
-    }
+@Bean
+OutboxShards outboxShards(ShardRoutingDataSource routing, RoomDatabases databases) {
+    return new OutboxShards(routing, databases.shards());   // routing DataSource + every shard by key
 }
 ```
 
-Use the writer of the shard the change is in, inside that shard's transaction. A writer used inside a transaction on another database is refused. One shard failing does not stop the others.
+From that bean the library:
+
+- creates the outbox and inbox tables in every shard (`pp.messaging.outbox.migrate-schema`, default `true`);
+- builds one `OutboxWriter` over the routing DataSource, so the row is written in the transaction and shard of the change;
+- builds one `OutboxRelay` per shard, all in one `OutboxRelayScheduler`, each on its own thread. `poll-interval`, `batch-size` and `send-timeout` apply to every relay.
+
+Inject `OutboxWriter` and call it inside the shard's transaction. A writer used outside a transaction is refused. One shard failing does not stop the others.
 
 ## Receive once (inbox)
 

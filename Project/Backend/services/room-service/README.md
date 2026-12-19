@@ -17,41 +17,56 @@ Owns the provider's branches and rooms, and publishes every change on `pp.room.e
 
 ## REST API
 
-Through the Gateway. Every request needs `X-Provider-Id` (a UUID, set by the Gateway). Editing and archiving come in Sprint 2.
+Through the Gateway. Every request needs `X-Provider-Id` (a UUID, set by the Gateway). Editing and archiving a room are not built yet (archiving waits for Booking Service's active-booking check, PP-ROOM-S04); archived rooms can be read.
 
 | Method and path | Body | Result |
 |---|---|---|
-| `POST /api/v1/branches` | `{ name, addressLine, cityCode, postcode, phone }` | `201`. The country comes from the city |
+| `POST /api/v1/branches` | `{ name, addressLine, district?, cityCode, postcode?, phone? }` | `201`. The country comes from the city |
 | `GET /api/v1/branches` | | My branches, newest first |
 | `GET /api/v1/branches/{branchId}` | | One branch |
 | `POST /api/v1/branches/{branchId}/rooms` | `{ name, description?, roomType, maxGuests, quantity, pricePerNightMinor, availableFrom?, availableUntil?, bookable?, amenities? }` | `201`. The currency comes from the city |
 | `GET /api/v1/branches/{branchId}/rooms` | | The branch's rooms, newest first |
-| `GET /api/v1/rooms/{roomId}` | | One room with its amenities and images |
+| `GET /api/v1/rooms/{roomId}` | | One room with its amenities and images (`images[{ imageId, url, thumbUrl, sortOrder, altText }]`, cover first) |
+| `POST /api/v1/rooms/{roomId}/images` | multipart, field `file`: a JPEG, PNG or WebP up to 10 MB | `201` with the room. The image goes after the others; the first one is the cover |
+| `DELETE /api/v1/rooms/{roomId}/images/{imageId}` | | `200` with the room. The images after it move up |
+| `GET /api/v1/branches/{branchId}/rooms/archived` | | The branch's archived rooms, most recently archived first: `roomId, branchId, name, roomType, pricePerNight, archivedAt` |
+| `GET /api/v1/rooms/archived/{roomId}` | | One archived room, read-only: `{ room, archivedAt, reason }`. `room` is `room_archive.snapshot`: the room as `GET /api/v1/rooms/{roomId}` showed it when it was archived |
+| `GET /api/v1/cities` | | The cities a branch can be in: `cityCode, name, countryCode, currency`, by country and name. No `X-Provider-Id` needed |
 
 | Status | When |
 |---|---|
 | `400 VALIDATION_ERROR` | A field is missing or wrong, or an ID (`X-Provider-Id` included) is not a UUID; the message names it |
 | `401 UNAUTHORIZED` | No `X-Provider-Id` |
 | `403 FORBIDDEN` | The branch or room belongs to another provider |
-| `404 NOT_FOUND` | No such branch or room |
+| `404 NOT_FOUND` | No such branch, room or image |
+| `409 IMAGE_LIMIT_REACHED` | The room has 10 images already |
+| `413 IMAGE_TOO_LARGE` | The upload is over 10 MB |
 | `422 CITY_OUTSIDE_SUBREGION` | The city is not in `service_city` |
-| `503 TEMPORARILY_UNAVAILABLE` | A Room database is down; retry |
+| `503 TEMPORARILY_UNAVAILABLE` | A Room database or the image storage is down; retry |
 
 Errors use the contract's shape: `{ "error": { "code", "message", "retryable" } }`.
 
+## Room images (PP-ROOM-S05)
+
+`ImageProcessor` checks the file type by its first bytes (not its name or the browser's type), refuses images over 50 megapixels before decoding them, turns JPEGs upright from their EXIF orientation and draws the image again, so no EXIF, GPS or camera data is kept. It stores a WebP at most 1600 px wide and a 400 px thumbnail; smaller photos are not enlarged. The stored WebP is the simple format (a single `VP8 ` chunk), so it carries no EXIF, XMP or ICC data.
+
+Memory: a 10 MB file can hold a 50-megapixel image, about 200 MB decoded. So images are decoded already shrunk (JPEG and PNG by source subsampling, WebP by libwebp's scaling) to about twice the stored width and at most 8 megapixels. At most `room.images.max-concurrent` uploads (default 2) are processed at once; the next waits `room.images.busy-wait` (default 3 s), then gets `503` with `Retry-After: 5`. `MinioImageStorage` puts both in MinIO (S3 API) under `rooms/{roomId}/{imageId}.webp` and `...-thumb.webp`. It makes the bucket on the first upload and lets anyone read `rooms/*`, so browsers and Search's listings load the URLs directly; listing the bucket stays closed.
+
+The files are stored first, then the `room_image` row, the room's new version and its `room.upserted` are saved in one shard transaction. If that transaction fails, the files are deleted again. A removed image's files are deleted after its row. Without `ROOM_IMAGES_ACCESS_KEY` and `ROOM_IMAGES_SECRET_KEY` the service still starts, and uploads answer `503`.
+
 ## Events on `pp.room.events`
 
-The event row is saved in the same transaction as the change, in the shard's `outbox_event` table, through the `pp-messaging` `OutboxWriter`. One `OutboxRelay` per shard (run by `OutboxRelayScheduler`) then publishes it in the `pp-messaging` envelope. The wiring is in `RoomOutboxConfig`. Each event carries a `correlationId`. This is a documented deviation (D-1) from contract §1.2, which doesn't ask for one on events: CP's decoder rejects a message without it.
+The event row is saved in the same transaction as the change, in the shard's `outbox_event` table, through the `pp-messaging` `OutboxWriter`. One `OutboxRelay` per shard (run by `OutboxRelayScheduler`) then publishes it in the `pp-messaging` envelope. The wiring is in `pp-messaging` (its sharded outbox), switched on by the `OutboxShards` bean in `RoomDatabaseConfig`. Each event carries a `correlationId`. This is a documented deviation (D-1) from contract §1.2, which doesn't ask for one on events: CP's decoder rejects a message without it.
 
 | Type | Key | Payload |
 |---|---|---|
-| `branch.upserted` | `branchId` | `branchId, providerId, name, address, cityCode, countryCode, postcode, timezone, sourceVersion, updatedAt` |
+| `branch.upserted` | `branchId` | `branchId, providerId, name, address, district?, cityCode, countryCode, postcode?, timezone, sourceVersion, updatedAt` (`?` may be null) |
 | `room.upserted` | `roomId` | `roomId, branchId, providerId, countryCode, cityCode, branchAddress, timezone, name, description, roomType, capacity, quantity, pricePerNight { amount, currency }, availableFrom, availableUntil, bookable, status, amenities[], images[{ url, thumbUrl, sortOrder }], sourceVersion, updatedAt` |
 
 For consumers:
 
 - **Skip duplicates** by `messageId`. Delivery is at least once, and a repeat keeps its `messageId`.
-- **Skip old versions:** keep the highest `sourceVersion` per room or branch. It starts at 1.
+- **Skip old versions:** keep the highest `sourceVersion` per room or branch. It starts at 1. Adding or removing an image is a new version too.
 - **Don't wait for the branch event.** Its key is different, so `room.upserted` can arrive first. It carries the branch fields you need.
 - **Dates and limits:** a null `availableFrom` or `availableUntil` means no limit.
 
@@ -61,12 +76,18 @@ For consumers:
 ./mvnw -pl services/room-service -am verify   # from Project/Backend; needs Docker (PostgreSQL and Kafka containers)
 ```
 
+The API tests keep images in memory (`InMemoryImageStorage`); `MinioImageStorage` was checked by a local run against a real MinIO container.
+
 | Variable | Default |
 |---|---|
 | `ROOM_DIRECTORY_URL` | `jdbc:postgresql://localhost:5432/room_directory` |
 | `ROOM_SHARD_VN_URL`, `ROOM_SHARD_US_URL` | `jdbc:postgresql://localhost:5432/room_vn`, `.../room_us` |
 | `ROOM_DB_USER`, `ROOM_DB_PASSWORD` | `pp`, empty |
 | `KAFKA_BOOTSTRAP_SERVERS`, `EUREKA_URL`, `PORT` | `localhost:9092`, `http://localhost:8761/eureka`, `8082` |
+| `ROOM_IMAGES_ENDPOINT` | `http://localhost:9000` (MinIO's S3 API, as the service reaches it) |
+| `ROOM_IMAGES_ACCESS_KEY`, `ROOM_IMAGES_SECRET_KEY` | empty: uploads fail until set |
+| `ROOM_IMAGES_BUCKET` | `room-images` |
+| `ROOM_IMAGES_PUBLIC_URL` | `http://localhost:9000/room-images` (the bucket as browsers reach it) |
 
 Discovery refuses clients without its login, so the `EUREKA_URL` default can't register. Set `http://<EUREKA_USERNAME>:<EUREKA_PASSWORD>@localhost:8761/eureka`.
 

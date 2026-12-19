@@ -7,13 +7,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import javax.sql.DataSource;
-import com.roomscanner.pp.messaging.schema.MessagingSchema;
 import org.flywaydb.core.Flyway;
 
 /**
  * Opens the Room Directory DB and every Room shard, and migrates each one
- * (classpath:db/directory and classpath:db/shard) before anything uses it. Every shard also gets the outbox and
- * inbox tables of {@code pp-messaging}, because an event must be saved in the shard of its change.
+ * (classpath:db/directory and classpath:db/shard) before anything uses it. The outbox and inbox tables of
+ * {@code pp-messaging} are created in every shard by the library, from the {@code OutboxShards} bean in
+ * {@link RoomDatabaseConfig}.
  */
 public class RoomDatabases implements AutoCloseable {
 
@@ -33,7 +33,6 @@ public class RoomDatabases implements AutoCloseable {
             for (RoomDatabaseProperties.Shard shard : properties.shards()) {
                 DataSource dataSource = migrated(shard.connection(), "room-shard-" + shard.country(),
                         "classpath:db/shard", Map.of("shard_country", shard.country()));
-                MessagingSchema.migrate(dataSource);
                 shards.put(shard.country(), dataSource);
             }
         } catch (RuntimeException e) {
