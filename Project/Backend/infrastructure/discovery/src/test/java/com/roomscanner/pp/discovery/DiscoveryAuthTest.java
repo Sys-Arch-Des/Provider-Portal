@@ -10,12 +10,16 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "EUREKA_USERNAME=pp-test", "EUREKA_PASSWORD=pp-test-secret"})
+        "EUREKA_USERNAME=pp-test", "EUREKA_PASSWORD=pp-test-secret",
+        // a failing request returns its stack trace, which the dashboard assertion prints
+        "server.error.include-stacktrace=always", "server.error.include-message=always",
+        "server.error.include-exception=true"})
 class DiscoveryAuthTest {
 
     private static final String INSTANCE = """
@@ -29,6 +33,16 @@ class DiscoveryAuthTest {
     private int port;
 
     private final HttpClient http = HttpClient.newHttpClient();
+
+    // The tests share one server. Without this, the fake instance stays registered and the dashboard test renders it.
+    @AfterEach
+    void unregisterTheTestInstance() throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(uri("/eureka/apps/TEST-SERVICE/test-service:1"))
+                .header("Authorization", basic("pp-test", "pp-test-secret"))
+                .DELETE()
+                .build();
+        http.send(request, BodyHandlers.discarding());
+    }
 
     @Test
     void registrationWithTheRightCredentialsIsAccepted() throws Exception {
@@ -48,7 +62,8 @@ class DiscoveryAuthTest {
     @Test
     void theDashboardAsksForALogin() throws Exception {
         assertThat(get("/", null).statusCode()).isEqualTo(401);
-        assertThat(get("/", basic("pp-test", "pp-test-secret")).statusCode()).isEqualTo(200);
+        HttpResponse<String> dashboard = get("/", basic("pp-test", "pp-test-secret"));
+        assertThat(dashboard.statusCode()).as("dashboard response: %s", dashboard.body()).isEqualTo(200);
     }
 
     @Test
