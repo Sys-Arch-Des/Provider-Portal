@@ -5,6 +5,8 @@ server:
 spring:
   application:
     name: account-service
+  flyway:
+    enabled: false # AccountDatabaseMigrator runs Flyway once per configured database.
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
 

@@ -26,8 +26,13 @@ public class Branch extends AssignedIdEntity {
     @Column(name = "name", nullable = false, length = 200)
     private String name;
 
+    /** The street line. */
     @Column(name = "address_line", nullable = false, length = 300)
     private String addressLine;
+
+    /** Optional. */
+    @Column(name = "district", length = 100)
+    private String district;
 
     @Column(name = "city_code", nullable = false, length = 32)
     private String cityCode;
@@ -37,10 +42,12 @@ public class Branch extends AssignedIdEntity {
     @Column(name = "country_code", nullable = false, updatable = false, length = 2)
     private String countryCode;
 
-    @Column(name = "postcode", nullable = false, length = 16)
+    /** Optional. */
+    @Column(name = "postcode", length = 16)
     private String postcode;
 
-    @Column(name = "phone", nullable = false, length = 32)
+    /** Optional. */
+    @Column(name = "phone", length = 32)
     private String phone;
 
     /** Sent as {@code sourceVersion}, so it starts at 1 and grows with every change. */
@@ -58,12 +65,13 @@ public class Branch extends AssignedIdEntity {
         // for JPA
     }
 
-    public Branch(UUID branchId, UUID providerId, String name, String addressLine, ServiceCity city,
+    public Branch(UUID branchId, UUID providerId, String name, String addressLine, String district, ServiceCity city,
                   String postcode, String phone, Instant now) {
         this.branchId = branchId;
         this.providerId = providerId;
         this.name = name;
         this.addressLine = addressLine;
+        this.district = district;
         this.cityCode = city.getCityCode();
         this.countryCode = city.getCountryCode();
         this.postcode = postcode;
@@ -91,6 +99,10 @@ public class Branch extends AssignedIdEntity {
 
     public String getAddressLine() {
         return addressLine;
+    }
+
+    public String getDistrict() {
+        return district;
     }
 
     public String getCityCode() {

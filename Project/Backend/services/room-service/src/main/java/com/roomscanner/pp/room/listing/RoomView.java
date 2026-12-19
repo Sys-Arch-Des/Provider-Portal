@@ -23,7 +23,7 @@ public record RoomView(
         Instant createdAt,
         Instant updatedAt) {
 
-    public record ImageView(String url, String thumbUrl, int sortOrder, String altText) {
+    public record ImageView(UUID imageId, String url, String thumbUrl, int sortOrder, String altText) {
     }
 
     static RoomView from(Room room) {
@@ -31,7 +31,7 @@ public record RoomView(
                 room.getRoomType(), room.getMaxGuests(), room.getQuantity(), room.getPricePerNight(),
                 room.getAvailableFrom(), room.getAvailableUntil(), room.isBookable(), room.getAmenities(),
                 room.getImages().stream()
-                        .map(i -> new ImageView(i.getPublicUrl(), i.getThumbUrl(), i.getSortOrder(), i.getAltText()))
+                        .map(i -> new ImageView(i.getImageId(), i.getPublicUrl(), i.getThumbUrl(), i.getSortOrder(), i.getAltText()))
                         .toList(),
                 room.getVersion(), room.getCreatedAt(), room.getUpdatedAt());
     }

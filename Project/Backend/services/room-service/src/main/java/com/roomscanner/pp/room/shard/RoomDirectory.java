@@ -51,6 +51,15 @@ public class RoomDirectory {
                 .param(roomId).query(Route.class).optional();
     }
 
+    /** An archived room's shard and owner. Its branch may be archived too: the room is still the owner's. */
+    public Optional<Route> findArchivedRoom(UUID roomId) {
+        return directory.sql("""
+                        SELECT b.provider_id, r.country_code
+                        FROM room_route r JOIN branch_route b USING (branch_id)
+                        WHERE r.room_id = ? AND r.archived""")
+                .param(roomId).query(Route.class).optional();
+    }
+
     /** The countries where the provider has branches, so a list reads only those shards. */
     public List<String> countriesOf(UUID providerId) {
         return directory.sql("""

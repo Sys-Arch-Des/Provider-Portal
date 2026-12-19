@@ -99,12 +99,12 @@ public class PpMessagingProperties {
     }
 
     /**
-     * Outbox, inbox and relay for a service with ONE database. A sharded service leaves {@code enabled} off and wires
-     * one writer, relay and schema migration per shard itself (see the README).
+     * Outbox, inbox and relay. {@code enabled} is for a service with ONE database. A sharded service leaves it off and
+     * declares an {@code OutboxShards} bean instead (see the README); the other settings apply to both.
      */
     public static class Outbox {
 
-        /** Off by default: a routing DataSource must not get a relay of its own. */
+        /** Off by default: a routing DataSource must not get a relay of its own. Not used by a sharded service. */
         private boolean enabled;
         /** Create the library's tables on start. */
         private boolean migrateSchema = true;

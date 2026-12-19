@@ -2,6 +2,7 @@
 # Until M2-01 adds Project/Infra/docker-compose.yml, run this file on its own:
 #   docker compose -f Project/Infra/docker-compose.rating-discount.yml --env-file Project/Infra/.env up --build
 # EUREKA_ENABLED stays false until the M2-02 discovery service is in the stack.
+# Kafka is a local single broker for the discount quote responder (pp.discount.request, M2-15).
 
 services:
   rating-db:
@@ -32,6 +33,27 @@ services:
       timeout: 3s
       retries: 10
 
+  kafka:
+    image: apache/kafka:4.1.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      start_period: 30s
+      retries: 10
+
   rating-service:
     build: ../Backend/services/rating-service
     environment:
@@ -47,8 +69,12 @@ services:
         condition: service_healthy
 
   discount-service:
-    build: ../Backend/services/discount-service
+    # Built from Project/Backend: discount-service uses the parent pom and pp-messaging.
+    build:
+      context: ../Backend
+      dockerfile: services/discount-service/Dockerfile
     environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       DISCOUNT_DB_URL: jdbc:postgresql://discount-db:5432/discount
       DISCOUNT_DB_USER: discount
       DISCOUNT_DB_PASSWORD: ${DISCOUNT_DB_PASSWORD}
@@ -58,6 +84,8 @@ services:
       - "8088:8088"
     depends_on:
       discount-db:
+        condition: service_healthy
+      kafka:
         condition: service_healthy
 
 volumes:

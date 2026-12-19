@@ -8,19 +8,57 @@ export type RoomType = 'BUNK_BED' | 'SINGLE_TWIN_BED' | 'DOUBLE_BED';
 export interface BranchView {
   branchId: string;
   name: string;
+  /** The street line. */
   addressLine: string;
+  district: string | null;
   cityCode: string;
   cityName: string;
   countryCode: string;
-  postcode: string;
-  phone: string;
+  postcode: string | null;
+  phone: string | null;
   version: number;
   createdAt: string;
   updatedAt: string;
 }
 
+/** Body of POST /api/v1/branches ("2.4 Add a property"). The country comes from the city. */
+export interface BranchRequest {
+  name: string;
+  addressLine: string;
+  district?: string;
+  cityCode: string;
+}
+
+/** Body of POST /api/v1/branches/{branchId}/rooms. The currency comes from the property's city. */
+export interface RoomRequest {
+  name: string;
+  description?: string;
+  roomType: RoomType;
+  maxGuests: number;
+  quantity: number;
+  /** In the smallest unit of the city's currency: dong for VND, cents for USD. */
+  pricePerNightMinor: number;
+  /** YYYY-MM-DD; left out means no limit. */
+  availableFrom?: string;
+  availableUntil?: string;
+  bookable: boolean;
+  amenities: string[];
+}
+
+/** A city a property can be in. GET /api/v1/cities */
+export interface CityView {
+  cityCode: string;
+  name: string;
+  countryCode: string;
+  /** Rooms in this city are priced in this currency. */
+  currency: string;
+}
+
 export interface RoomImageView {
+  imageId: string;
+  /** WebP, at most 1600 px wide. */
   url: string;
+  /** WebP, 400 px wide. */
   thumbUrl: string;
   /** 0 is the cover. */
   sortOrder: number;
@@ -67,7 +105,15 @@ export interface Tonight {
   newRequests: number;
 }
 
-/** A deleted room, from the room_archive table (ERD 2.4). */
+/** One archived room, read-only. GET /api/v1/rooms/archived/{roomId} */
+export interface ArchivedRoomDetail {
+  /** The room as it was when it was archived. */
+  room: RoomView;
+  archivedAt: string;
+  reason: string;
+}
+
+/** A deleted room, from the room_archive table (ERD 2.4). GET /api/v1/branches/{branchId}/rooms/archived */
 export interface ArchivedRoomView {
   roomId: string;
   branchId: string;
@@ -86,9 +132,9 @@ export const ROOM_TYPE_LABELS: Record<RoomType, string> = {
 
 /** The fixed amenity list of room-service, in display order. */
 export const AMENITIES: readonly { code: string; label: string }[] = [
-  { code: 'FREE_WIFI', label: 'Free WiFi' },
+  { code: 'FREE_WIFI', label: 'Free Wi-Fi' },
   { code: 'PRIVATE_BATHROOM', label: 'Private bathroom' },
-  { code: 'AIR_CONDITIONING', label: 'Air-conditioning' },
+  { code: 'AIR_CONDITIONING', label: 'Air conditioning' },
   { code: 'KITCHEN', label: 'Kitchen' },
   { code: 'PETS_ALLOWED', label: 'Pets allowed' },
   { code: 'WASHING_MACHINE', label: 'Washing machine' },
