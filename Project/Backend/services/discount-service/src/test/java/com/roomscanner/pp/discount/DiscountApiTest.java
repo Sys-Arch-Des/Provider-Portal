@@ -139,19 +139,25 @@ class DiscountApiTest {
 
     @Test
     void invalidPercentOrNameIsRejected() throws Exception {
-        for (String percent : new String[] {"0", "100.01", "-5", "10.123"}) {
+        for (String percent : new String[] {"0", "90.01", "100", "-5", "10.123"}) {
             mvc.perform(as(providerA, post(BASE + "/packages")).content(body("Bad", percent, false)))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"));
         }
         mvc.perform(as(providerA, post(BASE + "/packages")).content(body("  ", "10", false)))
                 .andExpect(status().isBadRequest());
+
+        // Editing a draft has the same limit (D23).
+        String draft = createPackage(providerA, "Draft", "10", true);
+        mvc.perform(as(providerA, put(BASE + "/packages/" + draft)).content(body("Draft", "90.01", false)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"));
     }
 
     @Test
     void edgeValuesAreAccepted() throws Exception {
         String hundredChars = "x".repeat(100);
-        for (String percent : new String[] {"0.01", "100"}) {
+        for (String percent : new String[] {"0.01", "90"}) {
             mvc.perform(as(providerA, post(BASE + "/packages")).content(body("Edge " + percent, percent, false)))
                     .andExpect(status().isCreated());
         }
