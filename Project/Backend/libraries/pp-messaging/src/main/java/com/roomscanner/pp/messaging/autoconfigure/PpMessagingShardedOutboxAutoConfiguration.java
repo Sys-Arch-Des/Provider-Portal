@@ -56,6 +56,6 @@ public class PpMessagingShardedOutboxAutoConfiguration {
                         new TransactionTemplate(new DataSourceTransactionManager(shard)), sender,
                         outbox.getBatchSize(), outbox.getSendTimeout()))
                 .toList();
-        return new OutboxRelayScheduler(relays, outbox.getPollInterval());
+        return new OutboxRelayScheduler(relays, outbox.getPollInterval(), outbox.getPublishedRetentionDays());
     }
 }

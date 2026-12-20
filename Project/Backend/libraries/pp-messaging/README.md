@@ -38,6 +38,7 @@ Add `pp-messaging` to the service's `pom.xml` (and Flyway, JDBC and the PostgreS
 | `producer-max-block` | `5s` | A missing topic or down broker cannot stall for a minute |
 | `outbox.enabled` | `false` | Turn on the outbox, inbox and relay for a service with one database |
 | `outbox.poll-interval` / `batch-size` / `send-timeout` | `500ms` / `100` / `10s` | Relay settings |
+| `outbox.published-retention-days` | `30` | Days to keep published events. Set to `0` to disable cleanup. |
 | `outbox.migrate-schema` | `true` | Create the library's tables on start |
 
 Broker address and login come from `spring.kafka.*`. For Machine 4 see `pp-messaging-machine4.yml` (the password is an environment variable, never in git). The library never creates topics: the Machine 4 operator does.
@@ -91,11 +92,28 @@ public Room create(RoomRequest request) {
 
 - `enqueueEvent(topic, key, type, payload)` builds the envelope and returns it. `enqueue(topic, key, envelope)` takes one you built.
 - Called outside a transaction on that database it throws, so a rolled-back change can never leave an event.
-- The relay (`OutboxRelay`) publishes after commit: one instance at a time per database (advisory lock), **in order per key**, a refused row is retried after 1, 2, 4 … 256, then 300 s and holds back only later rows of the same key, and the stored envelope is sent unchanged (same `messageId` on every retry). From the 10th failure it logs at ERROR. Published rows stay in the table.
-- A run is bounded by `send-timeout`, **including the time a send call itself blocks** (`producer-max-block`): no new send starts after it, rows not started stay untouched for the next run, and once one send of a topic fails at once the rest of that topic is skipped for the run. With a dead broker a run therefore ends in about `send-timeout`, not in minutes. Keep `producer-max-block` below `send-timeout`. Each shard's relay runs on its own thread, so a stalled shard does not delay the others.
+- The relay (`OutboxRelay`) publishes after commit: one instance at a time per database (advisory lock), **in order per key**, a refused row is retried after 1, 2, 4 … 256, then 300 s and holds back only later rows of the same key, and the stored envelope is sent unchanged (same `messageId` on every retry). From the 10th failure it logs at ERROR.
+- Each transaction selects up to `batch-size` eligible events (default 100) in sequence order. A partial index on `(aggregate_id, seq)` checks for older unpublished events, including those waiting for retry. Keyless events are independent. The query can examine more than one batch of rows when keys are blocked. The scheduler starts another transaction immediately after a successful batch.
+- The relay holds one database connection and a transaction-scoped advisory lock while sending and recording acknowledgements. All sends in a batch share one `send-timeout` (default 10 s) starting after the query. An in-flight send can still block for up to `producer-max-block` (default 5 s). Allow roughly 15 s for Kafka plus database time at the defaults. This is not a hard transaction timeout. Keep `producer-max-block` below `send-timeout`.
+- After an immediate send failure the relay skips the remaining rows of that topic for this batch. Unstarted rows keep their attempt counts. Each shard runs on its own thread.
 - Delivery is **at least once**: a crash between the broker's acknowledgement and the database update sends the event again. Consumers use the inbox.
 
 Turn it on with `pp.messaging.outbox.enabled=true` (single database). The tables come from `db/pp-messaging/V1__outbox_inbox.sql`, in the library's own Flyway history table `flyway_schema_history_pp_messaging`, so they never clash with the service's own migrations and a database that already has tables is accepted.
+
+### Retention and persistent failures
+
+Auto-configured relays clean each database at startup and once a minute after each pass. Each instance deletes up to 1,000 acknowledged rows per database per pass, oldest publication first. Locked rows wait for a later pass. The cutoff uses `published_at`, so a delayed event gets the full retention period after acknowledgement. Set `pp.messaging.outbox.published-retention-days=0` to disable cleanup. The two-argument scheduler constructor keeps cleanup disabled for manually wired callers. V2 and V3 add indexes for pending keys and published rows. If schema migration is disabled, apply the library migrations separately before rollout.
+
+Keep unpublished events until Kafka acknowledges them. At ten failures the relay logs an error and keeps retrying at five-minute intervals. Identify affected keys on each shard with the following read-only query.
+
+```sql
+SELECT seq, event_id, topic, aggregate_id, publish_attempts, next_attempt_at
+FROM outbox_event
+WHERE published_at IS NULL AND publish_attempts >= 10
+ORDER BY seq LIMIT 100;
+```
+
+Check the broker, topic ACLs and producer logs. For a permanently invalid event, escalate to the owning service for a compatible repair. Preserve the event ID and key, and verify publication and downstream deduplication after recovery. Never mark an unsent event published or delete it to clear the queue. Later events for that key must wait. Inbox deduplication records have a separate lifecycle and this job leaves them intact.
 
 ### A sharded service (room, booking)
 
@@ -143,6 +161,4 @@ Docker is needed: the integration tests start Kafka 4.1.1 and PostgreSQL 17 with
 - On JDK 21 a Kafka send can pin its carrier thread while it waits for metadata, up to `producer-max-block`.
 
 - `outbox_event.payload` is `jsonb`, which does not keep the order of the envelope's fields. Consumers must not depend on field order.
-- The relay holds its database transaction (and the lock) while it talks to the broker, about `send-timeout` at most.
-- Published rows are not deleted yet.
-- A row is retried forever; there is no dead-letter state (the log turns to ERROR from the 10th failure), same as `cp-messaging`.
+- An undeliverable event can block its key indefinitely. See [retention and persistent failures](#retention-and-persistent-failures) for the recovery procedure.
