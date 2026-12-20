@@ -8,13 +8,13 @@ describe('parsePercent', () => {
     ['15%', 15],
     [' 12.5 % ', 12.5],
     ['0.01', 0.01],
-    ['100', 100],
-    ['99.99%', 99.99],
+    ['90', 90],
+    ['89.99%', 89.99],
   ])('reads %j as %d', (text, value) => {
     expect(parsePercent(text)).toBe(value);
   });
 
-  it.each(['', '0', '0%', '100.01', '101', '12.345', '-5', '1e2', 'ten', '12,5'])('refuses %j', (text) => {
+  it.each(['', '0', '0%', '90.01', '100', '101', '12.345', '-5', '1e2', 'ten', '12,5'])('refuses %j', (text) => {
     expect(parsePercent(text)).toBeNull();
   });
 });
@@ -40,7 +40,7 @@ describe('usePromotionForm', () => {
     expect(result.current.percentError).toMatch(/Enter the discount/);
 
     act(() => result.current.setPercentText('150'));
-    expect(result.current.percentError).toMatch(/above 0 and up to 100/);
+    expect(result.current.percentError).toMatch(/above 0 and up to 90/);
   });
 
   it('trims the name and parses the percent for the request body', () => {

@@ -25,7 +25,7 @@ public class DiscountPackage {
     @Column(name = "name", nullable = false, length = 100, columnDefinition = "varchar(100)")
     private String name;
 
-    /** More than 0 and at most 100. */
+    /** More than 0 and at most 90 (D23). An ended package may keep an older, higher percentage (V3). */
     @Column(name = "discount_percent", nullable = false, columnDefinition = "numeric(5,2)")
     private BigDecimal discountPercent;
 
