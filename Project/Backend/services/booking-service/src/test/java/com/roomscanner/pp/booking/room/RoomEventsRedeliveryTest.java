@@ -3,6 +3,7 @@ package com.roomscanner.pp.booking.room;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Properties;
@@ -22,6 +23,8 @@ import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -29,6 +32,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.TransientDataAccessResourceException;
+import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.kafka.KafkaContainer;
@@ -60,6 +64,9 @@ class RoomEventsRedeliveryTest extends BookingDatabasesTestSupport {
                 int attempt = ATTEMPTS.computeIfAbsent(room.name(), name -> new AtomicInteger()).incrementAndGet();
                 if (room.name().equals("database down for twelve attempts") && attempt <= 12) {
                     throw new TransientDataAccessResourceException("database down");
+                }
+                if (attempt == 1 && (room.name().equals("25006") || room.name().equals("53100"))) {
+                    throw new UncategorizedSQLException("project room", null, new SQLException("write failed", room.name()));
                 }
                 if (room.name().equals("refused by a constraint")) {
                     throw new DataIntegrityViolationException("violates a constraint");
@@ -110,6 +117,18 @@ class RoomEventsRedeliveryTest extends BookingDatabasesTestSupport {
 
         await().atMost(Duration.ofSeconds(30)).until(() -> stored(room));
         assertThat(ATTEMPTS.get("database down for twelve attempts").get()).isEqualTo(13);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"25006", "53100"}) // read-only transaction, disk full
+    void retriesUncategorizedSqlFailuresUntilTheShardAcceptsWrites(String sqlState) {
+        UUID room = UUID.randomUUID();
+        publish(room, sqlState);
+
+        await().atMost(Duration.ofSeconds(30)).until(() -> stored(room) || !failures().isEmpty());
+        assertThat(failures()).isEmpty();
+        assertThat(ATTEMPTS.get(sqlState).get()).isEqualTo(2);
+        assertThat(stored(room)).isTrue();
     }
 
     @Test
