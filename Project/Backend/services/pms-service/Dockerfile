@@ -4,8 +4,8 @@ FROM eclipse-temurin:21-jdk AS build
 WORKDIR /src
 COPY . .
 RUN chmod +x ./mvnw
-
 RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -q -pl services/pms-service -am package -DskipTests
+
 
 FROM eclipse-temurin:21-jre
 # Install curl
