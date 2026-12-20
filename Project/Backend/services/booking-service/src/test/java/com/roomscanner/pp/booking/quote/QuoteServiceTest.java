@@ -1,0 +1,142 @@
+package com.roomscanner.pp.booking.quote;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.LocalDate;
+import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import com.roomscanner.pp.booking.BookingDatabasesTestSupport;
+import com.roomscanner.pp.booking.quote.QuoteDirectory.Bound;
+import com.roomscanner.pp.booking.room.RoomSnapshotProjector;
+import com.roomscanner.pp.booking.room.RoomUpserted;
+import com.roomscanner.pp.booking.shard.ShardRouter;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.dao.TransientDataAccessResourceException;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+class QuoteServiceTest extends BookingDatabasesTestSupport {
+    private final UUID room = UUID.randomUUID();
+    private final UUID branch = UUID.randomUUID();
+    private final LocalDate arrival = LocalDate.of(2027, 1, 10);
+    private final AtomicInteger calls = new AtomicInteger();
+    private final JdbcTemplate shard = DATABASES_UNDER_TEST.shard(SHARD_1);
+    private final QuoteRequest request = request("c-9", 0);
+
+    @BeforeEach
+    void reset() {
+        emptyAllTables();
+        new RoomSnapshotProjector(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST))
+                .apply(new RoomUpserted(room, UUID.randomUUID(), branch, "Double", "ACTIVE", true,
+                        null, null, 5, 2, new RoomUpserted.Money(12000L, "USD"), "America/New_York", 1L));
+    }
+
+    private QuoteRequest request(String customer, int children) {
+        return new QuoteRequest("qr-001", customer, "platform-14", room.toString(),
+                arrival, arrival.plusDays(1), 1, 1, children);
+    }
+
+    private QuoteService service(QuoteService.HoldWriter writer) {
+        return new QuoteService(new QuoteDirectory(DATABASES_UNDER_TEST), DATABASES_UNDER_TEST, writer);
+    }
+
+    private void hold(JdbcTemplate db, QuoteRequest command, Bound route) {
+        calls.incrementAndGet();
+        UUID id = UUID.randomUUID();
+        db.update("""
+                INSERT INTO booking_quote (quote_id, platform_code, quote_request_id, request_hash, customer_id,
+                    branch_id, room_id, check_in, check_out, quantity, adults, children, membership,
+                    subtotal_amount, total_amount, currency, hold_status, expires_at, provider_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 0, 'STANDARD', 12000, 12000, 'USD', 'HELD',
+                    now() + interval '10 minutes', (SELECT provider_id FROM room_snapshot WHERE room_id = ?))
+                """, id, command.platformId(), command.quoteRequestId(), route.requestHash(), command.customerId(),
+                route.branchId(), room, command.checkIn(), command.checkOut(), room);
+        db.update("""
+                INSERT INTO room_inventory_day (room_id, stay_date, branch_id, total_quantity, held_quantity)
+                VALUES (?, ?, ?, 5, 1)
+                """, room, arrival, branch);
+        db.update("INSERT INTO quote_hold_night (quote_id, stay_date, room_id, quantity) VALUES (?, ?, ?, 1)",
+                id, arrival, room);
+    }
+
+    @Test
+    void simultaneousInstancesReturnOneCommittedQuote() throws Exception {
+        var start = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return service(this::hold).handle(request);
+            });
+            var second = pool.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return service(this::hold).handle(request);
+            });
+            var reply = first.get(10, TimeUnit.SECONDS);
+            assertThat(reply.data()).isNotNull();
+            assertThat(second.get(10, TimeUnit.SECONDS)).isEqualTo(reply);
+            assertThat(service(this::hold).handle(request)).isEqualTo(reply);
+        }
+        assertThat(calls.get()).isOne();
+        assertThat(shard.queryForObject("SELECT count(*) FROM quote_hold_night", Integer.class)).isOne();
+        assertThat(shard.queryForObject("SELECT held_quantity FROM room_inventory_day", Integer.class)).isOne();
+    }
+
+    @Test
+    void pastExpiryIsNeverExtended() {
+        var original = service((db, command, route) -> {
+            hold(db, command, route);
+            db.update("UPDATE booking_quote SET expires_at = now() - interval '1 day'");
+        }).handle(request);
+        assertThat(original.data().expiresAt()).isBefore(java.time.Instant.now());
+        assertThat(service(this::hold).handle(request)).isEqualTo(original);
+        assertThat(calls.get()).isOne();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"EXPIRED", "CONVERTED", "RELEASED"})
+    void replayPreservesOriginalReplyWithoutReopeningHold(String state) {
+        var original = service(this::hold).handle(request);
+        assertThat(original.data()).isNotNull();
+        shard.update("UPDATE booking_quote SET hold_status = ?", state);
+        shard.update("UPDATE room_inventory_day SET held_quantity = 0");
+        shard.update("UPDATE room_snapshot SET price_amount = 99999, provider_id = ?", UUID.randomUUID());
+        assertThat(service(this::hold).handle(request)).isEqualTo(original);
+        assertThat(calls.get()).isOne();
+        assertThat(shard.queryForObject("SELECT hold_status FROM booking_quote", String.class)).isEqualTo(state);
+        assertThat(shard.queryForObject("SELECT held_quantity FROM room_inventory_day", Integer.class)).isZero();
+    }
+
+    @Test
+    void inconsistentHoldCannotCommitEvenIfWriterCopiesTheRequestHash() {
+        var result = service((db, command, route) -> {
+            hold(db, command, route);
+            db.update("UPDATE booking_quote SET check_out = check_out + 1");
+        }).handle(request);
+        assertThat(result.error().code()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+        assertThat(shard.queryForObject("SELECT count(*) FROM quote_hold_night", Integer.class)).isZero();
+        assertThat(service(this::hold).handle(request).data()).isNotNull();
+    }
+
+    @Test
+    void failedWriteRollsBackButBindingSurvivesUntilRetry() {
+        var failed = service((db, command, route) -> {
+            hold(db, command, route);
+            throw new TransientDataAccessResourceException("outage");
+        }).handle(request);
+        assertThat(failed.error().code()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+        assertThat(failed.error().retryable()).isTrue();
+        assertThat(shard.queryForObject("SELECT count(*) FROM booking_quote", Integer.class)).isZero();
+        assertThat(shard.queryForObject("SELECT count(*) FROM room_inventory_day", Integer.class)).isZero();
+        var retry = service(this::hold);
+        assertThat(retry.handle(request("other", 0)).error().code()).isEqualTo("IDEMPOTENCY_CONFLICT");
+        assertThat(retry.handle(request("c-9", 1)).error().code()).isEqualTo("IDEMPOTENCY_CONFLICT");
+        assertThat(retry.handle(request).data()).isNotNull();
+        assertThat(calls.get()).isEqualTo(2);
+    }
+}
