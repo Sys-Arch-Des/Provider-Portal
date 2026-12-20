@@ -1,0 +1,21 @@
+# Local Docker / developer profile
+# Activate with: SPRING_PROFILES_ACTIVE=local
+
+spring:
+  kafka:
+    properties:
+      "[security.protocol]": PLAINTEXT
+
+eureka:
+  client:
+    enabled: ${EUREKA_ENABLED:false}
+
+management:
+  endpoint:
+    health:
+      show-details: when-authorized
+
+logging:
+  level:
+    "[com.roomscanner.pms]": DEBUG
+    "[org.flywaydb]": INFO

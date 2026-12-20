@@ -1,19 +1,79 @@
-# pms-service: 2.9 PMS
-server:
-  port: ${PORT:8085}
-
 spring:
   application:
     name: pms-service
+  datasource:
+    url: ${PMS_DB_URL:jdbc:postgresql://localhost:5432/pms}
+    username: ${PMS_DB_USER:PMS-USER}
+    password: ${PMS_DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate # Flyway owns the schema; Hibernate only checks it
+    properties:
+      "[hibernate.jdbc.time_zone]": UTC
+      "[hibernate.default_schema]": public
+      
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    schemas: pms
+    default-schema: public
+
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
 
+
+    consumer:
+      group-id: ${KAFKA_CONSUMER_GROUP:pms-service}
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+
+      properties:
+        "[spring.deserializer.value.delegate.class]": org.springframework.kafka.support.serializer.JsonDeserializer
+        "[spring.json.trusted.packages]": "com.roomscanner.*"
+        "[spring.json.use.type.headers]": false
+
+
+    producer:
+      acks: all
+      retries: 3
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      
+      properties:
+        "[enable.idempotence]": true
+        "[spring.json.add.type.headers]": false
+    
+    listener:
+      ack-mode: record
+
+
+server:
+  port: ${SERVER_PORT:8085}
+
+
+# Service-specific configuration (topics pending cross-squad PMS contract, D16)
+pms:
+  responder:
+    enabled: ${PMS_RESPONDER_ENABLED:true}
+  kafka:
+    topics:
+      room-publication-out: ${PMS_TOPIC_ROOM_PUB_OUT:pms.room.publication}
+      partner-request-in: ${PMS_TOPIC_PARTNER_REQ_IN:pms.partner.request}
+      partner-response-out: ${PMS_TOPIC_PARTNER_RES_OUT:pms.partner.response}
+
 eureka:
   client:
+    enabled: ${EUREKA_ENABLED:true}
     service-url:
-      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+      # Credentials go in the URL (BE-U06), e.g. http://user:password@discovery:8761/eureka/
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
   instance:
     prefer-ip-address: true
+    health-check-url-path: /actuator/health/readiness
+    status-page-url-path: /actuator/info
 
 management:
   endpoints:
@@ -22,5 +82,12 @@ management:
         include: health,info
   endpoint:
     health:
+      show-details: never
       probes:
-        enabled: true  # adds /actuator/health/liveness and /actuator/health/readiness
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db
+
