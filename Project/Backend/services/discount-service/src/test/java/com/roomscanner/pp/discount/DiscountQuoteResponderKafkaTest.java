@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.roomscanner.pp.discount.messaging.DiscountOperations;
+import com.roomscanner.pp.messaging.EnvelopeCodec;
+import com.roomscanner.pp.messaging.MessageEnvelope;
 import com.roomscanner.pp.messaging.requestreply.RequestOutcome;
 import com.roomscanner.pp.messaging.requestreply.RequestReplyClient;
 import java.math.BigDecimal;
@@ -20,7 +22,11 @@ import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,6 +53,8 @@ import org.testcontainers.kafka.KafkaContainer;
 @Testcontainers
 class DiscountQuoteResponderKafkaTest {
 
+    private static final String ROOM_EVENTS = "pp.room.events";
+
     @Container
     @ServiceConnection
     static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:17-alpine");
@@ -65,7 +73,8 @@ class DiscountQuoteResponderKafkaTest {
         try (Admin admin = Admin.create(adminProperties())) {
             admin.createTopics(List.of(
                     new NewTopic(DiscountOperations.QUOTE_REQUEST_TOPIC, 1, (short) 1),
-                    new NewTopic(DiscountOperations.QUOTE_RESPONSE_TOPIC, 1, (short) 1))).all().get();
+                    new NewTopic(DiscountOperations.QUOTE_RESPONSE_TOPIC, 1, (short) 1),
+                    new NewTopic(ROOM_EVENTS, 1, (short) 1))).all().get();
         }
     }
 
@@ -89,6 +98,9 @@ class DiscountQuoteResponderKafkaTest {
         }
         jdbc.update("DELETE FROM room_policy");
         jdbc.update("DELETE FROM discount_package");
+        jdbc.update("DELETE FROM room_owner");
+        // The room is provider A's, as the Room Service's room events say (#106).
+        jdbc.update("INSERT INTO room_owner (room_id, provider_id, source_version) VALUES (?, ?, 1)", room, providerA);
     }
 
     @Test
@@ -145,6 +157,38 @@ class DiscountQuoteResponderKafkaTest {
     }
 
     @Test
+    void aPolicyOnARoomThatIsNotTheProvidersGivesNoDiscount() throws Exception {
+        // A policy left from before #106: provider B put its package on A's room.
+        UUID pkg = insertPackage(providerB, "30.00", "ACTIVE");
+        jdbc.update("INSERT INTO room_policy (room_id, package_id, provider_id) VALUES (?, ?, ?)", room, pkg, providerB);
+
+        assertNoDiscount(ask(Map.of("roomId", room.toString(), "providerId", providerB.toString())));
+    }
+
+    @Test
+    void roomEventsKeepTheOwnerAndRemoveAnotherProvidersPackage() throws Exception {
+        UUID newRoom = UUID.randomUUID();
+        UUID pkgOfA = insertPackage(providerA, "15.00", "ACTIVE");
+
+        publishRoom(newRoom, providerA, 1);
+        awaitOwner(newRoom, providerA);
+        jdbc.update("INSERT INTO room_policy (room_id, package_id, provider_id) VALUES (?, ?, ?)",
+                newRoom, pkgOfA, providerA);
+
+        // An older event arriving late changes nothing.
+        publishRoom(newRoom, providerB, 0);
+        // The room moves to B: A's package must not stay on B's room.
+        publishRoom(newRoom, providerB, 2);
+        awaitOwner(newRoom, providerB);
+
+        assertThat(jdbc.queryForObject("SELECT source_version FROM room_owner WHERE room_id = ?", Long.class, newRoom))
+                .isEqualTo(2L);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM room_policy WHERE room_id = ?", Integer.class, newRoom))
+                .isZero();
+        assertNoDiscount(ask(Map.of("roomId", newRoom.toString(), "providerId", providerA.toString())));
+    }
+
+    @Test
     void aRequestWithoutValidIdsGetsAValidationError() throws Exception {
         RequestOutcome<JsonNode> outcome = ask(Map.of("roomId", "not-a-uuid", "providerId", providerA.toString()));
 
@@ -155,6 +199,31 @@ class DiscountQuoteResponderKafkaTest {
     }
 
     // ---- Helpers ----
+
+    /** Publishes a room.upserted envelope as the Room Service's outbox relay does (M2-04, #98). */
+    private static void publishRoom(UUID roomId, UUID providerId, long version) throws Exception {
+        Properties properties = adminProperties();
+        properties.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class.getName());
+        properties.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class.getName());
+        String envelope = new EnvelopeCodec().encode(MessageEnvelope.event("room.upserted", Map.of(
+                "roomId", roomId.toString(), "providerId", providerId.toString(), "branchId", UUID.randomUUID().toString(),
+                "name", "Double", "status", "ACTIVE", "sourceVersion", version)));
+        try (KafkaProducer<String, String> producer = new KafkaProducer<>(properties)) {
+            producer.send(new ProducerRecord<>(ROOM_EVENTS, roomId.toString(), envelope)).get(10, TimeUnit.SECONDS);
+        }
+    }
+
+    private void awaitOwner(UUID roomId, UUID expected) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (System.nanoTime() < deadline) {
+            List<UUID> owner = jdbc.queryForList("SELECT provider_id FROM room_owner WHERE room_id = ?", UUID.class, roomId);
+            if (owner.equals(List.of(expected))) {
+                return;
+            }
+            Thread.sleep(100);
+        }
+        throw new IllegalStateException("room " + roomId + " did not get owner " + expected + " within 30 s");
+    }
 
     private RequestOutcome<JsonNode> ask(Map<String, String> payload) throws Exception {
         return client.request(DiscountOperations.QUOTE, payload.get("roomId"), payload).get(30, TimeUnit.SECONDS);

@@ -21,6 +21,11 @@ spring:
 discount:
   responder:
     enabled: ${DISCOUNT_RESPONDER_ENABLED:true}
+  # Room owners from the Room Service (#106): a provider can only put a package on its own rooms.
+  room-events:
+    enabled: true
+    topic: pp.room.events
+    group: rs.pp.discount.room-events  # Machine 4 lets the pp user read only groups that start with rs.pp.
 
 server:
   port: ${SERVER_PORT:8088}
