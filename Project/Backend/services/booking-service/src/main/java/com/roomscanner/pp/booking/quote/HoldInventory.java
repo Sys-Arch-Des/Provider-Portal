@@ -1,0 +1,65 @@
+package com.roomscanner.pp.booking.quote;
+
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.UUID;
+
+import org.springframework.dao.TransientDataAccessResourceException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+/** PP-08 §4.3. The caller must roll back the quote transaction on any failed night. */
+final class HoldInventory {
+
+    static final class RoomNotAvailable extends RuntimeException {
+        RoomNotAvailable() {
+            super("ROOM_NOT_AVAILABLE");
+        }
+    }
+
+    private HoldInventory() {}
+
+    static void reserve(JdbcTemplate shard, UUID branch, UUID room, LocalDate checkIn, LocalDate checkOut, int quantity) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || !TransactionSynchronizationManager.hasResource(shard.getDataSource())) {
+            throw new IllegalStateException("Inventory requires a transaction on the quote shard");
+        }
+        if (!checkOut.isAfter(checkIn) || quantity < 1) {
+            throw new IllegalArgumentException("Invalid stay or quantity");
+        }
+
+        // Keep the projection stable through commit while allowing other quotes to read the same room.
+        int supply = shard.query("""
+                SELECT quantity, status = 'ACTIVE' AND bookable
+                    AND (available_from IS NULL OR available_from <= ?)
+                    AND (available_until IS NULL OR available_until >= ?) AS open_for_stay
+                FROM room_snapshot WHERE room_id = ? AND branch_id = ? FOR SHARE
+                """, rows -> {
+            if (!rows.next()) {
+                throw new TransientDataAccessResourceException("Room snapshot missing on the quote shard");
+            }
+            if (!rows.getBoolean("open_for_stay") || rows.getInt("quantity") < quantity) {
+                throw new RoomNotAvailable();
+            }
+            return rows.getInt("quantity");
+        }, checkIn, checkOut.minusDays(1), room, branch);
+
+        // Each upsert locks its night and checks the latest counters. Acquire overlapping nights in date order.
+        int nights = Math.toIntExact(ChronoUnit.DAYS.between(checkIn, checkOut));
+        int held = shard.update("""
+                INSERT INTO room_inventory_day AS day
+                    (room_id, stay_date, branch_id, total_quantity, held_quantity)
+                SELECT ?, CAST(? AS date) + n, ?, ?, ?
+                FROM generate_series(0, CAST(? AS integer) - 1) AS nights(n)
+                ORDER BY n
+                ON CONFLICT (room_id, stay_date) DO UPDATE
+                SET held_quantity = day.held_quantity + excluded.held_quantity
+                WHERE day.branch_id = excluded.branch_id
+                  AND LEAST(day.total_quantity, excluded.total_quantity)
+                      - day.held_quantity - day.reserved_quantity >= excluded.held_quantity
+                """, room, checkIn, branch, supply, quantity, nights);
+        if (held != nights) {
+            throw new RoomNotAvailable();
+        }
+    }
+}
