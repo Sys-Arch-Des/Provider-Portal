@@ -28,6 +28,36 @@ metrics (`OVERALL`, `SERVICE`, `FRIENDLINESS`, `ROOM`). The reply comes back on 
 `pp-messaging` matches the reply by `correlationId` and reply type and drops late duplicates. Caching the reply
 in `provider_rating_cache` and logging the request in `rating_request` come with M2-38c; CP-03 with M2-38b.
 
+## Provider rating summary API (M2-51a)
+
+`GET /api/v1/ratings/summary` through the Gateway. The provider comes only from the `X-Provider-Id` header the
+Gateway sets from the sign-in; a query or body cannot pick another provider. Each call asks CP-02 through
+`RatingStatsSource` (`RatingStatsClient`; M2-38c can put its cache behind the same interface).
+
+`200` body, CP's figures as sent (same shape as CP's reply, topics in the screen's order):
+
+```json
+{
+  "providerId": "7c9e…",
+  "overall": { "average": 4.25, "count": 12 },
+  "subcategories": {
+    "SERVICE": { "average": 4.5, "count": 12, "presetOptions": [
+      { "optionId": "SERVICE_FAST_CHECKIN", "label": "Fast check-in", "starGroup": "POSITIVE", "count": 4, "percentage": 33.3 } ] },
+    "FRIENDLINESS": { "average": 4.0, "count": 12, "presetOptions": [] },
+    "ROOM": { "average": 3.75, "count": 12, "presetOptions": [] }
+  }
+}
+```
+
+| Status | When |
+|---|---|
+| `200` | CP answered. No ratings yet is still `200`, with `count: 0` and `average: null` (never 0). |
+| `503 TEMPORARILY_UNAVAILABLE` (`retryable: true`) | CP-02 came back `Unavailable`, or the service cannot ask CP right now. The page shows "Couldn't load reviews" with "Try again", never "No reviews yet". |
+| `502` with CP's code (`retryable: false`) | CP refused the request. |
+| `401 UNAUTHORIZED` / `400 VALIDATION_ERROR` | No or invalid `X-Provider-Id`: the request did not come through the Gateway. |
+
+A call can take up to four 5 s attempts (D1); `spring.mvc.async.request-timeout` is 30 s.
+
 ## Run and deploy
 
 Deployment facts for the Azure machines (#104, M2-26):
