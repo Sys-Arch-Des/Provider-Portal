@@ -38,6 +38,14 @@ Rules:
 - `RoomEventsRedeliveryTest` shows all three: an event that fails 12 times (more than Spring's default of 10) is still handled; a refused event and a bug each leave one row in `room_event_failure` and the next event is handled.
 - `source_version` is a `bigint`, like the Room Service's version.
 
+## Nightly availability (PP-08, #139)
+
+Call `InventoryService.forStay(roomId, checkIn, checkOut)` for an ordered stream of local nights, including check-in and excluding checkout. Both sale-window bounds are inclusive when present. Inactive, unbookable and out-of-window nights return zero.
+
+InventoryRepository loads the room and only the stored counters in one shard query. InventoryService expands dates on demand without holding a database connection. A night with no inventory row uses the snapshot quantity. For an existing night the lower of its stored total and the current room quantity caps supply. Subtract held and reserved units, with a floor of zero. This read does not change inventory. When supply increases, the hold writer must reconcile stored totals with the current snapshot under lock before selling additional units.
+
+The router returns the locator version alongside the shard. Unknown rooms raise `UnknownRoomException`. A missing or older snapshot after a successful lookup is retryable because the projector writes the directory first. The PP-08 handler should map that condition to `TEMPORARILY_UNAVAILABLE`. The hold transaction (#141) must check all nights again under lock.
+
 ## Run and test
 
 ```bash
