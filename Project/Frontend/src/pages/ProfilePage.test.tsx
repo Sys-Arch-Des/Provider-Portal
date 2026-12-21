@@ -82,3 +82,54 @@ describe('ProfilePage: change country of residence', () => {
     expect(screen.getByText('Enter your company name.')).toBeTruthy();
   });
 });
+
+describe('ProfilePage: side cards and logo, error and retry', () => {
+  it('shows "Try again" on the guest preview and partner sharing cards when they fail, and recovers', async () => {
+    const user = userEvent.setup();
+    const base = createMockProfileApi(0);
+    let fail = true;
+    renderPage({
+      ...base,
+      getGuestPreview: (signal) => (fail ? Promise.reject(new TypeError('down')) : base.getGuestPreview(signal)),
+      getPartnerSharing: (signal) => (fail ? Promise.reject(new TypeError('down')) : base.getPartnerSharing(signal)),
+    });
+
+    expect(await screen.findByText('Reviews and prices are unavailable right now.')).toBeTruthy();
+    expect(await screen.findByText('Status unavailable')).toBeTruthy();
+    const preview = screen.getByRole('article', { name: 'Guest preview' });
+    const sharing = screen.getByRole('region', { name: 'Partner sharing (PMS)' });
+
+    fail = false;
+    await user.click(within(preview).getByRole('button', { name: 'Try again' }));
+    await user.click(within(sharing).getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText('212 reviews', { exact: false })).toBeTruthy();
+    expect(await screen.findByText('Active · 1 Dec 2026 – 30 Nov 2027')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('offers "Try again" after a logo upload fails on the network, and uploads the same file again', async () => {
+    const user = userEvent.setup();
+    const base = createMockProfileApi(0);
+    let fail = true;
+    const uploaded: File[] = [];
+    renderPage({
+      ...base,
+      uploadLogo: async (file) => {
+        uploaded.push(file);
+        if (fail) throw new TypeError('Failed to fetch');
+        return { url: 'blob:logo', width: 256, height: 256, sizeBytes: file.size };
+      },
+    });
+    const file = new File(['png'], 'logo.png', { type: 'image/png' });
+    await screen.findByRole('button', { name: 'Upload logo' });
+    await user.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, file);
+
+    expect((await screen.findByRole('alert')).textContent).toBe('The upload failed: could not reach the server.');
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByRole('img', { name: /logo$/ })).toBeTruthy();
+    expect(uploaded).toEqual([file, file]);
+  });
+});
