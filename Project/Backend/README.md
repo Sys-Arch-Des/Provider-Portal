@@ -16,10 +16,10 @@ Maven multi-module project: Spring Boot 3.5, Spring Cloud 2025.0, Java 21.
 | | `booking-service` | 8084 | 2.6 Booking (`/api/v1/bookings`) |
 | | `pms-service` | 8085 | 2.9 PMS (`/api/v1/pms`) |
 | | `event-service` | 8086 | 2.10 Regional events (`/api/v1/events`) |
-| | `rating-service` | 8087 | 2.7 Ratings (`/api/v1/ratings`). Standalone Maven project for now, see below. |
+| | `rating-service` | 8087 | 2.7 Ratings (`/api/v1/ratings`). Asks CP for rating statistics on Kafka (CP-02). |
 | | `discount-service` | 8088 | 2.8 Discounts (`/api/v1/discounts`) and the quote lookup Booking asks on `pp.discount.request`. |
 
-`discount-service` is a module of this parent pom, so `./mvnw verify` here builds it; on its own: `./mvnw -B -pl services/discount-service -am verify` (`-am` also builds `pp-common` and `pp-messaging`). `rating-service` still uses `spring-boot-starter-parent` and is not in `<modules>`, so `./mvnw verify` here skips it: build it from its own folder (`../../mvnw -B verify`). Its Dockerfile uses the service folder as the build context. Once it switches its parent to `pp-backend`, add it to `<modules>` and to the shared build context in `docker-compose.yml`.
+`discount-service` and `rating-service` are modules of this parent pom, so `./mvnw verify` here builds them; one on its own: `./mvnw -B -pl services/rating-service -am verify` (`-am` also builds `pp-common` and `pp-messaging`). Their Dockerfiles use `Project/Backend` as the build context, like the other services.
 
 Every service and infrastructure app exposes `/actuator/health` (plus `/health/liveness` and `/health/readiness`) and has its own `Dockerfile`. Java packages are `com.roomscanner.pp.<module>`.
 

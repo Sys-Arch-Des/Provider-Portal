@@ -1,0 +1,212 @@
+package com.roomscanner.pp.rating.cp;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.roomscanner.pp.messaging.EnvelopeCodec;
+import com.roomscanner.pp.messaging.KafkaOperations;
+import com.roomscanner.pp.messaging.MessageEnvelope;
+import com.roomscanner.pp.messaging.Reply;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Properties;
+import java.util.UUID;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
+import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.AdminClientConfig;
+import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.errors.WakeupException;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.kafka.KafkaContainer;
+
+/**
+ * M2-38a over a real Kafka 4.1.1 (the Machine 4 version): the Rating Service asks with its real
+ * {@link RatingStatsClient} and a test responder plays CP on {@code rs.cp.rating.request} / {@code rs.cp.rating.response}.
+ * The Team 14 password is not needed. One resend of 1 s here keeps the no-reply case short; D1's real values
+ * (three resends, 5 s) are pp-messaging's defaults and covered by its own tests.
+ */
+@SpringBootTest(properties = {
+        "eureka.client.enabled=false",
+        "pp.messaging.retry.max-resends=1",
+        "pp.messaging.retry.reply-timeout=1s"
+})
+@Testcontainers
+class RatingStatsKafkaTest {
+
+    private static final String REQUEST_TOPIC = KafkaOperations.CP_02_RATING_STATS.requestTopic();
+    private static final String RESPONSE_TOPIC = KafkaOperations.CP_02_RATING_STATS.replyTopic();
+
+    @Container
+    @ServiceConnection
+    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:17-alpine");
+
+    @Container
+    static KafkaContainer kafka = new KafkaContainer("apache/kafka:4.1.1");
+
+    @DynamicPropertySource
+    static void kafkaProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.kafka.bootstrap-servers", kafka::getBootstrapServers);
+    }
+
+    private static FakeCp cp;
+
+    /** The library never creates topics (the Machine 4 operator does), so the test creates them first. */
+    @BeforeAll
+    static void startFakeCp() throws Exception {
+        try (Admin admin = Admin.create(Map.<String, Object>of(
+                AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers()))) {
+            admin.createTopics(List.of(new NewTopic(REQUEST_TOPIC, 1, (short) 1),
+                    new NewTopic(RESPONSE_TOPIC, 1, (short) 1))).all().get();
+        }
+        cp = new FakeCp(kafka.getBootstrapServers());
+    }
+
+    @AfterAll
+    static void stopFakeCp() throws Exception {
+        if (cp != null) {
+            cp.close();
+        }
+    }
+
+    @Autowired
+    RatingStatsClient client;
+
+    private final UUID provider = UUID.randomUUID();
+
+    @Test
+    void cpAnswersAndTheStatisticsComeBackUnchanged() throws Exception {
+        cp.answer = request -> RatingStatsClientTest.statistics(provider);
+        UUID correlationId = UUID.randomUUID();
+
+        RatingStatsResult result = client.fetch(provider, correlationId).get(20, TimeUnit.SECONDS);
+
+        assertThat(result).isInstanceOfSatisfying(RatingStatsResult.Found.class, found -> {
+            assertThat(found.correlationId()).isEqualTo(correlationId.toString());
+            assertThat(found.statistics().overall().average()).isEqualByComparingTo("4.6");
+            assertThat(found.statistics().subcategory(RatingMetric.ROOM).orElseThrow().average()).isNull();
+            assertThat(found.statistics().subcategory(RatingMetric.SERVICE).orElseThrow()
+                    .presetOptions().get(0).percentage()).isEqualByComparingTo("33.3");
+        });
+
+        ConsumerRecord<String, String> request = cp.requestsFor(correlationId.toString(), 1).get(0);
+        MessageEnvelope<JsonNode> envelope = cp.codec.decode(request.value());
+        assertThat(request.key()).isEqualTo(provider.toString());
+        assertThat(envelope.type()).isEqualTo("rating.stats.request");
+        assertThat(envelope.payload().get("platformId").asText()).isEqualTo("platform-14");
+        assertThat(envelope.payload().get("providerId").asText()).isEqualTo(provider.toString());
+        assertThat(envelope.payload().get("metrics").size()).isEqualTo(4);
+    }
+
+    @Test
+    void silenceFromCpEndsAsTemporarilyUnavailableAfterTheResend() throws Exception {
+        cp.answer = request -> null;
+        UUID correlationId = UUID.randomUUID();
+
+        RatingStatsResult result = client.fetch(provider, correlationId).get(20, TimeUnit.SECONDS);
+
+        assertThat(result).isInstanceOf(RatingStatsResult.Unavailable.class);
+        List<ConsumerRecord<String, String>> attempts = cp.requestsFor(correlationId.toString(), 2);
+        assertThat(attempts).extracting(ConsumerRecord::key).containsOnly(provider.toString());
+        assertThat(attempts).extracting(attempt -> cp.codec.decode(attempt.value()).attempt()).containsExactly(1, 2);
+    }
+
+    /** Plays CP: reads every CP-02 request and, if {@link #answer} gives data, replies with it. */
+    private static final class FakeCp implements AutoCloseable {
+
+        final EnvelopeCodec codec = new EnvelopeCodec();
+        final LinkedBlockingQueue<ConsumerRecord<String, String>> received = new LinkedBlockingQueue<>();
+        volatile Function<MessageEnvelope<JsonNode>, String> answer = request -> null;
+
+        private final KafkaConsumer<String, String> consumer;
+        private final KafkaProducer<String, String> producer;
+        private final Thread loop;
+
+        FakeCp(String bootstrapServers) {
+            Properties consumerProperties = new Properties();
+            consumerProperties.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
+            consumerProperties.put(ConsumerConfig.GROUP_ID_CONFIG, "test-fake-cp-" + UUID.randomUUID());
+            consumerProperties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+            consumer = new KafkaConsumer<>(consumerProperties, new StringDeserializer(), new StringDeserializer());
+            Properties producerProperties = new Properties();
+            producerProperties.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
+            producer = new KafkaProducer<>(producerProperties, new StringSerializer(), new StringSerializer());
+            consumer.subscribe(List.of(REQUEST_TOPIC));
+            loop = new Thread(this::run, "fake-cp");
+            loop.setDaemon(true);
+            loop.start();
+        }
+
+        private void run() {
+            try {
+                while (!Thread.currentThread().isInterrupted()) {
+                    for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofMillis(200))) {
+                        received.add(record);
+                        MessageEnvelope<JsonNode> request = codec.decode(record.value());
+                        String data = answer.apply(request);
+                        if (data != null) {
+                            producer.send(new ProducerRecord<>(RESPONSE_TOPIC, record.key(), codec.encode(
+                                    request.reply(KafkaOperations.CP_02_RATING_STATS.replyType(),
+                                            Reply.ok(parse(data))))));
+                            producer.flush();
+                        }
+                    }
+                }
+            } catch (WakeupException e) {
+                // closing
+            } finally {
+                consumer.close();
+            }
+        }
+
+        /** Waits for the given number of attempts of one logical request. */
+        List<ConsumerRecord<String, String>> requestsFor(String correlationId, int count) throws InterruptedException {
+            List<ConsumerRecord<String, String>> matching = new ArrayList<>();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (matching.size() < count && System.nanoTime() < deadline) {
+                ConsumerRecord<String, String> next = received.poll(200, TimeUnit.MILLISECONDS);
+                if (next != null && codec.decode(next.value()).correlationId().equals(correlationId)) {
+                    matching.add(next);
+                }
+            }
+            assertThat(matching).as("attempts of %s seen by CP", correlationId).hasSize(count);
+            return matching;
+        }
+
+        private static JsonNode parse(String json) {
+            try {
+                return EnvelopeCodec.defaultMapper().readTree(json);
+            } catch (Exception e) {
+                throw new IllegalArgumentException(e);
+            }
+        }
+
+        @Override
+        public void close() throws InterruptedException {
+            consumer.wakeup();
+            loop.join(5_000);
+            producer.close(Duration.ofSeconds(5));
+        }
+    }
+}
