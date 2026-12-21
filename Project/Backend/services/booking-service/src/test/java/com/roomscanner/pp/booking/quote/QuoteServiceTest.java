@@ -139,4 +139,65 @@ class QuoteServiceTest extends BookingDatabasesTestSupport {
         assertThat(retry.handle(request).data()).isNotNull();
         assertThat(calls.get()).isEqualTo(2);
     }
+
+    private QuoteRequest guests(int quantity, int adults, int children) {
+        return new QuoteRequest("qr-001", "c-9", "platform-14", room.toString(),
+                arrival, arrival.plusDays(1), quantity, adults, children);
+    }
+
+    private void assertNothingStoredAndNoWrite() {
+        assertThat(calls.get()).isZero();
+        assertThat(shard.queryForObject("SELECT count(*) FROM booking_quote", Integer.class)).isZero();
+        assertThat(shard.queryForObject("SELECT count(*) FROM room_inventory_day", Integer.class)).isZero();
+    }
+
+    @Test
+    void moreRoomsThanGuestsIsAFinalErrorAndHoldsNothing() {
+        var reply = service(this::hold).handle(guests(3, 1, 1));
+        assertThat(reply.error().code()).isEqualTo("QUANTITY_EXCEEDS_GUESTS");
+        assertThat(reply.error().retryable()).isFalse();
+        assertNothingStoredAndNoWrite();
+    }
+
+    @Test
+    void guestsAboveTheCapacityOfTheRequestedRoomsIsAFinalError() {
+        // The room sleeps 2. One room for 3 guests does not fit; two rooms for 4 guests do.
+        var reply = service(this::hold).handle(guests(1, 2, 1));
+        assertThat(reply.error().code()).isEqualTo("GUESTS_EXCEED_CAPACITY");
+        assertThat(reply.error().retryable()).isFalse();
+        assertNothingStoredAndNoWrite();
+    }
+
+    @Test
+    void guestsThatExactlyFillTheRoomsReachTheWriter() {
+        // The room sleeps 2: one room for 2 guests, and two rooms for 4 guests, are exactly full.
+        // The writer only counts: the stored row would not match these guest numbers, which is not under test here.
+        service((db, command, route) -> calls.incrementAndGet()).handle(guests(1, 1, 1));
+        service((db, command, route) -> calls.incrementAndGet()).handle(new QuoteRequest("qr-002", "c-9", "platform-14",
+                room.toString(), arrival, arrival.plusDays(1), 2, 2, 2));
+        assertThat(calls.get()).isEqualTo(2);
+    }
+
+    @Test
+    void aRejectionFromTheWriterIsFinalAndRollsTheHoldBack() {
+        var reply = service((db, command, route) -> {
+            hold(db, command, route);
+            throw new QuoteRejected("ROOM_NOT_AVAILABLE", "Not enough free rooms");
+        }).handle(request);
+        assertThat(reply.error().code()).isEqualTo("ROOM_NOT_AVAILABLE");
+        assertThat(reply.error().retryable()).isFalse();
+        assertThat(shard.queryForObject("SELECT count(*) FROM booking_quote", Integer.class)).isZero();
+        assertThat(shard.queryForObject("SELECT count(*) FROM room_inventory_day", Integer.class)).isZero();
+        // The key is not burned: the same request can still succeed once rooms are free.
+        assertThat(service(this::hold).handle(request).data()).isNotNull();
+    }
+
+    @Test
+    void aMissingSnapshotIsATechnicalFailureNotAnAnswerAboutTheRoom() {
+        shard.update("DELETE FROM room_snapshot");
+        var reply = service(this::hold).handle(request);
+        assertThat(reply.error().code()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+        assertThat(reply.error().retryable()).isTrue();
+        assertNothingStoredAndNoWrite();
+    }
 }

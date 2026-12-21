@@ -11,6 +11,8 @@ import com.roomscanner.pp.booking.quote.QuoteResponse.Money;
 import com.roomscanner.pp.booking.shard.BookingDatabases;
 import com.roomscanner.pp.messaging.EnvelopeCodec;
 import com.roomscanner.pp.messaging.Reply;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,7 +22,12 @@ import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 final class QuoteService {
-    /** Local writes only. The writer participates in the caller's shard transaction. */
+    private static final Logger log = LoggerFactory.getLogger(QuoteService.class);
+
+    /**
+     * Local writes only. The writer participates in the caller's shard transaction.
+     * It throws {@link QuoteRejected} for a final business answer such as {@code ROOM_NOT_AVAILABLE}.
+     */
     interface HoldWriter {
         void hold(JdbcTemplate shard, QuoteRequest request, Bound route);
     }
@@ -76,6 +83,7 @@ final class QuoteService {
                         Object.class, request.platformId(), request.quoteRequestId());
                 QuoteResponse quote = find(shard, request, route);
                 if (quote == null) {
+                    checkGuests(shard, request);
                     writer.hold(shard, request, route);
                     quote = find(shard, request, route);
                     if (quote == null) {
@@ -84,8 +92,29 @@ final class QuoteService {
                 }
                 return Reply.ok(quote);
             });
+        } catch (QuoteRejected rejected) {
+            return Reply.failed(rejected.code(), rejected.getMessage(), false);
         } catch (DataAccessException | TransactionException failure) {
+            // Class names only: a database message can carry request values.
+            log.warn("PP-08 quote temporarily unavailable ({})", failure.getClass().getSimpleName());
             return unavailable();
+        }
+    }
+
+    /** Contract §4.3 step 2: the guest rules apply once for the stay, capacity is per room. */
+    private static void checkGuests(JdbcTemplate shard, QuoteRequest request) {
+        int guests = request.adults() + request.children();
+        if (request.quantity() > guests) {
+            throw new QuoteRejected("QUANTITY_EXCEEDS_GUESTS", "More rooms than guests");
+        }
+        Integer capacity = shard.query("SELECT capacity FROM room_snapshot WHERE room_id = ?",
+                rs -> rs.next() ? rs.getInt(1) : null, request.locatorId());
+        if (capacity == null) {
+            // The directory knows the room but its snapshot is not here yet: a lag, not an answer about the room.
+            throw new DataRetrievalFailureException("No room snapshot for a directory-bound room");
+        }
+        if ((long) request.quantity() * capacity < guests) {
+            throw new QuoteRejected("GUESTS_EXCEED_CAPACITY", "The guests do not fit in the requested rooms");
         }
     }
 
