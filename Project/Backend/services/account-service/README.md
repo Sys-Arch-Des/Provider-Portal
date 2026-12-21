@@ -51,3 +51,9 @@ Run the module's tests from `Project/Backend` with Java 21 and Docker. The tests
 ```sh
 ./mvnw -B -pl services/account-service -am verify
 ```
+
+## Local credential lookup
+
+The internal `CredentialLookup` service accepts the registered email or full international phone number. It lowercases the email and preserves the phone's calling code after removing surrounding whitespace. `LoginRouteResolver` accepts that canonical identifier and returns one account ID and configured destination, or an empty result. The directory resolver requires a current identifier and placed account. Redis email routing can wrap the directory lookup through the same interface.
+
+The selected shard checks the current identifier, serving guard and active local account before verifying the password. A wrong password for an eligible account returns its internal route for future account-level lockout. Other rejections carry no account information. Storage errors propagate as availability failures. This component exposes no HTTP or session API. See [credential lookup #158](https://github.com/Sys-Arch-Des/Provider-Portal/issues/158) and [Redis email routing #164](https://github.com/Sys-Arch-Des/Provider-Portal/issues/164).
