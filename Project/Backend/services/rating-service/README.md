@@ -26,7 +26,22 @@ metrics (`OVERALL`, `SERVICE`, `FRIENDLINESS`, `ROOM`). The reply comes back on 
 | `Unavailable` (`TEMPORARILY_UNAVAILABLE`) | No reply after the D1 resends (first send plus three, 5 s each, same `correlationId`), a retryable error from CP, or a reply for another provider, without a requested metric or not matching the schema. Never shown as "no ratings": the page offers "Try again". |
 
 `pp-messaging` matches the reply by `correlationId` and reply type and drops late duplicates. Caching the reply
-in `provider_rating_cache` and logging the request in `rating_request` come with M2-38c; CP-03 with M2-38b.
+in `provider_rating_cache` and logging the request in `rating_request` come with M2-38c.
+
+## Review list from CP (CP-03, M2-38b)
+
+`ReviewListClient.fetch(providerId, cursor, limit)` sends `review.list.request` on `rs.cp.rating.request`, keyed by
+the provider, with `platformId`, `providerId`, `cursor` (`null` for the first page) and `limit` (1–50, contract
+`PageInput`). The reply `review.list.response` comes back on `rs.cp.rating.response`. Resends follow D1 as for CP-02.
+
+| Result | When |
+|---|---|
+| `Found` | CP answered with a page (possibly empty, `nextCursor: null` on the last page). Only the contract's fields are kept: `reviewId`, `customerName` (CP-approved display name), `overall`, `comment`, `createdAt`. Anything else CP sends is dropped. |
+| `Refused` | CP answered with a final error, for example a cursor it does not accept. |
+| `Unavailable` (`TEMPORARILY_UNAVAILABLE`) | No reply after the D1 resends, a retryable error, or a reply without `items` or with a review without `reviewId`. Never shown as "no reviews". |
+
+CP returns active reviews only (archived ones are excluded at CP). PP passes CP's `nextCursor` on unchanged and
+never builds a cursor or derives statistics from a page. The provider API on top is M2-51b.
 
 ## Run and deploy
 
