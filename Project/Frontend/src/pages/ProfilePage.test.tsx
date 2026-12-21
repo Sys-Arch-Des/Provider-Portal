@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryRouter } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ProfileApiProvider, createMockProfileApi, type MockProfileApi } from '../features/profile';
 import { ProfilePage } from './ProfilePage';
 
@@ -84,28 +84,33 @@ describe('ProfilePage: change country of residence', () => {
 });
 
 describe('ProfilePage: side cards and logo, error and retry', () => {
-  it('shows "Try again" on the guest preview and partner sharing cards when they fail, and recovers', async () => {
+  it('shows "Try again" on the guest preview card when it fails, and recovers', async () => {
     const user = userEvent.setup();
     const base = createMockProfileApi(0);
     let fail = true;
     renderPage({
       ...base,
       getGuestPreview: (signal) => (fail ? Promise.reject(new TypeError('down')) : base.getGuestPreview(signal)),
-      getPartnerSharing: (signal) => (fail ? Promise.reject(new TypeError('down')) : base.getPartnerSharing(signal)),
     });
 
     expect(await screen.findByText('Reviews and prices are unavailable right now.')).toBeTruthy();
-    expect(await screen.findByText('Status unavailable')).toBeTruthy();
     const preview = screen.getByRole('article', { name: 'Guest preview' });
-    const sharing = screen.getByRole('region', { name: 'Partner sharing (PMS)' });
 
     fail = false;
     await user.click(within(preview).getByRole('button', { name: 'Try again' }));
-    await user.click(within(sharing).getByRole('button', { name: 'Try again' }));
 
     expect(await screen.findByText('212 reviews', { exact: false })).toBeTruthy();
-    expect(await screen.findByText('Active · 1 Dec 2026 – 30 Nov 2027')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('does not show the Partner sharing (PMS) card or ask for its data (PMS dropped on 20 Dec 2026)', async () => {
+    const getPartnerSharing = vi.fn();
+    renderPage({ ...createMockProfileApi(0), getPartnerSharing });
+
+    await screen.findByRole('article', { name: 'Guest preview' });
+    expect(screen.queryByText('Partner sharing (PMS)')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Manage sharing' })).toBeNull();
+    expect(getPartnerSharing).not.toHaveBeenCalled();
   });
 
   it('offers "Try again" after a logo upload fails on the network, and uploads the same file again', async () => {

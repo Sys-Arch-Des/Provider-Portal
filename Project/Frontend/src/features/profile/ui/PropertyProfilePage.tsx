@@ -7,22 +7,19 @@ import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
 import { useConfirmDialog } from '../../../components/headless/useConfirmDialog';
 import { countryName, useProfileEditor } from '../headless/useProfileEditor';
 import { useGuestPreview } from '../hooks/useGuestPreview';
-import { usePartnerSharing } from '../hooks/usePartnerSharing';
 
 import { LogoUploader } from './LogoUploader';
 import { ProfileForm } from './ProfileForm';
 import { GuestPreviewCard } from './GuestPreviewCard';
-import { PartnerSharingCard } from './PartnerSharingCard';
 import type { LogoView } from '../types';
 import '../../../components/common/ui.css';
 import './profile.css';
 
 export interface ProfilePageLinks {
   passwordAndSignIn: string;
-  manageSharing: string;
 }
 
-const DEFAULT_LINKS: ProfilePageLinks = { passwordAndSignIn: '/profile/password', manageSharing: '/sharing' };
+const DEFAULT_LINKS: ProfilePageLinks = { passwordAndSignIn: '/profile/password' };
 
 export interface PropertyProfilePageProps {
   links?: ProfilePageLinks;
@@ -31,7 +28,6 @@ export interface PropertyProfilePageProps {
 
 export function PropertyProfilePage({ links = DEFAULT_LINKS, onSignOut }: PropertyProfilePageProps) {
   const editor = useProfileEditor();
-  const sharing = usePartnerSharing();
   const { profile, values, applyServerProfile } = editor;
   const moveDialog = useConfirmDialog();
 
@@ -150,7 +146,6 @@ export function PropertyProfilePage({ links = DEFAULT_LINKS, onSignOut }: Proper
       <aside className="pp-page__side">
         <p className="pp-muted pp-side__label">How guests see you</p>
         {preview && <GuestPreviewCard preview={preview} />}
-        <PartnerSharingCard sharing={sharing} manageHref={links.manageSharing} />
       </aside>
 
       <ConfirmDialog dialog={moveDialog} />

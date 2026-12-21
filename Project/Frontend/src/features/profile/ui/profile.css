@@ -67,8 +67,8 @@
   .pp-actions { margin-top: 2rem; }
 }
 @media (min-width: 640px) and (max-width: 960px) {
-  .pp-page__side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-  .pp-side__label { grid-column: 1 / -1; }
+  /* One card (the guest preview) under the form; keep it card-sized instead of full width. */
+  .pp-page__side { max-width: 460px; }
 }
 @media (max-width: 639px) {
   .pp-form__grid { grid-template-columns: minmax(0, 1fr); }
