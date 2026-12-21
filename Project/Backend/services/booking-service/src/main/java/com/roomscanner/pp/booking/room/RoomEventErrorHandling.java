@@ -10,7 +10,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.RecoverableDataAccessException;
 import org.springframework.dao.TransientDataAccessException;
-import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.util.backoff.ExponentialBackOff;
 
@@ -20,8 +19,9 @@ class RoomEventErrorHandling {
     /**
      * What happens to a room event that fails:
      * <ul>
-     *   <li>Retry database availability failures indefinitely with exponential backoff. Spring can report
-     *       a read-only shard during failover or a full disk as an uncategorized SQL exception.</li>
+     *   <li>Retry database availability failures indefinitely with exponential backoff. An uncategorized SQL
+     *       exception is retried only when its SQL state is temporary (RoomEventListener converts it, see
+     *       TemporarySqlStates); a deterministic SQL error is set aside like any other failure.</li>
      *   <li>Set other failures aside in room_event_failure so a constraint violation or a projector bug
      *       does not block subsequent events.</li>
      * </ul>
@@ -36,8 +36,7 @@ class RoomEventErrorHandling {
         handler.setClassifications(Map.of(
                 TransientDataAccessException.class, true,
                 RecoverableDataAccessException.class, true,
-                DataAccessResourceFailureException.class, true,
-                UncategorizedSQLException.class, true), false);
+                DataAccessResourceFailureException.class, true), false);
         return handler;
     }
 }

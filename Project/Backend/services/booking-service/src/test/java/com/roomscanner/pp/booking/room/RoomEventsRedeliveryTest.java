@@ -65,7 +65,10 @@ class RoomEventsRedeliveryTest extends BookingDatabasesTestSupport {
                 if (room.name().equals("database down for twelve attempts") && attempt <= 12) {
                     throw new TransientDataAccessResourceException("database down");
                 }
-                if (attempt == 1 && (room.name().equals("25006") || room.name().equals("53100"))) {
+                if (room.name().equals("42703")) {
+                    throw new UncategorizedSQLException("project room", null, new SQLException("no such column", "42703"));
+                }
+                if (attempt == 1 && room.name().matches("25006|53100|08006|57P01")) {
                     throw new UncategorizedSQLException("project room", null, new SQLException("write failed", room.name()));
                 }
                 if (room.name().equals("refused by a constraint")) {
@@ -120,7 +123,7 @@ class RoomEventsRedeliveryTest extends BookingDatabasesTestSupport {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"25006", "53100"}) // read-only transaction, disk full
+    @ValueSource(strings = {"25006", "53100", "08006", "57P01"}) // read-only, disk full, connection lost, shutdown
     void retriesUncategorizedSqlFailuresUntilTheShardAcceptsWrites(String sqlState) {
         UUID room = UUID.randomUUID();
         publish(room, sqlState);
@@ -162,6 +165,22 @@ class RoomEventsRedeliveryTest extends BookingDatabasesTestSupport {
         assertThat(ATTEMPTS.get("hits a bug").get()).isEqualTo(1);
         assertThat(failures()).singleElement().satisfies(
                 failure -> assertThat((String) failure.get("error")).contains("IllegalStateException"));
+    }
+
+    @Test
+    void aDeterministicSqlErrorIsSetAsideAtOnceInsteadOfBeingRetriedForever() {
+        UUID broken = UUID.randomUUID();
+        UUID next = UUID.randomUUID();
+
+        publish(broken, "42703");
+        publish(next, "the next room");
+
+        await().atMost(Duration.ofSeconds(30)).until(() -> stored(next));
+        assertThat(ATTEMPTS.get("42703").get()).isEqualTo(1);
+        assertThat(failures()).singleElement().satisfies(failure -> {
+            assertThat(failure.get("record_key")).isEqualTo(broken.toString());
+            assertThat((String) failure.get("error")).contains("no such column"); // the root cause is recorded
+        });
     }
 
     private java.util.List<Map<String, Object>> failures() {
