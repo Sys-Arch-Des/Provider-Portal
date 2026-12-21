@@ -37,6 +37,8 @@ export function PromotionsOverviewPage() {
   const listRef = useRef<HTMLUListElement>(null);
 
   const ready = promotions.status === 'ready' ? promotions : null;
+  // The list itself, not the hook's result object (a new one each render): the effect runs only when the list changes.
+  const loadedPackages = ready?.packages ?? null;
 
   useEffect(() => {
     const id = focusCardId.current;
@@ -46,7 +48,7 @@ export function PromotionsOverviewPage() {
     if (!cardButton) return;
     focusCardId.current = null;
     cardButton.focus();
-  }, [ready]);
+  }, [loadedPackages]);
   const packages = ready?.packages ?? [];
 
   let target: EditorTarget | null = null;
