@@ -23,6 +23,7 @@
 }
 .pp-logo__tile img { width: 100%; height: 100%; object-fit: cover; }
 .pp-logo__body { display: flex; flex-direction: column; gap: 0.35rem; align-items: flex-start; min-width: 0; }
+.pp-logo__error { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--pp-space-xs) var(--pp-space-sm); }
 .pp-logo__title { font-size: var(--e-type-body-size); font-weight: 600; color: var(--pp-ink); margin: 0; }
 
 .pp-form { display: flex; flex-direction: column; gap: 1.75rem; }
@@ -54,6 +55,8 @@
 .pp-preview__price { margin: 0.2rem 0 0; font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); }
 .pp-sharing { padding: var(--pp-card-padding); display: flex; flex-direction: column; gap: var(--pp-space-xs); font-family: var(--pp-font-text); font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); min-height: 4rem; }
 .pp-sharing__headline { font-family: var(--pp-font-ui); font-size: var(--e-type-section-size); line-height: var(--e-type-section-line); font-weight: 600; color: var(--pp-ink); margin: 0; }
+.pp-card__retry { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--pp-space-xs) var(--pp-space-sm); }
+.pp-card__retry p { margin: 0; }
 .pp-sharing__link { color: var(--pp-accent-ink); font-weight: 600; font-size: var(--e-type-body-size); text-underline-offset: 3px; }
 
 @media (min-width: 1800px) {
@@ -64,8 +67,8 @@
   .pp-actions { margin-top: 2rem; }
 }
 @media (min-width: 640px) and (max-width: 960px) {
-  .pp-page__side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-  .pp-side__label { grid-column: 1 / -1; }
+  /* One card (the guest preview) under the form; keep it card-sized instead of full width. */
+  .pp-page__side { max-width: 460px; }
 }
 @media (max-width: 639px) {
   .pp-form__grid { grid-template-columns: minmax(0, 1fr); }
