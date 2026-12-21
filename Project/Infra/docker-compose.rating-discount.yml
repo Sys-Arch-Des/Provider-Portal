@@ -2,7 +2,9 @@
 # Until M2-01 adds Project/Infra/docker-compose.yml, run this file on its own:
 #   docker compose -f Project/Infra/docker-compose.rating-discount.yml --env-file Project/Infra/.env up --build
 # EUREKA_ENABLED stays false until the M2-02 discovery service is in the stack.
-# Kafka is a local single broker for the discount quote responder (pp.discount.request, M2-15).
+# Kafka is a local single broker for the discount quote responder (pp.discount.request, M2-15)
+# and the rating requests to CP (rs.cp.rating.*, M2-38). Nothing answers CP-02 locally: a request ends
+# as TEMPORARILY_UNAVAILABLE.
 
 services:
   rating-db:
@@ -55,8 +57,12 @@ services:
       retries: 10
 
   rating-service:
-    build: ../Backend/services/rating-service
+    # Built from Project/Backend: rating-service uses the parent pom and pp-messaging.
+    build:
+      context: ../Backend
+      dockerfile: services/rating-service/Dockerfile
     environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       RATING_DB_URL: jdbc:postgresql://rating-db:5432/rating
       RATING_DB_USER: rating
       RATING_DB_PASSWORD: ${RATING_DB_PASSWORD}
@@ -66,6 +72,8 @@ services:
       - "8087:8087"
     depends_on:
       rating-db:
+        condition: service_healthy
+      kafka:
         condition: service_healthy
 
   discount-service:

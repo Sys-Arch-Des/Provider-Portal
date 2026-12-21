@@ -14,6 +14,19 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+
+# CP-02 and CP-03 replies come back on rs.cp.rating.response (PP contract v0.6.1 §6). Resends follow D1:
+# pp-messaging's defaults, first send plus three resends, 5 s each, same correlationId.
+pp:
+  messaging:
+    reply-topics: rs.cp.rating.response
+
+rating:
+  cp:
+    # This portal's platform code, sent as platformId so CP finds the provider's reviews (open point with Team 14).
+    platform-id: platform-13
 
 server:
   port: ${SERVER_PORT:8087}

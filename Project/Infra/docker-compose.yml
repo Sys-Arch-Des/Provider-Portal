@@ -189,21 +189,23 @@ services:
     build: { <<: *backend, dockerfile: services/event-service/Dockerfile }
     image: provider-portal/event-service
 
-  # Rating is a standalone Maven project for now: its Dockerfile expects the service folder as the
-  # build context, and it uses the shared PostgreSQL and no Kafka yet. Discount has joined the parent pom
-  # and answers Booking's quote lookups on Kafka (pp.discount.request, M2-15).
+  # Rating asks CP for rating statistics on Kafka (CP-02, rs.cp.rating.*, M2-38). Discount answers
+  # Booking's quote lookups on Kafka (pp.discount.request, M2-15).
   rating-service:
     <<: *pp-service
-    build: ../Backend/services/rating-service
+    build: { <<: *backend, dockerfile: services/rating-service/Dockerfile }
     image: provider-portal/rating-service
     environment:
       EUREKA_URL: *eureka-url
       LOGGING_LEVEL_COM_NETFLIX_DISCOVERY_SHARED_TRANSPORT_DECORATOR: WARN # this block replaces the shared environment
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       RATING_DB_URL: jdbc:postgresql://postgres:5432/rating
       RATING_DB_USER: ${POSTGRES_USER}
       RATING_DB_PASSWORD: ${POSTGRES_PASSWORD}
     depends_on:
       discovery:
+        condition: service_healthy
+      kafka:
         condition: service_healthy
       postgres:
         condition: service_healthy

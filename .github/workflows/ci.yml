@@ -35,10 +35,6 @@ jobs:
       - name: Build and test every module of the backend
         working-directory: Project/Backend
         run: ./mvnw -B verify
-      # rating-service is a standalone Maven project until it joins the parent pom (discount-service has joined).
-      - name: Build and test rating-service
-        working-directory: Project/Backend/services/rating-service
-        run: ../../mvnw -B verify
 
   frontend:
     name: frontend
