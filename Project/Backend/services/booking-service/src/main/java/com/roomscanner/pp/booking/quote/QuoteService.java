@@ -1,6 +1,8 @@
 package com.roomscanner.pp.booking.quote;
 
 import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -9,6 +11,8 @@ import com.roomscanner.pp.booking.quote.QuoteDirectory.Bound;
 import com.roomscanner.pp.booking.quote.QuoteDirectory.Rejected;
 import com.roomscanner.pp.booking.quote.QuoteResponse.Money;
 import com.roomscanner.pp.booking.shard.BookingDatabases;
+import com.roomscanner.pp.booking.shard.ShardId;
+import com.roomscanner.pp.common.error.ErrorCode;
 import com.roomscanner.pp.messaging.EnvelopeCodec;
 import com.roomscanner.pp.messaging.Reply;
 import org.slf4j.Logger;
@@ -35,31 +39,38 @@ final class QuoteService {
     private final QuoteDirectory directory;
     private final BookingDatabases databases;
     private final HoldWriter writer;
+    private final Map<ShardId, TransactionTemplate> transactions = new HashMap<>();
 
     QuoteService(QuoteDirectory directory, BookingDatabases databases, HoldWriter writer) {
         this.directory = directory;
         this.databases = databases;
         this.writer = writer;
+        for (ShardId id : databases.shardIds()) {
+            var shard = databases.shard(id);
+            var template = new TransactionTemplate(new JdbcTransactionManager(Objects.requireNonNull(shard.getDataSource())));
+            template.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+            transactions.put(id, template);
+        }
     }
 
     Reply<QuoteResponse> handlePayload(EnvelopeCodec codec, JsonNode payload) {
         // Reject coercion before a malformed payload can consume a valid business key.
         for (String field : new String[] {"quoteRequestId", "platformId", "customerId", "roomId", "checkIn", "checkOut"}) {
             if (!payload.path(field).isTextual()) {
-                return Reply.failed("VALIDATION_ERROR", "Invalid identifier or date", false);
+                return Reply.failed(ErrorCode.VALIDATION_ERROR, "Invalid identifier or date");
             }
         }
         // Jackson otherwise coerces missing children to zero and fractional counts to integers.
         for (String field : new String[] {"quantity", "adults", "children"}) {
             if (!payload.path(field).isIntegralNumber() || !payload.path(field).canConvertToInt()) {
-                return Reply.failed("VALIDATION_ERROR", "Invalid guest or room count", false);
+                return Reply.failed(ErrorCode.VALIDATION_ERROR, "Invalid guest or room count");
             }
         }
         QuoteRequest request;
         try {
             request = codec.convert(payload, QuoteRequest.class);
         } catch (EnvelopeCodec.InvalidEnvelopeException invalid) {
-            return Reply.failed("VALIDATION_ERROR", "Invalid quote request", false);
+            return Reply.failed(ErrorCode.VALIDATION_ERROR, "Invalid quote request");
         }
         return handle(request);
     }
@@ -71,12 +82,18 @@ final class QuoteService {
                 return Reply.failed(rejection.code(), "Quote request rejected", false);
             }
             Bound route = (Bound) claim;
-            if (!databases.shardIds().contains(route.shard())) {
+            var tx = transactions.get(route.shard());
+            if (tx == null) {
+                log.error("PP-08 bound to shard {} that is not configured", route.shard());
                 return unavailable();
             }
             JdbcTemplate shard = databases.shard(route.shard());
-            var tx = new TransactionTemplate(new JdbcTransactionManager(Objects.requireNonNull(shard.getDataSource())));
-            tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+            // Replay fast path: a stored quote is returned without the lock, so later pricing calls
+            // (CP-04, discount) can sit between this read and the write and a resend never repeats them.
+            QuoteResponse stored = find(shard, request, route);
+            if (stored != null) {
+                return Reply.ok(stored);
+            }
             return tx.execute(status -> {
                 // A hash collision only serializes unrelated keys. The next statement sees the winner's commit.
                 shard.queryForObject("SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))",
@@ -119,7 +136,7 @@ final class QuoteService {
     }
 
     private static Reply<QuoteResponse> unavailable() {
-        return Reply.failed("TEMPORARILY_UNAVAILABLE", "Quote temporarily unavailable", true);
+        return Reply.failed(ErrorCode.TEMPORARILY_UNAVAILABLE, "Quote temporarily unavailable");
     }
 
     private static QuoteResponse find(JdbcTemplate shard, QuoteRequest request, Bound route) {
@@ -139,6 +156,8 @@ final class QuoteService {
                     || request.quantity() != rs.getInt("quantity")
                     || request.adults() != rs.getInt("adults")
                     || request.children() != rs.getInt("children")) {
+                log.error("PP-08 stored quote does not match its directory claim ({}/{})",
+                        request.platformId(), request.quoteRequestId());
                 throw new DataRetrievalFailureException("Stored quote does not match directory claim");
             }
             String currency = rs.getString("currency");

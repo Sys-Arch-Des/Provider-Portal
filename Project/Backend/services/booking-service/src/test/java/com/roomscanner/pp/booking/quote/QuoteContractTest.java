@@ -1,5 +1,6 @@
 package com.roomscanner.pp.booking.quote;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.roomscanner.pp.booking.BookingDatabasesTestSupport;
@@ -117,7 +118,7 @@ class QuoteContractTest extends BookingDatabasesTestSupport {
 
     @Test
     void missingChildrenDoesNotDefaultToZero() {
-        var payload = (com.fasterxml.jackson.databind.node.ObjectNode) codec.decode(REQUEST).payload();
+        var payload = (ObjectNode) codec.decode(REQUEST).payload();
         payload.remove("children");
         assertThat(service.handlePayload(codec, payload).error().code()).isEqualTo("VALIDATION_ERROR");
     }

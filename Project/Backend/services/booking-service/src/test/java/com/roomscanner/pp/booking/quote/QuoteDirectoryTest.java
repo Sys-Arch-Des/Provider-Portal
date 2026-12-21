@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -76,7 +77,7 @@ class QuoteDirectoryTest extends BookingDatabasesTestSupport {
         try (var pool = Executors.newFixedThreadPool(2)) {
             var one = pool.submit(() -> race(first, start, 0));
             var two = pool.submit(() -> race(second, start, 1));
-            var results = java.util.List.of(one.get(10, TimeUnit.SECONDS), two.get(10, TimeUnit.SECONDS));
+            var results = List.of(one.get(10, TimeUnit.SECONDS), two.get(10, TimeUnit.SECONDS));
             assertThat(results).filteredOn(Bound.class::isInstance).hasSize(1);
             assertThat(results).contains(new Rejected("IDEMPOTENCY_CONFLICT"));
         }
@@ -97,5 +98,13 @@ class QuoteDirectoryTest extends BookingDatabasesTestSupport {
 
     private int claimCount() {
         return DATABASES_UNDER_TEST.directory().queryForObject("SELECT count(*) FROM command_dispatch", Integer.class);
+    }
+
+    @Test
+    void aNonCanonicalRoomIdIsRoomNotFoundAtTheClaim() {
+        addRoom();
+        var upper = new QuoteRequest("qr-002", "c-9", "platform-14", room.toString().toUpperCase(),
+                ARRIVAL, ARRIVAL.plusDays(2), 1, 2, 0);
+        assertThat(first.claim(upper)).isEqualTo(new Rejected("ROOM_NOT_FOUND"));
     }
 }

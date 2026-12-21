@@ -13,6 +13,7 @@ import com.roomscanner.pp.booking.BookingDatabasesTestSupport;
 import com.roomscanner.pp.booking.quote.QuoteDirectory.Bound;
 import com.roomscanner.pp.booking.room.RoomSnapshotProjector;
 import com.roomscanner.pp.booking.room.RoomUpserted;
+import com.roomscanner.pp.booking.shard.ShardId;
 import com.roomscanner.pp.booking.shard.ShardRouter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -196,6 +197,34 @@ class QuoteServiceTest extends BookingDatabasesTestSupport {
     void aMissingSnapshotIsATechnicalFailureNotAnAnswerAboutTheRoom() {
         shard.update("DELETE FROM room_snapshot");
         var reply = service(this::hold).handle(request);
+        assertThat(reply.error().code()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+        assertThat(reply.error().retryable()).isTrue();
+        assertNothingStoredAndNoWrite();
+    }
+
+    @Test
+    void aDirectoryOutageIsRetryableAndNeverARejection() {
+        var down = new QuoteDirectory(DATABASES_UNDER_TEST) {
+            @Override
+            Claim claim(QuoteRequest command) {
+                throw new TransientDataAccessResourceException("directory outage");
+            }
+        };
+        var reply = new QuoteService(down, DATABASES_UNDER_TEST, this::hold).handle(request);
+        assertThat(reply.error().code()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+        assertThat(reply.error().retryable()).isTrue();
+        assertNothingStoredAndNoWrite();
+    }
+
+    @Test
+    void aShardThatIsNotConfiguredIsATechnicalFailure() {
+        var misrouted = new QuoteDirectory(DATABASES_UNDER_TEST) {
+            @Override
+            Claim claim(QuoteRequest command) {
+                return new Bound(branch, ShardId.of(99), command.stayHash());
+            }
+        };
+        var reply = new QuoteService(misrouted, DATABASES_UNDER_TEST, this::hold).handle(request);
         assertThat(reply.error().code()).isEqualTo("TEMPORARILY_UNAVAILABLE");
         assertThat(reply.error().retryable()).isTrue();
         assertNothingStoredAndNoWrite();

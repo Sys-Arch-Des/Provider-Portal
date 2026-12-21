@@ -23,6 +23,8 @@ class QuoteDirectory {
 
     Claim claim(QuoteRequest request) {
         String hash = request.stayHash();
+        // This join repeats ShardRouter.shardForRoom on purpose: route and key must bind in one atomic statement.
+        // If routing changes there, change it here too.
         // The unique key chooses one winner even if separate instances propose different rooms.
         directory.update("""
                 INSERT INTO command_dispatch (origin_platform_code, command_type, business_key,
