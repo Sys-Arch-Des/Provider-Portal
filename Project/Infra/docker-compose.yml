@@ -11,7 +11,7 @@ x-eureka-url: &eureka-url http://${EUREKA_USERNAME:?set EUREKA_USERNAME in .env}
 
 x-pp-service: &pp-service
   restart: unless-stopped
-  environment:
+  environment: &pp-service-environment
     EUREKA_URL: *eureka-url
     # The Eureka client logs the whole EUREKA_URL (login included) at INFO while discovery is unreachable.
     LOGGING_LEVEL_COM_NETFLIX_DISCOVERY_SHARED_TRANSPORT_DECORATOR: WARN
@@ -61,14 +61,17 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: postgres
+      ACCOUNT_DB_USER: ${ACCOUNT_DB_USER:-pp_account}
+      ACCOUNT_DB_PASSWORD: ${ACCOUNT_DB_PASSWORD:?set ACCOUNT_DB_PASSWORD in .env}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
       # One database per service; runs only when the volume is empty.
       - ./postgres/init-databases.sql:/docker-entrypoint-initdb.d/01-databases.sql:ro
+      - ./postgres/init-account-databases.sh:/docker-entrypoint-initdb.d/02-account-databases.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d postgres"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d postgres"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -110,6 +113,24 @@ services:
     <<: *pp-service
     build: { <<: *backend, dockerfile: services/account-service/Dockerfile }
     image: provider-portal/account-service
+    environment:
+      <<: *pp-service-environment
+      ACCOUNT_DATABASE_DIRECTORY_URL: jdbc:postgresql://postgres:5432/account_directory
+      ACCOUNT_DATABASE_DIRECTORY_USERNAME: ${ACCOUNT_DB_USER:-pp_account}
+      ACCOUNT_DATABASE_DIRECTORY_PASSWORD: ${ACCOUNT_DB_PASSWORD:?set ACCOUNT_DB_PASSWORD in .env}
+      ACCOUNT_DATABASE_SHARD1_URL: jdbc:postgresql://postgres:5432/account_shard_1
+      ACCOUNT_DATABASE_SHARD1_USERNAME: ${ACCOUNT_DB_USER:-pp_account}
+      ACCOUNT_DATABASE_SHARD1_PASSWORD: ${ACCOUNT_DB_PASSWORD:?set ACCOUNT_DB_PASSWORD in .env}
+      ACCOUNT_DATABASE_SHARD2_URL: jdbc:postgresql://postgres:5432/account_shard_2
+      ACCOUNT_DATABASE_SHARD2_USERNAME: ${ACCOUNT_DB_USER:-pp_account}
+      ACCOUNT_DATABASE_SHARD2_PASSWORD: ${ACCOUNT_DB_PASSWORD:?set ACCOUNT_DB_PASSWORD in .env}
+    depends_on:
+      discovery:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
 
   room-service:
     <<: *pp-service
@@ -168,21 +189,24 @@ services:
     build: { <<: *backend, dockerfile: services/event-service/Dockerfile }
     image: provider-portal/event-service
 
-  # Rating is a standalone Maven project for now: its Dockerfile expects the service folder as the
-  # build context, and it uses the shared PostgreSQL and no Kafka yet. Discount has joined the parent pom
-  # and answers Booking's quote lookups on Kafka (pp.discount.request, M2-15).
+  # Rating asks CP for rating statistics on Kafka (CP-02, rs.cp.rating.*, M2-38). Discount answers
+  # Booking's quote lookups on Kafka (pp.discount.request, M2-15).
   rating-service:
     <<: *pp-service
-    build: ../Backend/services/rating-service
+    build: { <<: *backend, dockerfile: services/rating-service/Dockerfile }
     image: provider-portal/rating-service
     environment:
       EUREKA_URL: *eureka-url
       LOGGING_LEVEL_COM_NETFLIX_DISCOVERY_SHARED_TRANSPORT_DECORATOR: WARN # this block replaces the shared environment
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      INSTANCE: "1" # stable reply group rs.pp.rating.replies.1 across restarts
       RATING_DB_URL: jdbc:postgresql://postgres:5432/rating
       RATING_DB_USER: ${POSTGRES_USER}
       RATING_DB_PASSWORD: ${POSTGRES_PASSWORD}
     depends_on:
       discovery:
+        condition: service_healthy
+      kafka:
         condition: service_healthy
       postgres:
         condition: service_healthy

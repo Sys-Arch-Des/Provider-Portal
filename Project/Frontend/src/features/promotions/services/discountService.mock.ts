@@ -1,7 +1,7 @@
 // In-memory DiscountService with the data of the Figma frame "2.8 Promotions". It keeps discount-service's rules
 // (only a draft can be edited or started, only an active package can be ended or given to a room, one package per
 // room, ending a package takes it off its rooms), so the page meets the same errors as against the backend.
-import type { DiscountPackage, PackageInput, PromotionRoom, RoomPolicy } from '../types';
+import { MAX_DISCOUNT_PERCENT, type DiscountPackage, type PackageInput, type PromotionRoom, type RoomPolicy } from '../types';
 import { DiscountError, type DiscountService } from './discountService';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -12,7 +12,7 @@ const ROOMS: PromotionRoom[] = [
   { roomId: 'garden-twin', name: 'Garden Twin', propertyName: 'Riverside' },
 ];
 
-// Times are at midday UTC, so "1 Dec 2026" reads the same in every time zone from UTC-11 to UTC+11.
+// Times are at midday UTC. Tests run with TZ=UTC (vite.config.ts), so they read "1 Dec 2026" there.
 function seedPackages(): DiscountPackage[] {
   return [
     {
@@ -58,6 +58,11 @@ export function createMockDiscountService({ latencyMs = 300, empty = false }: Mo
     packages = packages.map((p) => (p.packageId === updated.packageId ? updated : p));
     return structuredClone(updated);
   }
+  function requireValid(input: PackageInput) {
+    if (!input.name.trim() || input.discountPercent <= 0 || input.discountPercent > MAX_DISCOUNT_PERCENT) {
+      throw new DiscountError('VALIDATION_ERROR', 'Invalid name or percentage', 400);
+    }
+  }
   function requireStatus(pkg: DiscountPackage, status: DiscountPackage['status'], code: string, message: string) {
     if (pkg.status !== status) throw new DiscountError(code, `${message} (status is ${pkg.status})`, 409);
   }
@@ -77,6 +82,7 @@ export function createMockDiscountService({ latencyMs = 300, empty = false }: Mo
     },
     async createPackage(input: PackageInput, draft: boolean) {
       await sleep(latencyMs);
+      requireValid(input);
       const at = now();
       const pkg: DiscountPackage = {
         packageId: `new-${next++}`, name: input.name.trim(), discountPercent: input.discountPercent,
@@ -87,6 +93,7 @@ export function createMockDiscountService({ latencyMs = 300, empty = false }: Mo
     },
     async updateDraft(packageId, input) {
       await sleep(latencyMs);
+      requireValid(input);
       const pkg = find(packageId);
       requireStatus(pkg, 'DRAFT', 'PACKAGE_NOT_DRAFT', 'Only a draft can be edited');
       return replace({ ...pkg, name: input.name.trim(), discountPercent: input.discountPercent, updatedAt: now() });
