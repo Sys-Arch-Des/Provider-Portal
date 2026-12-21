@@ -7,7 +7,7 @@
 //  - logo type / size checks           -> 415 / 413
 // Use failNextSave() to demo 423 ACCOUNT_MIGRATING or 503 MIGRATION_TEMPORARILY_UNAVAILABLE.
 
-import type { Country, LogoView, ProfileApiError, ProfileView, SignInSession } from '../types';
+import type { Country, LogoView, ProfileApiError, ProfileView } from '../types';
 import type { ProfileApi } from './profileApi';
 
 // Shard map from design §3.1: the squad countries are Vietnam (s1) and the USA (s2); s3 holds any other country.
@@ -48,7 +48,11 @@ const apiError = (
   ...extra,
 });
 
-export function createMockProfileApi(latencyMs = 400): MockProfileApi {
+/** seed overrides the starting account, e.g. { authType: 'SSO', ssoProvider: 'GOOGLE' } for an SSO account. */
+export function createMockProfileApi(
+  latencyMs = 400,
+  seed: Partial<Pick<ProfileView, 'authType' | 'ssoProvider'>> = {},
+): MockProfileApi {
   let profile: ProfileView = {
     accountId: 'acc_7f3c',
     version: 3,
@@ -66,16 +70,10 @@ export function createMockProfileApi(latencyMs = 400): MockProfileApi {
     category: 'HOTEL',
     logo: null,
     editableFields: ['companyName', 'phone', 'countryOfResidence', 'addressLine', 'city', 'category'],
+
+    ...seed,
   };
   let shard = shardOf(profile.countryOfResidence);
-  // Devices from the 2.3 "Password and sign-in" frame, timed relative to when the mock starts.
-  const now = Date.now();
-  const ago = (ms: number) => new Date(now - ms).toISOString();
-  let sessions: SignInSession[] = [
-    { id: 'ses_mac', device: 'MacBook', browser: 'Chrome', city: 'Da Nang', lastActiveAt: ago(0), current: true },
-    { id: 'ses_desk', device: 'Front desk PC', browser: 'Edge', city: 'Hoi An', lastActiveAt: ago(2 * 3600_000), current: false },
-    { id: 'ses_phone', device: 'iPhone', browser: 'Safari', city: 'Da Nang', lastActiveAt: ago(26 * 3600_000), current: false },
-  ];
   let pendingFailure: MockFailure | null = null;
   const replies = new Map<string, ProfileView>(); // idempotency store
 
@@ -168,35 +166,6 @@ export function createMockProfileApi(latencyMs = 400): MockProfileApi {
         validUntil: '2027-11-30',
         annualFee: { amount: 20000, currency: 'USD' },
       };
-    },
-
-    async getSignInSettings() {
-      await sleep(latencyMs);
-      const sso = profile.authType === 'SSO';
-      return {
-        authType: profile.authType,
-        ssoProvider: profile.ssoProvider,
-        email: profile.email,
-        // The profile form starts with an empty phone, so the mock uses the number from the Figma frame.
-        phone: '+84 905 123 456',
-        passwordChangedAt: sso ? null : '2026-10-03',
-        googleConnected: sso && profile.ssoProvider === 'GOOGLE',
-        sessionDays: 7,
-        sessions: structuredClone(sessions),
-      };
-    },
-
-    async signOutSession(sessionId) {
-      await sleep(latencyMs);
-      const target = sessions.find((s) => s.id === sessionId);
-      if (!target) throw apiError(404, 'SESSION_NOT_FOUND', 'This device is already signed out.');
-      if (target.current) throw apiError(409, 'CURRENT_SESSION', 'Use Sign out to end this device’s session.');
-      sessions = sessions.filter((s) => s.id !== sessionId);
-    },
-
-    async signOutOtherSessions() {
-      await sleep(latencyMs);
-      sessions = sessions.filter((s) => s.current);
     },
 
     failNextSave(code) {

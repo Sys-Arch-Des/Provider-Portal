@@ -104,34 +104,3 @@ export interface ProfileApiError {
   retryable: boolean;
   fieldErrors: FieldError[];
 }
-
-/** One signed-in device on "Password and sign-in" (SRS 2.3). [GUESS] shape, see README. */
-export interface SignInSession {
-  id: string;
-  /** e.g. "MacBook" */
-  device: string;
-  /** e.g. "Chrome" */
-  browser: string;
-  /** City guessed from the IP address, e.g. "Da Nang". */
-  city: string;
-  /** ISO 8601 timestamp of the last request from this device. */
-  lastActiveAt: string;
-  /** The device making this request. */
-  current: boolean;
-}
-
-/** GET /api/v1/providers/me/sign-in. [GUESS] endpoint, see README. */
-export interface SignInSettings {
-  authType: 'LOCAL' | 'SSO';
-  ssoProvider: 'GOOGLE' | 'MICROSOFT' | 'FACEBOOK' | null;
-  /** Login identifiers, shown as typed by the user. */
-  email: string;
-  /** E.164 with spaces for display, e.g. "+84 905 123 456"; null when none is set. */
-  phone: string | null;
-  /** YYYY-MM-DD; null for SSO accounts, which have no local password. */
-  passwordChangedAt: string | null;
-  googleConnected: boolean;
-  /** How long a session lasts on one device. */
-  sessionDays: number;
-  sessions: SignInSession[];
-}

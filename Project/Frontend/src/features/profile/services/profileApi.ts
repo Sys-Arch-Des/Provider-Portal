@@ -11,7 +11,6 @@ import type {
   ProfileApiError,
   ProfilePatchRequest,
   ProfileView,
-  SignInSettings,
 } from '../types';
 
 export interface UpdateProfileOptions {
@@ -37,12 +36,6 @@ export interface ProfileApi {
   getCountries(signal?: AbortSignal): Promise<Country[]>;
   getGuestPreview(signal?: AbortSignal): Promise<GuestPreviewStats>;
   getPartnerSharing(signal?: AbortSignal): Promise<PartnerSharing | null>;
-  /** Password, linked Google account and signed-in devices ("Password and sign-in"). */
-  getSignInSettings(signal?: AbortSignal): Promise<SignInSettings>;
-  /** Ends one device's session straight away. The current session cannot be ended here. */
-  signOutSession(sessionId: string): Promise<void>;
-  /** Ends every session except the current one. */
-  signOutOtherSessions(): Promise<void>;
 }
 
 export function toProfileApiError(err: unknown): ProfileApiError {
@@ -93,11 +86,5 @@ export function createHttpProfileApi(http: HttpClient): ProfileApi {
     // [GUESS] owned by the partner-sharing feature; see README.
     getPartnerSharing: (signal) =>
       http.get<PartnerSharing | null>('/api/v1/providers/me/partner-sharing', { signal }),
-
-    // [GUESS] sign-in endpoints are not in the design's endpoint table yet; see README.
-    getSignInSettings: (signal) => http.get<SignInSettings>('/api/v1/providers/me/sign-in', { signal }),
-    signOutSession: (sessionId) =>
-      http.delete<void>(`/api/v1/providers/me/sessions/${encodeURIComponent(sessionId)}`),
-    signOutOtherSessions: () => http.delete<void>('/api/v1/providers/me/sessions?scope=others'),
   };
 }

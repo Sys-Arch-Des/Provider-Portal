@@ -138,3 +138,42 @@ describe('ProfilePage: side cards and logo, error and retry', () => {
     expect(uploaded).toEqual([file, file]);
   });
 });
+
+describe('ProfilePage: sign-in link and saving', () => {
+  it('links to "Password and sign-in" for an account with a password', async () => {
+    renderPage();
+    const link = await screen.findByRole('link', { name: 'Password and sign-in' });
+    expect(link.getAttribute('href')).toBe('/profile/password');
+    expect(screen.queryByText(/so there is no password to manage here/)).toBeNull();
+  });
+
+  it('has no "Password and sign-in" link for an SSO account, and says why', async () => {
+    renderPage(createMockProfileApi(0, { authType: 'SSO', ssoProvider: 'GOOGLE' }));
+    expect(await screen.findByText('You sign in with Google, so there is no password to manage here.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Password and sign-in' })).toBeNull();
+  });
+
+  it('keeps "Save changes" focusable (aria-disabled) while saving, and saves once', async () => {
+    const user = userEvent.setup();
+    const base = createMockProfileApi(0);
+    let finish!: () => void;
+    const updateProfile = vi.fn((...args: Parameters<typeof base.updateProfile>) =>
+      new Promise<void>((r) => (finish = r)).then(() => base.updateProfile(...args)),
+    );
+    renderPage({ ...base, updateProfile });
+    await fillRequired(user);
+
+    const save = screen.getByRole('button', { name: 'Save changes' });
+    await user.click(save);
+    const saving = screen.getByRole('button', { name: 'Saving…' });
+    expect(saving.getAttribute('aria-disabled')).toBe('true');
+    expect(saving.hasAttribute('disabled')).toBe(false);
+    expect(document.activeElement).toBe(saving);
+
+    await user.click(saving); // ignored while saving
+    finish();
+    expect(await screen.findByText('Changes saved.')).toBeTruthy();
+    expect(updateProfile).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Save changes' }).getAttribute('aria-disabled')).toBeNull();
+  });
+});

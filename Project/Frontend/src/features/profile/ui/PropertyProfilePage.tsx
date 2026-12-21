@@ -7,6 +7,7 @@ import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
 import { useConfirmDialog } from '../../../components/headless/useConfirmDialog';
 import { countryName, useProfileEditor } from '../headless/useProfileEditor';
 import { useGuestPreview } from '../hooks/useGuestPreview';
+import { ssoName } from '../ssoName';
 
 import { LogoUploader } from './LogoUploader';
 import { ProfileForm } from './ProfileForm';
@@ -51,6 +52,8 @@ export function PropertyProfilePage({ links = DEFAULT_LINKS, onSignOut }: Proper
   // Changing the country of residence moves the account to another region (shard), so ask first
   // (Figma "2.3 Change country of residence"). Invalid forms skip the dialog: save() shows the errors.
   const submit = async () => {
+    // Save stays focusable while saving (aria-disabled), so ignore a second submit here.
+    if (editor.isSaving) return;
     if (profile && values && editor.changesCountry && editor.isValid) {
       const from = countryName(editor.countries, profile.countryOfResidence);
       const to = countryName(editor.countries, values.countryOfResidence);
@@ -123,7 +126,14 @@ export function PropertyProfilePage({ links = DEFAULT_LINKS, onSignOut }: Proper
 
         <div className="pp-actions">
           <div className="pp-actions__save">
-            <Button type="submit" variant="primary" busy={editor.isSaving} disabled={!editor.isDirty}>
+            {/* aria-disabled instead of Button's busy (which sets disabled), so focus stays on Save while saving. */}
+            <Button
+              type="submit"
+              variant="primary"
+              aria-busy={editor.isSaving || undefined}
+              aria-disabled={editor.isSaving || undefined}
+              disabled={!editor.isDirty && !editor.isSaving}
+            >
               {editor.isSaving ? (editor.changesCountry ? 'Moving account…' : 'Saving…') : 'Save changes'}
             </Button>
             <Button onClick={editor.discard} disabled={!editor.isDirty || editor.isSaving}>
@@ -132,7 +142,10 @@ export function PropertyProfilePage({ links = DEFAULT_LINKS, onSignOut }: Proper
           </div>
           <div className="pp-actions__account">
             {editor.isSso ? (
-              <span className="pp-muted">Signed in with {profile.ssoProvider?.toLowerCase() ?? 'SSO'}</span>
+              // SSO accounts have no password here, so no "Password and sign-in" link; say why instead.
+              <span className="pp-muted">
+                You sign in with {ssoName(profile.ssoProvider)}, so there is no password to manage here.
+              </span>
             ) : (
               <Link to={links.passwordAndSignIn}>Password and sign-in</Link>
             )}

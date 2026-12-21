@@ -73,6 +73,8 @@ describe('validate', () => {
   it('puts "the" before country names that need it', () => {
     expect(countryName(COUNTRIES, 'US')).toBe('the United States');
     expect(countryName(COUNTRIES, 'VN')).toBe('Vietnam');
+    // Goes by the code, not the name: "United Kingdom" is not in the list, but GB still gets "the".
+    expect(countryName([{ code: 'GB', name: 'United Kingdom', dialCode: '+44' }], 'GB')).toBe('the United Kingdom');
   });
 });
 
@@ -120,6 +122,26 @@ describe('useProfileEditor', () => {
     // Editing the field clears its server error.
     act(() => result.current.setField('phone', '+84 905 123 456'));
     expect(result.current.errors.phone).toBeUndefined();
+  });
+
+  // The backend names the phone parts separately; both belong to the one "Phone" field in the form.
+  it.each(['phoneNumber', 'phoneCountryCode'])('shows a server error on "%s" under the Phone field', async (field) => {
+    const { result } = renderEditor({
+      updateProfile: () =>
+        Promise.reject({
+          status: 400,
+          code: 'VALIDATION_FAILED',
+          message: 'Some fields are invalid.',
+          retryable: false,
+          fieldErrors: [{ field, message: 'Enter a phone number we can reach.' }],
+        }),
+    });
+    await ready(result);
+    fill(result);
+    await save(result);
+
+    expect(result.current.errors.phone).toBe('Enter a phone number we can reach.');
+    expect(result.current.errors).not.toHaveProperty(field);
   });
 
   it('asks to reload when the profile was changed elsewhere (version conflict)', async () => {

@@ -1,9 +1,9 @@
 /* Page styles for "Password and sign-in" (2.3). Values come from styles/tokens.css.
+ * Only the Password and Google rows are shown; the Figma devices section is left out (M2-29 review, option A).
  * Layout:
  *   >= 1800px   wider content column (--pp-signin-content-max in styles/tokens.css)
  *   >= 1024px   side nav + content column, title above the content (desktop frame, 1440px)
- *   768-1023px  one column with the back link; rows as on desktop
- *   <= 767px    one column with the back link; outlined "Sign out" buttons, shorter texts (mobile frame, 390px)
+ *   <= 1023px   one column with the back link (tablet, and the mobile frame at 390px)
  */
 .pp-signin {
   display: grid;
@@ -37,51 +37,22 @@
 .pp-signin__status { display: flex; flex-direction: column; align-items: flex-start; gap: var(--pp-space-sm); padding: var(--pp-signin-row-pad) 0; margin: 0; color: var(--pp-ink-soft); }
 .pp-signin__status p { margin: 0; }
 
-/* Rows: Password, Google and each device. Text on the left, action on the right. */
-.pp-signin__methods, .pp-signin__list { list-style: none; margin: 0; padding: 0; }
+/* Rows: Password and Google. Text on the left, action on the right. */
+.pp-signin__methods { list-style: none; margin: 0; padding: 0; }
 .pp-signin__row {
   display: flex; align-items: center; justify-content: space-between; gap: var(--pp-space-md);
   padding: var(--pp-signin-row-pad) 0;
 }
 .pp-signin__methods .pp-signin__row + .pp-signin__row { border-top: 1px solid var(--pp-border-subtle); }
 .pp-signin__row > .ui-btn { flex: none; white-space: nowrap; }
-.pp-signin__text { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pp-signin__text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .pp-signin__label {
   margin: 0; font-family: var(--pp-font-ui); font-size: var(--e-type-body-size); line-height: var(--e-type-body-line);
   font-weight: 600; color: var(--pp-ink);
 }
 .pp-signin__desc { margin: 0; font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--pp-text); overflow-wrap: anywhere; }
-.pp-signin__meta { margin: 0; font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-text); }
-.pp-signin__now { flex: none; font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-ink-soft); }
-
-/* Signed-in devices. */
-.pp-signin__devices { margin-top: var(--pp-space-lg); border-top: 1px solid var(--pp-border-subtle); }
-.pp-signin__devices-head {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--pp-space-md);
-  padding: var(--pp-signin-row-pad) 0 var(--pp-space-md); border-bottom: 1px solid var(--pp-border-subtle);
-}
-.pp-signin__row--device { padding: var(--pp-signin-device-pad) 0; }
-.pp-signin__row--device + .pp-signin__row--device { border-top: 1px solid var(--pp-border-subtle); }
-.pp-signin__danger-link.ui-btn--link {
-  font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); font-weight: 600;
-  color: var(--pp-danger); text-decoration: none;
-}
-.pp-signin__danger-link.ui-btn--link:hover { text-decoration: underline; }
-.pp-signin__note {
-  margin: var(--pp-space-md) 0 0; font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-ink-soft);
-}
 
 .pp-signin__nowrap { white-space: nowrap; }
-.pp-signin__phone-only { display: none; }
-
-/* Tablet and desktop: "Sign out" is a danger text link (desktop frame). */
-@media (min-width: 768px) {
-  .pp-signin__signout.ui-btn {
-    padding: 0; background: none; border-color: transparent;
-    font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); font-weight: 600; color: var(--pp-danger);
-  }
-  .pp-signin__signout.ui-btn:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
-}
 
 /* Desktop: side nav on the left; the title sits above the content column only. */
 @media (min-width: 1024px) {
@@ -94,13 +65,4 @@
   .pp-signin__back { display: none; }
   .pp-signin__title { margin-bottom: var(--pp-space-lg); }
   .pp-subnav { display: flex; align-self: start; padding-top: var(--pp-signin-row-pad); }
-}
-
-/* Phones: outlined "Sign out" buttons, shorter texts, no line above the devices heading (mobile frame). */
-@media (max-width: 767px) {
-  .pp-signin__wide-only { display: none; }
-  .pp-signin__phone-only { display: inline; }
-  .pp-signin__meta { font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); }
-  .pp-signin__devices { margin-top: var(--pp-space-xs); border-top: 0; }
-  .pp-signin__devices-head { padding-top: var(--pp-space-md); }
 }

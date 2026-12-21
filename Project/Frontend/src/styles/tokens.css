@@ -130,10 +130,9 @@
   /* Password and sign-in (2.3, "2.3 Password and sign-in" and its mobile frame) */
   --pp-subnav-width: 220px;             /* profile side nav column, desktop */
   --pp-subnav-gap: 48px;                /* between side nav and content, desktop */
-  --pp-subnav-selected: #efefe9;        /* current item in the profile side nav */
+  --pp-subnav-selected: var(--e-soft);  /* current item in the profile side nav (Figma 7:260) */
   --pp-signin-content-max: 820px;       /* content column, desktop */
-  --pp-signin-row-pad: 24px;            /* top/bottom padding of the Password and Google rows */
-  --pp-signin-device-pad: 20px;         /* top/bottom padding of a device row */
+  --pp-signin-row-pad: 17px;            /* top/bottom padding of the Password and Google rows: 86px rows (Figma 7:260) */
 }
 
 /* Phones (<= 767px). */

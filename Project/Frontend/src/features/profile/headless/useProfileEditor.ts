@@ -62,9 +62,12 @@ export function parsePhone(raw: string, countries: Country[]): { dialCode: strin
 }
 
 /** Country name for a sentence: "Vietnam", "the United States". */
+// ISO codes whose English short name takes "the" in a sentence ("move to the United States").
+const NAMES_WITH_THE = new Set(['US', 'GB', 'AE', 'NL', 'PH', 'CZ', 'BS', 'GM', 'DO', 'CF', 'KM', 'MV', 'MH', 'SB', 'VA']);
+
 export function countryName(countries: Country[], code: string): string {
   const name = countries.find((c) => c.code === code)?.name ?? code;
-  return /^(United|Netherlands|Philippines)\b/.test(name) ? `the ${name}` : name;
+  return NAMES_WITH_THE.has(code) ? `the ${name}` : name;
 }
 
 /** Same rules as registration (PP-REG-M03 via design §5.1). */
