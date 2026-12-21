@@ -3,6 +3,7 @@ package com.roomscanner.pp.rating;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.roomscanner.pp.messaging.autoconfigure.PpMessagingProperties;
 import com.roomscanner.pp.rating.domain.ProviderRatingCache;
 import com.roomscanner.pp.rating.domain.RatingRequest;
 import com.roomscanner.pp.rating.domain.RatingRequestStatus;
@@ -10,6 +11,7 @@ import com.roomscanner.pp.rating.domain.RatingScope;
 import com.roomscanner.pp.rating.repository.ProviderRatingCacheRepository;
 import com.roomscanner.pp.rating.repository.RatingRequestRepository;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
@@ -28,7 +30,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * Starts the app against a real PostgreSQL: Flyway runs V1, Hibernate validates the entities,
  * and the CHECK constraints from the ERD are exercised.
  */
-@SpringBootTest(properties = "eureka.client.enabled=false")
+// No Kafka here: an empty reply-topic list keeps the CP reply listener off.
+@SpringBootTest(properties = {"eureka.client.enabled=false", "pp.messaging.reply-topics="})
 @Testcontainers
 class RatingSchemaTest {
 
@@ -45,6 +48,9 @@ class RatingSchemaTest {
     @Autowired
     JdbcTemplate jdbc;
 
+    @Autowired
+    PpMessagingProperties messaging;
+
     private final Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
     private final UUID provider = UUID.randomUUID();
 
@@ -52,6 +58,13 @@ class RatingSchemaTest {
     void clean() {
         jdbc.update("DELETE FROM rating_request");
         jdbc.update("DELETE FROM provider_rating_cache");
+    }
+
+    /** Pins decision D1 for CP-02 and CP-03: a setting in application.yml must not change it unnoticed. */
+    @Test
+    void cpRequestsUseDecisionD1() {
+        assertThat(messaging.getRetry().getMaxResends()).isEqualTo(3);
+        assertThat(messaging.getRetry().getReplyTimeout()).isEqualTo(Duration.ofSeconds(5));
     }
 
     @Test
