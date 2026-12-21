@@ -60,4 +60,11 @@ class QuoteRequestTest {
         var text = new QuoteRequest("qr-1", "c-9", "platform-14", "not-a-uuid", IN, IN.plusDays(1), 1, 1, 0);
         assertThat(text.locatorId()).isNull();
     }
+
+    @Test
+    void aStayOfThirtyNightsIsAcceptedAndThirtyOneIsRefused() {
+        assertThat(ok("qr-1", 1, 1, 0, IN.plusDays(QuoteRequest.MAX_NIGHTS)).checkOut()).isEqualTo(IN.plusDays(30));
+        assertThatThrownBy(() -> ok("qr-1", 1, 1, 0, IN.plusDays(31))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ok("qr-1", 1, 1, 0, IN.plusYears(5))).isInstanceOf(IllegalArgumentException.class);
+    }
 }
