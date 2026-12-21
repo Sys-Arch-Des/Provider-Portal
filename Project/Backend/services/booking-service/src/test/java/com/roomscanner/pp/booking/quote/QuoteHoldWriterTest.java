@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.LocalDate;
+import java.time.Clock;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
@@ -156,5 +158,75 @@ class QuoteHoldWriterTest extends BookingDatabasesTestSupport {
                 .isEqualTo(requests - 1);
         assertThat(shard.queryForList("SELECT held_quantity FROM room_inventory_day", Integer.class))
                 .containsExactly(1, 1, 1);
+    }
+
+    private HoldExpiry expiry(QuoteHoldWriter.Hold hold, long seconds) {
+        return new HoldExpiry(DATABASES_UNDER_TEST, Clock.fixed(hold.expiresAt().plusSeconds(seconds), ZoneOffset.UTC));
+    }
+
+    @Test
+    void expiryRestoresOnlyTheHeldUnitsOnceAtTheDeadline() {
+        var first = hold("first", 2);
+        expiry(first, -1).sweep();
+        assertThat(shard.queryForObject("SELECT hold_status FROM booking_quote", String.class)).isEqualTo("HELD");
+        shard.update("UPDATE room_inventory_day SET reserved_quantity = 1");
+        var job = expiry(first, 0);
+        job.sweep();
+        job.sweep();
+        assertThat(shard.queryForObject("SELECT hold_status FROM booking_quote", String.class)).isEqualTo("EXPIRED");
+        assertThat(shard.queryForList("SELECT held_quantity FROM room_inventory_day", Integer.class))
+                .containsExactly(0, 0, 0);
+        assertThat(shard.queryForList("SELECT reserved_quantity FROM room_inventory_day", Integer.class))
+                .containsExactly(1, 1, 1);
+    }
+
+    @Test
+    void latePaymentExpiresImmediatelyBeforeTheNextSweep() {
+        var first = hold("late", 1);
+        var job = expiry(first, 1);
+        var tx = new TransactionTemplate(new JdbcTransactionManager(shard.getDataSource()));
+        for (int i = 0; i < 2; i++) {
+            var result = tx.execute(status -> job.lockForPayment(shard, first.quoteId()));
+            assertThat(result).isEqualTo(HoldExpiry.Decision.QUOTE_EXPIRED);
+        }
+        assertThat(shard.queryForObject("SELECT sum(held_quantity) FROM room_inventory_day", Integer.class)).isZero();
+    }
+
+    @Test
+    void sweepSkipsAConversionInProgressAndLeavesTheConvertedQuoteAlone() {
+        var first = hold("paid", 1);
+        var tx = new TransactionTemplate(new JdbcTransactionManager(shard.getDataSource()));
+        var job = expiry(first, 1);
+        tx.executeWithoutResult(status -> {
+            assertThat(expiry(first, -1).lockForPayment(shard, first.quoteId())).isEqualTo(HoldExpiry.Decision.HELD);
+            java.util.concurrent.CompletableFuture.runAsync(job::sweep).orTimeout(5, TimeUnit.SECONDS).join();
+            shard.update("UPDATE booking_quote SET hold_status = 'CONVERTED'");
+            shard.update("UPDATE room_inventory_day SET held_quantity = 0, reserved_quantity = 1");
+        });
+        job.sweep();
+        assertThat(shard.queryForObject("SELECT hold_status FROM booking_quote", String.class)).isEqualTo("CONVERTED");
+        assertThat(shard.queryForObject("SELECT sum(reserved_quantity) FROM room_inventory_day", Integer.class)).isEqualTo(3);
+    }
+
+    @Test
+    void lockedFirstPageDoesNotStarveLaterHolds() {
+        var last = hold("last", 1);
+        shard.update("""
+                INSERT INTO booking_quote (quote_id, platform_code, quote_request_id, request_hash, customer_id,
+                    provider_id, branch_id, room_id, check_in, check_out, quantity, adults, children, membership,
+                    subtotal_amount, total_amount, currency, hold_status, created_at, expires_at)
+                SELECT gen_random_uuid(), platform_code, 'early-' || n, request_hash, 'other-' || n,
+                    provider_id, branch_id, room_id, check_in, check_out, quantity, adults, children, membership,
+                    subtotal_amount, total_amount, currency, hold_status, created_at, expires_at - interval '1 minute'
+                FROM booking_quote CROSS JOIN generate_series(1,100) AS n
+                """);
+        var job = expiry(last, 0);
+        var tx = new TransactionTemplate(new JdbcTransactionManager(shard.getDataSource()));
+        tx.executeWithoutResult(status -> {
+            shard.queryForList("SELECT quote_id FROM booking_quote WHERE quote_id <> ? FOR UPDATE", last.quoteId());
+            java.util.concurrent.CompletableFuture.runAsync(job::sweep).orTimeout(10, TimeUnit.SECONDS).join();
+            assertThat(shard.queryForObject("SELECT hold_status FROM booking_quote WHERE quote_id = ?",
+                    String.class, last.quoteId())).isEqualTo("EXPIRED");
+        });
     }
 }

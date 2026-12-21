@@ -2,6 +2,7 @@ package com.roomscanner.pp.booking.quote;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.UUID;
@@ -82,6 +83,10 @@ final class QuoteHoldWriter {
         if (previous.isEmpty()) {
             return;
         }
+        releaseNights(shard, previous.getFirst(), r.checkIn(), r.checkOut());
+    }
+
+    static void releaseNights(JdbcTemplate shard, UUID quote, LocalDate arrival, LocalDate departure) {
         int released = shard.update("""
                 WITH locked AS (
                     SELECT d.room_id, d.stay_date, n.quantity FROM quote_hold_night n
@@ -91,9 +96,9 @@ final class QuoteHoldWriter {
                 )
                 UPDATE room_inventory_day d SET held_quantity = d.held_quantity - locked.quantity
                 FROM locked WHERE d.room_id = locked.room_id AND d.stay_date = locked.stay_date
-                """, previous.getFirst(), r.checkIn(), r.checkOut());
-        if (released != ChronoUnit.DAYS.between(r.checkIn(), r.checkOut())) {
-            throw new DataIntegrityViolationException("Incomplete nightly ledger for the previous hold");
+                """, quote, arrival, departure);
+        if (released != ChronoUnit.DAYS.between(arrival, departure)) {
+            throw new DataIntegrityViolationException("Incomplete nightly ledger for hold " + quote);
         }
     }
 }
