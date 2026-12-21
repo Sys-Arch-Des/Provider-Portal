@@ -61,6 +61,12 @@ export function parsePhone(raw: string, countries: Country[]): { dialCode: strin
   return { dialCode, number: compact.slice(dialCode.length) };
 }
 
+/** Country name for a sentence: "Vietnam", "the United States". */
+export function countryName(countries: Country[], code: string): string {
+  const name = countries.find((c) => c.code === code)?.name ?? code;
+  return /^(United|Netherlands|Philippines)\b/.test(name) ? `the ${name}` : name;
+}
+
 /** Same rules as registration (PP-REG-M03 via design §5.1). */
 export function validate(values: ProfileFormValues, countries: Country[]): FieldErrors {
   const errors: FieldErrors = {};
@@ -247,11 +253,10 @@ export function useProfileEditor() {
       setTouched({});
       setServerErrors({});
       setSubmitted(false);
-      const countryName = countries.find((c) => c.code === updated.countryOfResidence)?.name;
       setNotice({
         kind: 'success',
         message: changesCountry
-          ? `Saved. Your account now lives in the region for ${countryName ?? updated.countryOfResidence}. Sign-in works as before.`
+          ? `Saved. Your account now lives in the region for ${countryName(countries, updated.countryOfResidence)}. Sign-in works as before.`
           : 'Changes saved.',
       });
     } catch (e) {
@@ -292,6 +297,8 @@ export function useProfileEditor() {
     isDirty,
     isSaving,
     changesCountry,
+    /** No client-side errors, so save() will send the request (shown or not yet). */
+    isValid: Object.keys(clientErrors).length === 0,
     notice,
     isSso: saved?.authType === 'SSO',
     canEdit,

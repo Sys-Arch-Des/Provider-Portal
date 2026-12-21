@@ -3,7 +3,9 @@
 import { useCallback } from 'react';
 import { Link } from 'react-router';
 import { Button } from '../../../components/common/Button';
-import { useProfileEditor } from '../headless/useProfileEditor';
+import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
+import { useConfirmDialog } from '../../../components/headless/useConfirmDialog';
+import { countryName, useProfileEditor } from '../headless/useProfileEditor';
 import { useGuestPreview } from '../hooks/useGuestPreview';
 import { usePartnerSharing } from '../hooks/usePartnerSharing';
 
@@ -31,6 +33,7 @@ export function PropertyProfilePage({ links = DEFAULT_LINKS, onSignOut }: Proper
   const editor = useProfileEditor();
   const sharing = usePartnerSharing();
   const { profile, values, applyServerProfile } = editor;
+  const moveDialog = useConfirmDialog();
 
   const preview = useGuestPreview(
     profile && values
@@ -48,6 +51,29 @@ export function PropertyProfilePage({ links = DEFAULT_LINKS, onSignOut }: Proper
     (logo: LogoView) => applyServerProfile((p) => ({ ...p, logo })),
     [applyServerProfile],
   );
+
+  // Changing the country of residence moves the account to another region (shard), so ask first
+  // (Figma "2.3 Change country of residence"). Invalid forms skip the dialog: save() shows the errors.
+  const submit = async () => {
+    if (profile && values && editor.changesCountry && editor.isValid) {
+      const from = countryName(editor.countries, profile.countryOfResidence);
+      const to = countryName(editor.countries, values.countryOfResidence);
+      const answer = await moveDialog.confirm({
+        title: `Move your account to ${to}?`,
+        message:
+          'Your country of residence decides where your account is stored, so we’ll move it. Your bookings, rooms ' +
+          'and reviews stay the same, and you still sign in with the same email and phone.',
+        cancelLabel: `Keep ${from}`,
+        confirmLabel: 'Move account',
+      });
+      if (!answer.confirmed) {
+        // "Keep <country>" (or Escape): put the saved country back; other edits stay unsaved in the form.
+        editor.setField('countryOfResidence', profile.countryOfResidence);
+        return;
+      }
+    }
+    await editor.save();
+  };
 
   if (editor.loadState === 'loading') {
     return (
@@ -72,7 +98,7 @@ export function PropertyProfilePage({ links = DEFAULT_LINKS, onSignOut }: Proper
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          void editor.save();
+          void submit();
         }}
       >
         <h1 className="pp-page__title">Property profile</h1>
@@ -126,6 +152,8 @@ export function PropertyProfilePage({ links = DEFAULT_LINKS, onSignOut }: Proper
         {preview && <GuestPreviewCard preview={preview} />}
         <PartnerSharingCard sharing={sharing} manageHref={links.manageSharing} />
       </aside>
+
+      <ConfirmDialog dialog={moveDialog} />
     </div>
   );
 }
