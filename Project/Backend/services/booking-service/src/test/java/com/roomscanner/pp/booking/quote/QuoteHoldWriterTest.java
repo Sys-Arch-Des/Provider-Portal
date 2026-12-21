@@ -4,9 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import com.roomscanner.pp.booking.BookingDatabasesTestSupport;
@@ -57,7 +61,7 @@ class QuoteHoldWriterTest extends BookingDatabasesTestSupport {
                 """, result.quoteId());
         assertThat(stored).containsEntry("ten_minutes", true).containsEntry("same_provider", true)
                 .containsEntry("hold_status", "HELD").containsEntry("total_amount", 72000L);
-        assertThat(((java.sql.Timestamp) stored.get("expires_at")).toInstant()).isEqualTo(result.expiresAt());
+        assertThat(((Timestamp) stored.get("expires_at")).toInstant()).isEqualTo(result.expiresAt());
         assertThat(shard.queryForList("""
                 SELECT stay_date FROM quote_hold_night WHERE quote_id = ? AND room_id = ? AND quantity = 2
                 ORDER BY stay_date
@@ -73,7 +77,7 @@ class QuoteHoldWriterTest extends BookingDatabasesTestSupport {
             var loser = outer.execute(status -> {
                 hold("first", "c-1", 1);
                 var attempt = pool.submit(() -> assertThatThrownBy(() -> hold("second", "c-2", 1))
-                        .isInstanceOf(HoldInventory.RoomNotAvailable.class));
+                        .isInstanceOf(QuoteRejected.class).hasMessageContaining("free rooms"));
                 // Commit only once PostgreSQL confirms the other transaction is waiting on this one.
                 Awaitility.await().pollInSameThread().atMost(5, TimeUnit.SECONDS).until(() ->
                         shard.queryForObject("""
@@ -119,11 +123,38 @@ class QuoteHoldWriterTest extends BookingDatabasesTestSupport {
     void failedReplacementRestoresOriginalHoldAndCounters() {
         var first = hold("first", 2);
         shard.update("UPDATE room_inventory_day SET reserved_quantity = 2 WHERE stay_date = ?", arrival.plusDays(2));
-        assertThatThrownBy(() -> hold("second", 3)).isInstanceOf(HoldInventory.RoomNotAvailable.class);
+        assertThatThrownBy(() -> hold("second", 3)).isInstanceOf(QuoteRejected.class).hasMessageContaining("free rooms");
         assertThat(shard.queryForList("SELECT quote_id FROM booking_quote WHERE hold_status = 'HELD'", UUID.class))
                 .containsExactly(first.quoteId());
         assertThat(shard.queryForList("SELECT held_quantity FROM room_inventory_day", Integer.class))
                 .containsExactly(2, 2, 2);
         assertThat(shard.queryForObject("SELECT count(*) FROM quote_hold_night", Integer.class)).isEqualTo(3);
+    }
+
+    @Test
+    void parallelRequestsForTheSameStayLeaveOneActiveHold() throws Exception {
+        // Different request ids from one customer for one stay: without the advisory lock two of them
+        // insert a HELD quote at once and one fails on booking_quote_one_active_hold_uq.
+        int requests = 8;
+        var start = new CyclicBarrier(requests);
+        try (var pool = Executors.newFixedThreadPool(requests)) {
+            var results = new ArrayList<Future<?>>();
+            for (int i = 0; i < requests; i++) {
+                String id = "parallel-" + i;
+                results.add(pool.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    return hold(id, 1);
+                }));
+            }
+            for (var result : results) {
+                result.get(10, TimeUnit.SECONDS);
+            }
+        }
+        assertThat(shard.queryForObject("SELECT count(*) FROM booking_quote WHERE hold_status = 'HELD'", Integer.class))
+                .isOne();
+        assertThat(shard.queryForObject("SELECT count(*) FROM booking_quote WHERE release_reason = 'REPLACED'", Integer.class))
+                .isEqualTo(requests - 1);
+        assertThat(shard.queryForList("SELECT held_quantity FROM room_inventory_day", Integer.class))
+                .containsExactly(1, 1, 1);
     }
 }

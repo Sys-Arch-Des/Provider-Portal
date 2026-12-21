@@ -3,12 +3,15 @@ package com.roomscanner.pp.booking.quote;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.UUID;
 
 import com.roomscanner.pp.booking.BookingDatabasesTestSupport;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -56,10 +59,10 @@ class HoldInventoryTest extends BookingDatabasesTestSupport {
     @Test
     void shortageRollsBackEarlierUpdatesAndNewNights() {
         seedNight(0, 4, 1, 0);
-        seedNight(2, 3, 1, 1);
+        seedNight(2, 4, 2, 1);
         var before = shard.queryForList("SELECT * FROM room_inventory_day ORDER BY stay_date");
         assertThatThrownBy(() -> tx.executeWithoutResult(status -> reserve()))
-                .isInstanceOf(HoldInventory.RoomNotAvailable.class);
+                .isInstanceOf(QuoteRejected.class).hasMessageContaining("free rooms");
         assertThat(shard.queryForList("SELECT * FROM room_inventory_day ORDER BY stay_date")).isEqualTo(before);
     }
 
@@ -67,12 +70,51 @@ class HoldInventoryTest extends BookingDatabasesTestSupport {
     void lowerSnapshotQuantityCapsAnOlderCounter() {
         seedNight(1, 8, 1, 2);
         assertThatThrownBy(() -> tx.executeWithoutResult(status -> reserve()))
-                .isInstanceOf(HoldInventory.RoomNotAvailable.class);
+                .isInstanceOf(QuoteRejected.class).hasMessageContaining("free rooms");
     }
 
     @Test
     void cannotReserveOutsideTheShardTransaction() {
         assertThatThrownBy(this::reserve).isInstanceOf(IllegalStateException.class);
         assertThat(shard.queryForList("SELECT * FROM room_inventory_day")).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "status = 'ARCHIVED'",
+        "bookable = false",
+        "available_from = DATE '2027-01-11'",
+        "available_until = DATE '2027-01-10'",
+        "quantity = 1"})
+    void aRoomThatIsNotOpenForTheWholeStayIsNotAvailable(String change) {
+        shard.update("UPDATE room_snapshot SET " + change);
+        assertThatThrownBy(() -> tx.executeWithoutResult(status -> reserve()))
+                .isInstanceOf(QuoteRejected.class).extracting("code").isEqualTo("ROOM_NOT_AVAILABLE");
+        assertThat(shard.queryForList("SELECT * FROM room_inventory_day")).isEmpty();
+    }
+
+    @Test
+    void aHigherSnapshotQuantityRaisesAnOlderNightAtOnce() {
+        // The night was created when the room had 2 units and both are held.
+        seedNight(1, 2, 2, 0);
+        tx.executeWithoutResult(status -> reserve());
+        assertThat(shard.queryForList("SELECT total_quantity FROM room_inventory_day ORDER BY stay_date", Integer.class))
+                .containsExactly(4, 4, 4);
+        assertThat(shard.queryForList("SELECT held_quantity FROM room_inventory_day ORDER BY stay_date", Integer.class))
+                .containsExactly(2, 4, 2);
+    }
+
+    @Test
+    void theRoomSnapshotStaysLockedAgainstChangesUntilTheHoldCommits() {
+        tx.executeWithoutResult(status -> {
+            reserve();
+            // FOR SHARE: a change of the room on another connection has to wait for this transaction.
+            assertThatThrownBy(() -> {
+                try (var other = shard.getDataSource().getConnection(); var statement = other.createStatement()) {
+                    statement.execute("SET lock_timeout = '300ms'");
+                    statement.executeUpdate("UPDATE room_snapshot SET quantity = 1");
+                }
+            }).isInstanceOf(SQLException.class).hasMessageContaining("lock timeout");
+        });
     }
 }

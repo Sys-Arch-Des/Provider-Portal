@@ -11,13 +11,12 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 /** PP-08 §4.3. The caller must roll back the quote transaction on any failed night. */
 final class HoldInventory {
 
-    static final class RoomNotAvailable extends RuntimeException {
-        RoomNotAvailable() {
-            super("ROOM_NOT_AVAILABLE");
-        }
-    }
-
     private HoldInventory() {}
+
+    /** A final answer (contract section 4.3 steps 2 and 4): the quote handler replies with it and nothing is held. */
+    private static QuoteRejected roomNotAvailable() {
+        return new QuoteRejected("ROOM_NOT_AVAILABLE", "Not enough free rooms for every night");
+    }
 
     static void reserve(JdbcTemplate shard, UUID branch, UUID room, LocalDate checkIn, LocalDate checkOut, int quantity) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()
@@ -39,12 +38,14 @@ final class HoldInventory {
                 throw new TransientDataAccessResourceException("Room snapshot missing on the quote shard");
             }
             if (!rows.getBoolean("open_for_stay") || rows.getInt("quantity") < quantity) {
-                throw new RoomNotAvailable();
+                throw roomNotAvailable();
             }
             return rows.getInt("quantity");
         }, checkIn, checkOut.minusDays(1), room, branch);
 
         // Each upsert locks its night and checks the latest counters. Acquire overlapping nights in date order.
+        // A night follows the room snapshot, so a room whose quantity went up sells the new units at once.
+        // The check still counts every existing hold and reservation, so a lower quantity never over-sells.
         int nights = Math.toIntExact(ChronoUnit.DAYS.between(checkIn, checkOut));
         int held = shard.update("""
                 INSERT INTO room_inventory_day AS day
@@ -53,13 +54,13 @@ final class HoldInventory {
                 FROM generate_series(0, CAST(? AS integer) - 1) AS nights(n)
                 ORDER BY n
                 ON CONFLICT (room_id, stay_date) DO UPDATE
-                SET held_quantity = day.held_quantity + excluded.held_quantity
+                SET total_quantity = excluded.total_quantity,
+                    held_quantity = day.held_quantity + excluded.held_quantity
                 WHERE day.branch_id = excluded.branch_id
-                  AND LEAST(day.total_quantity, excluded.total_quantity)
-                      - day.held_quantity - day.reserved_quantity >= excluded.held_quantity
+                  AND excluded.total_quantity - day.held_quantity - day.reserved_quantity >= excluded.held_quantity
                 """, room, checkIn, branch, supply, quantity, nights);
         if (held != nights) {
-            throw new RoomNotAvailable();
+            throw roomNotAvailable();
         }
     }
 }
