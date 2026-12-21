@@ -14,7 +14,8 @@ import org.springframework.stereotype.Component;
  * Reads {@code room.upserted} events on {@code pp.room.events} and keeps {@link RoomOwners} up to date (#106).
  * Its own consumer group reads from the earliest offset, so rooms published before Discount started are known too.
  * Other event types are skipped. A message that is not a valid envelope or lacks a field is logged and dropped, so
- * one bad message cannot block the partition; a database error propagates and Kafka redelivers the event.
+ * one bad message cannot block the partition. A database error propagates to {@link RoomEventErrorHandling}, which
+ * retries an outage without a limit and skips anything else.
  */
 @Component
 @ConditionalOnProperty(name = "discount.room-events.enabled", havingValue = "true", matchIfMissing = true)

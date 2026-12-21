@@ -26,6 +26,10 @@ discount:
     enabled: true
     topic: pp.room.events
     group: rs.pp.discount.room-events  # Machine 4 lets the pp user read only groups that start with rs.pp.
+    # A database outage is retried without a limit, waiting 1 s doubling to 30 s (RoomEventErrorHandling).
+    retry:
+      initial: 1s
+      max: 30s
 
 server:
   port: ${SERVER_PORT:8088}

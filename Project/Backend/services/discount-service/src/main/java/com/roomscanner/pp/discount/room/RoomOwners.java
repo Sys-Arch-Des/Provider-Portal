@@ -1,5 +1,6 @@
 package com.roomscanner.pp.discount.room;
 
+import com.roomscanner.pp.discount.repository.RoomPolicyRepository;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,9 +16,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class RoomOwners {
 
     private final JdbcTemplate jdbc;
+    private final RoomPolicyRepository policies;
 
-    RoomOwners(JdbcTemplate jdbc) {
+    RoomOwners(JdbcTemplate jdbc, RoomPolicyRepository policies) {
         this.jdbc = jdbc;
+        this.policies = policies;
     }
 
     /** The room's owner, if a room event has arrived for it. */
@@ -54,7 +57,7 @@ public class RoomOwners {
         if (changed == 0) {
             return false;
         }
-        jdbc.update("DELETE FROM room_policy WHERE room_id = ? AND provider_id <> ?", roomId, providerId);
+        policies.deleteForOtherProviders(roomId, providerId);
         return true;
     }
 
