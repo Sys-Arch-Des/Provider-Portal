@@ -16,12 +16,13 @@ public sealed interface RatingStatsResult {
     record Found(String correlationId, RatingStatistics statistics) implements RatingStatsResult {
     }
 
-    /** CP answered with an error, a definitive answer. */
+    /** CP answered with a final error ({@code retryable: false}), a definitive answer. */
     record Refused(String correlationId, ReplyError error) implements RatingStatsResult {
     }
 
     /**
-     * No usable answer: CP did not reply to any attempt, or replied with something that does not fit the request.
+     * No usable answer: CP did not reply to any attempt, answered with a retryable error, or replied with something
+     * that does not fit the request.
      * Reported to the provider as the contract's {@code TEMPORARILY_UNAVAILABLE}.
      */
     record Unavailable(String correlationId, String reason) implements RatingStatsResult {

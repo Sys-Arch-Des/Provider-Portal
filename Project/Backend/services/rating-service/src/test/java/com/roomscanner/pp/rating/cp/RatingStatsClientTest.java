@@ -30,7 +30,7 @@ import org.junit.jupiter.api.Test;
  */
 class RatingStatsClientTest {
 
-    private static final String PLATFORM = "platform-13";
+    private static final String PLATFORM = "platform-14"; // CP's code (contract §2)
 
     private final EnvelopeCodec codec = new EnvelopeCodec();
     private final ReplyCorrelator correlator = new ReplyCorrelator(codec);
@@ -169,7 +169,7 @@ class RatingStatsClientTest {
     }
 
     @Test
-    void anErrorFromCpIsADefinitiveRefusal() throws Exception {
+    void aFinalErrorFromCpIsADefinitiveRefusal() throws Exception {
         CompletableFuture<RatingStatsResult> result = client.fetch(provider);
         Sent request = nextSend();
 
@@ -182,19 +182,33 @@ class RatingStatsClientTest {
     }
 
     @Test
+    void aRetryableErrorFromCpIsUnavailableNotARefusal() throws Exception {
+        CompletableFuture<RatingStatsResult> result = client.fetch(provider);
+        Sent request = nextSend();
+
+        correlator.onReply(codec.encode(codec.decode(request.json()).reply("rating.stats.response",
+                Reply.failed(ErrorCode.TEMPORARILY_UNAVAILABLE, "Review shard is down"))));
+
+        assertThat(await(result)).isInstanceOfSatisfying(RatingStatsResult.Unavailable.class, unavailable -> {
+            assertThat(unavailable.code()).isEqualTo(ErrorCode.TEMPORARILY_UNAVAILABLE);
+            assertThat(unavailable.reason()).contains("TEMPORARILY_UNAVAILABLE");
+        });
+    }
+
+    @Test
     void noReplyResendsUnderTheSameCorrelationIdThenEndsAsTemporarilyUnavailable() throws Exception {
-        String correlationId = UUID.randomUUID().toString();
+        UUID correlationId = UUID.randomUUID();
 
         RatingStatsResult outcome = await(client.fetch(provider, correlationId));
 
         assertThat(outcome).isInstanceOfSatisfying(RatingStatsResult.Unavailable.class, unavailable -> {
-            assertThat(unavailable.correlationId()).isEqualTo(correlationId);
+            assertThat(unavailable.correlationId()).isEqualTo(correlationId.toString());
             assertThat(unavailable.reason()).contains("2 attempts");
         });
         List<MessageEnvelope<JsonNode>> attempts = new ArrayList<>();
         sent.forEach(s -> attempts.add(codec.decode(s.json())));
         assertThat(attempts).hasSize(2);
-        assertThat(attempts).extracting(MessageEnvelope::correlationId).containsOnly(correlationId);
+        assertThat(attempts).extracting(MessageEnvelope::correlationId).containsOnly(correlationId.toString());
         assertThat(attempts).extracting(MessageEnvelope::attempt).containsExactly(1, 2);
         assertThat(attempts.get(1).messageId()).isNotEqualTo(attempts.get(0).messageId());
         assertThat(attempts.get(1).payload()).isEqualTo(attempts.get(0).payload());

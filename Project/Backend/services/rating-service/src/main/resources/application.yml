@@ -25,8 +25,9 @@ pp:
 
 rating:
   cp:
-    # This portal's platform code, sent as platformId so CP finds the provider's reviews (open point with Team 14).
-    platform-id: platform-13
+    # CP's own platform code (PP contract §2, identifier mapping: wire platformId is the originating platform).
+    # CP keeps reviews by (platform_id, provider_id), so PP's code here would find no reviews for anyone.
+    platform-id: platform-14
 
 server:
   port: ${SERVER_PORT:8087}

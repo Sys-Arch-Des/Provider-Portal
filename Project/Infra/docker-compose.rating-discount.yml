@@ -63,6 +63,7 @@ services:
       dockerfile: services/rating-service/Dockerfile
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      INSTANCE: "1" # stable reply group rs.pp.rating.replies.1 across restarts
       RATING_DB_URL: jdbc:postgresql://rating-db:5432/rating
       RATING_DB_USER: rating
       RATING_DB_PASSWORD: ${RATING_DB_PASSWORD}

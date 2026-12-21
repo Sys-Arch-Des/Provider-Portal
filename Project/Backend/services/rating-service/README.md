@@ -16,14 +16,14 @@ The outbox for `pp.rating.events` (rating changes for Search) is added with the 
 ## Rating statistics from CP (CP-02, M2-38a)
 
 `RatingStatsClient.fetch(providerId)` sends `rating.stats.request` on `rs.cp.rating.request`, keyed by the
-provider, with `platformId` (`rating.cp.platform-id`, default `platform-13`), `providerId` and all four
+provider, with `platformId` (CP's platform code, `rating.cp.platform-id`, default `platform-14`), `providerId` and all four
 metrics (`OVERALL`, `SERVICE`, `FRIENDLINESS`, `ROOM`). The reply comes back on `rs.cp.rating.response`.
 
 | Result | When |
 |---|---|
 | `Found` | CP answered for this provider with every requested metric. CP's averages, counts and preset percentages are kept as sent: a metric with no ratings keeps `average: null`. |
-| `Refused` | CP answered with an error. |
-| `Unavailable` (`TEMPORARILY_UNAVAILABLE`) | No reply after the D1 resends (first send plus three, 5 s each, same `correlationId`), or a reply for another provider, without a requested metric or not matching the schema. Never shown as "no ratings". |
+| `Refused` | CP answered with a final error (`retryable: false`). |
+| `Unavailable` (`TEMPORARILY_UNAVAILABLE`) | No reply after the D1 resends (first send plus three, 5 s each, same `correlationId`), a retryable error from CP, or a reply for another provider, without a requested metric or not matching the schema. Never shown as "no ratings": the page offers "Try again". |
 
 `pp-messaging` matches the reply by `correlationId` and reply type and drops late duplicates. Caching the reply
 in `provider_rating_cache` and logging the request in `rating_request` come with M2-38c; CP-03 with M2-38b.
@@ -38,7 +38,7 @@ Deployment facts for the Azure machines (#104, M2-26):
 | Image | `Dockerfile` in this folder, built from `Project/Backend`: `docker build -f services/rating-service/Dockerfile -t provider-portal/rating-service Project/Backend` |
 | Port and health check | `8087`, `GET /actuator/health` (the image's `HEALTHCHECK` waits for `"status":"UP"`) |
 | Database | `rating` on the shared PostgreSQL, created by `Project/Infra/postgres/init-databases.sql`; tables `rating_request` and `provider_rating_cache` created by Flyway (V1) |
-| Kafka | `KAFKA_BOOTSTRAP_SERVERS`; sends on `rs.cp.rating.request`, reads `rs.cp.rating.response` (group `rs.pp.rating.replies.<INSTANCE>`) |
+| Kafka | `KAFKA_BOOTSTRAP_SERVERS`; sends on `rs.cp.rating.request`, reads `rs.cp.rating.response` (group `rs.pp.rating.replies.<INSTANCE>`, `INSTANCE` is `1` in Compose) |
 | Memory | About 412 MiB idle (`docker stats`, no limit); suggested `mem_limit: 768m` |
 | Depends on | PostgreSQL and Kafka healthy; Eureka (Machine 4) to register |
 

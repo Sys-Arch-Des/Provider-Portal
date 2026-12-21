@@ -38,30 +38,46 @@ public class RatingStatsClient {
         this.platformId = platformId;
     }
 
-    /** Asks under a new correlationId. */
+    /**
+     * Asks under a new correlationId.
+     *
+     * @throws IllegalStateException if the messaging client is already closed (the service is shutting down)
+     */
     public CompletableFuture<RatingStatsResult> fetch(UUID providerId) {
-        return fetch(providerId, UUID.randomUUID().toString());
+        return fetch(providerId, UUID.randomUUID());
     }
 
     /**
-     * Asks under a known correlationId, so the caller can log the request before it goes out. The future never
-     * completes exceptionally: a missing or unusable reply is {@link RatingStatsResult.Unavailable}.
+     * Asks under a known correlationId (the {@code rating_request} key), so the caller can log the request before it
+     * goes out. The future never completes exceptionally: a missing or unusable reply is
+     * {@link RatingStatsResult.Unavailable}.
+     *
+     * @throws IllegalStateException if the messaging client is already closed, or a request with this correlationId
+     *                               is still waiting for its reply. Thrown at once, before anything is sent.
      */
-    public CompletableFuture<RatingStatsResult> fetch(UUID providerId, String correlationId) {
+    public CompletableFuture<RatingStatsResult> fetch(UUID providerId, UUID correlationId) {
         Objects.requireNonNull(providerId, "providerId");
         Objects.requireNonNull(correlationId, "correlationId");
         String provider = providerId.toString();
+        String correlation = correlationId.toString();
         RatingStatsRequest request = new RatingStatsRequest(platformId, provider, ALL_METRICS);
         return requests.request(KafkaOperations.CP_02_RATING_STATS, provider, request, RatingStatistics.class,
-                        correlationId)
+                        correlation)
                 .handle((outcome, failure) -> failure == null
                         ? resultOf(provider, outcome)
-                        : unusable(correlationId, provider, "reply does not match the CP-02 schema: " + failure));
+                        : unusable(correlation, provider, "reply does not match the CP-02 schema: " + failure));
     }
 
     private RatingStatsResult resultOf(String provider, RequestOutcome<RatingStatistics> outcome) {
         return switch (outcome) {
             case RequestOutcome.Success<RatingStatistics> success -> found(provider, success);
+            case RequestOutcome.ErrorReply<RatingStatistics> error when error.error().retryable() -> {
+                // For example TEMPORARILY_UNAVAILABLE when CP cannot read its review shard: asking later may work.
+                log.warn("CP-02 for provider {} answered {} (retryable) (correlationId {})",
+                        provider, error.error().code(), error.correlationId());
+                yield new RatingStatsResult.Unavailable(error.correlationId(),
+                        "CP answered " + error.error().code() + ", retryable");
+            }
             case RequestOutcome.ErrorReply<RatingStatistics> error -> {
                 log.info("CP-02 for provider {} refused with {} (correlationId {})",
                         provider, error.error().code(), error.correlationId());

@@ -98,23 +98,23 @@ class RatingStatsKafkaTest {
     @Test
     void cpAnswersAndTheStatisticsComeBackUnchanged() throws Exception {
         cp.answer = request -> RatingStatsClientTest.statistics(provider);
-        String correlationId = UUID.randomUUID().toString();
+        UUID correlationId = UUID.randomUUID();
 
         RatingStatsResult result = client.fetch(provider, correlationId).get(20, TimeUnit.SECONDS);
 
         assertThat(result).isInstanceOfSatisfying(RatingStatsResult.Found.class, found -> {
-            assertThat(found.correlationId()).isEqualTo(correlationId);
+            assertThat(found.correlationId()).isEqualTo(correlationId.toString());
             assertThat(found.statistics().overall().average()).isEqualByComparingTo("4.6");
             assertThat(found.statistics().subcategory(RatingMetric.ROOM).orElseThrow().average()).isNull();
             assertThat(found.statistics().subcategory(RatingMetric.SERVICE).orElseThrow()
                     .presetOptions().get(0).percentage()).isEqualByComparingTo("33.3");
         });
 
-        ConsumerRecord<String, String> request = cp.requestsFor(correlationId, 1).get(0);
+        ConsumerRecord<String, String> request = cp.requestsFor(correlationId.toString(), 1).get(0);
         MessageEnvelope<JsonNode> envelope = cp.codec.decode(request.value());
         assertThat(request.key()).isEqualTo(provider.toString());
         assertThat(envelope.type()).isEqualTo("rating.stats.request");
-        assertThat(envelope.payload().get("platformId").asText()).isEqualTo("platform-13");
+        assertThat(envelope.payload().get("platformId").asText()).isEqualTo("platform-14");
         assertThat(envelope.payload().get("providerId").asText()).isEqualTo(provider.toString());
         assertThat(envelope.payload().get("metrics").size()).isEqualTo(4);
     }
@@ -122,12 +122,12 @@ class RatingStatsKafkaTest {
     @Test
     void silenceFromCpEndsAsTemporarilyUnavailableAfterTheResend() throws Exception {
         cp.answer = request -> null;
-        String correlationId = UUID.randomUUID().toString();
+        UUID correlationId = UUID.randomUUID();
 
         RatingStatsResult result = client.fetch(provider, correlationId).get(20, TimeUnit.SECONDS);
 
         assertThat(result).isInstanceOf(RatingStatsResult.Unavailable.class);
-        List<ConsumerRecord<String, String>> attempts = cp.requestsFor(correlationId, 2);
+        List<ConsumerRecord<String, String>> attempts = cp.requestsFor(correlationId.toString(), 2);
         assertThat(attempts).extracting(ConsumerRecord::key).containsOnly(provider.toString());
         assertThat(attempts).extracting(attempt -> cp.codec.decode(attempt.value()).attempt()).containsExactly(1, 2);
     }
