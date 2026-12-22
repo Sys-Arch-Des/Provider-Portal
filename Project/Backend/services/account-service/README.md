@@ -1,6 +1,6 @@
 # Account Service
 
-Account Service uses one PostgreSQL directory and two shards. It runs Flyway against the three explicit connections at startup. The directory receives the VN to shard 1 and AU to shard 2 mappings. Shard 1 is the default.
+Account Service uses one PostgreSQL directory and two shards. It runs Flyway against the three explicit connections at startup. The directory receives the VN to shard 1 and US to shard 2 mappings, the same country pair as Room Service. Shard 1 is the default.
 
 ## Account schema
 
