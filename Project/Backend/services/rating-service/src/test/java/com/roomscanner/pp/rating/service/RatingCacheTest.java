@@ -260,6 +260,7 @@ class RatingCacheTest {
     void everyRequestIsLoggedWithTheCorrelationIdSentItsAttemptsAndOutcome() throws Exception {
         answer(new RatingStatsResult.Found("c-1", stats(provider, 12), 3));
         ratings.fetch(provider).get(5, TimeUnit.SECONDS);
+        awaitRecorded(1);
         clock.advance(Duration.ofMinutes(11));
         answer(new RatingStatsResult.Unavailable("c-2", "CP did not reply after 4 attempts", 4));
         ratings.fetch(provider).get(5, TimeUnit.SECONDS);

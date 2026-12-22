@@ -99,14 +99,18 @@ class CachedRatingStats implements RatingStatsSource {
     /**
      * Asks CP and answers every caller of this request with CP's result before anything is written. The answer is
      * handed over on the rating workers, never on pp-messaging's reply listener thread; the log and the cache are
-     * written after it, so a slow or paused database delays only those writes. The request stays shared until they
-     * are done, so a caller that joins late gets the same answer at once instead of asking CP again.
+     * written after it, so a slow or paused database delays only those writes. A found answer stays shared until it is
+     * cached, so a caller that joins late gets it at once instead of asking CP again; a failure is never shared on, so
+     * the next caller asks CP again.
      */
     private void ask(UUID providerId, CompletableFuture<RatingStatsResult> mine) {
         Instant askedAt = clock.instant();
         RatingRequestLog.Entry entry = requests.start(providerId, RatingScope.STATS);
         cp.fetch(providerId, entry.correlationId()).whenCompleteAsync((result, failure) -> {
             try {
+                if (!(result instanceof RatingStatsResult.Found)) {
+                    inFlight.remove(providerId, mine);
+                }
                 if (failure != null) {
                     mine.completeExceptionally(failure);
                     return;
