@@ -75,7 +75,8 @@ public class RoomSnapshotProjector implements RoomSnapshotApi {
                     timezone = excluded.timezone, source_version = excluded.source_version, updated_at = now()
                 WHERE room_snapshot.source_version < excluded.source_version
                 """,
-                room.roomId(), room.providerId(), room.branchId(), room.name(), room.status(), room.bookable(),
+                room.roomId(), room.providerId(), room.branchId(), room.name(), room.status(),
+                "ACTIVE".equals(room.status()) && room.bookable(),
                 room.availableFrom(), room.availableUntil(), room.quantity(), room.capacity(),
                 room.pricePerNight().amount(), room.pricePerNight().currency(), room.timezone(), room.sourceVersion());
     }

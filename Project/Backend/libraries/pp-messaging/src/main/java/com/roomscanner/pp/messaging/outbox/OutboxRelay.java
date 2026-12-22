@@ -47,18 +47,18 @@ public final class OutboxRelay {
 
     private static final String LOCK = "SELECT pg_try_advisory_xact_lock(hashtext('pp_messaging_outbox_relay'))";
 
-    /** The oldest unpublished row of each key (rows without a key stand alone), then those that are due. */
+    /** Earlier rows block their key even during backoff. SQL equality leaves null keys independent. */
     private static final String CLAIM = """
-            SELECT seq, topic, aggregate_id, payload::text AS payload
-            FROM (
-                SELECT DISTINCT ON (COALESCE(aggregate_id, 'seq:' || seq))
-                       seq, topic, aggregate_id, payload, next_attempt_at
-                FROM outbox_event
-                WHERE published_at IS NULL
-                ORDER BY COALESCE(aggregate_id, 'seq:' || seq), seq
-            ) oldest_per_key
-            WHERE next_attempt_at <= now()
-            ORDER BY seq
+            SELECT e.seq, e.topic, e.aggregate_id, e.payload::text AS payload
+            FROM outbox_event e
+            WHERE e.published_at IS NULL AND e.next_attempt_at <= now()
+              AND NOT EXISTS (
+                  SELECT 1 FROM outbox_event earlier
+                  WHERE earlier.published_at IS NULL
+                    AND earlier.aggregate_id = e.aggregate_id
+                    AND earlier.seq < e.seq
+              )
+            ORDER BY e.seq
             LIMIT ?
             """;
 
@@ -106,6 +106,21 @@ public final class OutboxRelay {
             return rows.isEmpty() ? 0 : send(rows);
         });
         return sent == null ? 0 : sent;
+    }
+
+    /** One atomic batch per tick. Concurrent instances skip rows another cleaner has claimed. */
+    int deleteExpiredPublished(int retentionDays) {
+        if (retentionDays <= 0) {
+            return 0;
+        }
+        return jdbc.update("""
+                DELETE FROM outbox_event WHERE seq IN (
+                    SELECT seq FROM outbox_event
+                    WHERE published_at IS NOT NULL AND published_at < now() - make_interval(days => ?)
+                    ORDER BY published_at, seq
+                    LIMIT 1000 FOR UPDATE SKIP LOCKED
+                )
+                """, retentionDays);
     }
 
     private int send(List<Row> rows) {
