@@ -14,6 +14,24 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+  mvc:
+    async:
+      # A CP-02 call takes at most four 5 s attempts (D1); the API then answers 503 TEMPORARILY_UNAVAILABLE.
+      request-timeout: 30s
+
+# CP-02 and CP-03 replies come back on rs.cp.rating.response (PP contract v0.6.1 §6). Resends follow D1:
+# pp-messaging's defaults, first send plus three resends, 5 s each, same correlationId.
+pp:
+  messaging:
+    reply-topics: rs.cp.rating.response
+
+rating:
+  cp:
+    # CP's own platform code (PP contract §2, identifier mapping: wire platformId is the originating platform).
+    # CP keeps reviews by (platform_id, provider_id), so PP's code here would find no reviews for anyone.
+    platform-id: platform-14
 
 server:
   port: ${SERVER_PORT:8087}

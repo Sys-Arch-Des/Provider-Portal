@@ -11,6 +11,7 @@ import { BookingServiceProvider, createHttpBookingService, createMockBookingServ
 import { RoomServiceProvider, createHttpRoomService, createMockRoomService } from '../features/rooms';
 import { DiscountServiceProvider, createHttpDiscountService, createMockDiscountService } from '../features/promotions';
 import { HttpClient } from '../services/http/httpClient';
+import { sessionStore } from '../services/http/sessionStore';
 import { ToastProvider } from '../components/common/Toast';
 import { env } from '../config/env';
 
@@ -21,8 +22,10 @@ declare global {
   }
 }
 
+const httpClient = new HttpClient({ baseUrl: env.apiBaseUrl, sessionStore });
+
 function createProfileApi(): ProfileApi {
-  if (!env.useMockApi) return createHttpProfileApi(new HttpClient({ baseUrl: env.apiBaseUrl }));
+  if (!env.useMockApi) return createHttpProfileApi(httpClient);
   const mock = createMockProfileApi();
   window.profileApi = mock; // lets you trigger error cases from the browser console
   return mock;
@@ -31,17 +34,15 @@ function createProfileApi(): ProfileApi {
 const profileApi = createProfileApi();
 const roomService = env.useMockApi
   ? createMockRoomService()
-  : createHttpRoomService(new HttpClient({ baseUrl: env.apiBaseUrl }));
+  : createHttpRoomService(httpClient);
 
 const bookingService = env.useMockApi
   ? createMockBookingService()
-  : createHttpBookingService(new HttpClient({ baseUrl: env.apiBaseUrl }));
+  : createHttpBookingService(httpClient);
 
-// Discounts need the signed-in session. When the shared client with the session store (#113) is merged, pass that
-// client here instead of a new HttpClient, like the other services.
 const discountService = env.useMockApi
   ? createMockDiscountService()
-  : createHttpDiscountService(new HttpClient({ baseUrl: env.apiBaseUrl }));
+  : createHttpDiscountService(httpClient);
 
 export function AppProviders({ children }: { children: ReactNode }) {
   return (

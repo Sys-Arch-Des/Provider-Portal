@@ -12,6 +12,11 @@ spring:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
+# CP-04 replies (contract §6). Its 2 s single attempt is set per request (D24), so the D1 defaults stay for the rest.
+pp:
+  messaging:
+    reply-topics: rs.cp.customer.response
+
 # 1 Booking Directory DB + 2 Booking shard DBs (M2-12). Not the single "booking" DB in Project/Infra.
 booking:
   databases:

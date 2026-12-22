@@ -32,9 +32,16 @@ export function LogoUploader({ companyName, logo, onUploaded }: LogoUploaderProp
           {u.isUploading ? 'Uploading…' : u.logoUrl ? 'Replace logo' : 'Upload logo'}
         </Button>
         {u.error && (
-          <p className="ui-field__error" role="alert">
-            {u.error}
-          </p>
+          <div className="pp-logo__error">
+            <p className="ui-field__error" role="alert">
+              {u.error}
+            </p>
+            {u.canRetry && (
+              <Button variant="link" onClick={u.retry}>
+                Try again
+              </Button>
+            )}
+          </div>
         )}
       </div>
     </section>

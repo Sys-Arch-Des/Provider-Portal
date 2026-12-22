@@ -2,7 +2,7 @@
 // Combines read-only listing stats with the profile values being edited,
 // so the card updates live before the user saves.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useProfileApi } from '../services/ProfileApiContext';
 import { formatMoney } from '../../../utils/money';
 import { PROVIDER_CATEGORIES, type GuestPreviewStats, type ProviderCategory } from '../types';
@@ -24,7 +24,12 @@ export interface GuestPreview {
   priceText: string | null;
   photoUrl: string | null;
   logoUrl: string | null;
+  /** Reviews, amenities, price and photo: loading, loaded, or failed to load. */
+  statsState: 'loading' | 'ready' | 'error';
+  /** Same as statsState === 'error'. */
   statsUnavailable: boolean;
+  /** Loads the stats again after an error ("Try again"). */
+  reloadStats: () => void;
 }
 
 // Moved to utils/money; re-exported so existing imports keep working.
@@ -33,16 +38,26 @@ export { formatMoney };
 export function useGuestPreview(input: GuestPreviewInput | null): GuestPreview | null {
   const api = useProfileApi();
   const [stats, setStats] = useState<GuestPreviewStats | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [statsState, setStatsState] = useState<GuestPreview['statsState']>('loading');
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const ctrl = new AbortController();
     api
       .getGuestPreview(ctrl.signal)
-      .then((s) => !ctrl.signal.aborted && setStats(s))
-      .catch(() => !ctrl.signal.aborted && setFailed(true));
+      .then((s) => {
+        if (ctrl.signal.aborted) return;
+        setStats(s);
+        setStatsState('ready');
+      })
+      .catch(() => !ctrl.signal.aborted && setStatsState('error'));
     return () => ctrl.abort();
-  }, [api]);
+  }, [api, attempt]);
+
+  const reloadStats = useCallback(() => {
+    setStatsState('loading');
+    setAttempt((n) => n + 1);
+  }, []);
 
   return useMemo(() => {
     if (!input) return null;
@@ -64,7 +79,9 @@ export function useGuestPreview(input: GuestPreviewInput | null): GuestPreview |
       priceText: stats?.fromPrice ? formatMoney(stats.fromPrice) : null,
       photoUrl: stats?.photoUrl ?? null,
       logoUrl: input.logoUrl,
-      statsUnavailable: failed,
+      statsState,
+      statsUnavailable: statsState === 'error',
+      reloadStats,
     };
-  }, [input, stats, failed]);
+  }, [input, stats, statsState, reloadStats]);
 }

@@ -65,7 +65,8 @@ public class PpMessagingPersistenceAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     OutboxRelayScheduler outboxRelayScheduler(OutboxRelay relay, PpMessagingProperties properties) {
-        return new OutboxRelayScheduler(List.of(relay), properties.getOutbox().getPollInterval());
+        PpMessagingProperties.Outbox outbox = properties.getOutbox();
+        return new OutboxRelayScheduler(List.of(relay), outbox.getPollInterval(), outbox.getPublishedRetentionDays());
     }
 
     /** Runs the library's migration once all beans exist, before the scheduler's first tick. */

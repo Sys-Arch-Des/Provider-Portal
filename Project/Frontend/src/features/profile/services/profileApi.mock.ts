@@ -48,7 +48,11 @@ const apiError = (
   ...extra,
 });
 
-export function createMockProfileApi(latencyMs = 400): MockProfileApi {
+/** seed overrides the starting account, e.g. { authType: 'SSO', ssoProvider: 'GOOGLE' } for an SSO account. */
+export function createMockProfileApi(
+  latencyMs = 400,
+  seed: Partial<Pick<ProfileView, 'authType' | 'ssoProvider'>> = {},
+): MockProfileApi {
   let profile: ProfileView = {
     accountId: 'acc_7f3c',
     version: 3,
@@ -66,6 +70,8 @@ export function createMockProfileApi(latencyMs = 400): MockProfileApi {
     category: 'HOTEL',
     logo: null,
     editableFields: ['companyName', 'phone', 'countryOfResidence', 'addressLine', 'city', 'category'],
+
+    ...seed,
   };
   let shard = shardOf(profile.countryOfResidence);
   let pendingFailure: MockFailure | null = null;

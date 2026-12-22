@@ -17,6 +17,7 @@ import { ReviewsPage } from '../pages/ReviewsPage';
 import { PromotionsPage } from '../pages/PromotionsPage';
 import { EventsPage } from '../pages/EventsPage';
 import { ProfilePage } from '../pages/ProfilePage';
+import { PasswordSignInPage } from '../pages/PasswordSignInPage';
 import { MorePage } from '../pages/MorePage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 
@@ -45,6 +46,7 @@ export const routes: RouteObject[] = [
       { path: 'promotions', element: <PromotionsPage /> },
       { path: 'events', element: <EventsPage /> },
       { path: 'profile', element: <ProfilePage /> },
+      { path: 'profile/password', element: <PasswordSignInPage /> },
       { path: 'more', element: <MorePage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
