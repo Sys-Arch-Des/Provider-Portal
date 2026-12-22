@@ -23,7 +23,7 @@ import org.springframework.stereotype.Component;
  * <p>Caching the reply and logging the request in {@code rating_request} are M2-38c.
  */
 @Component
-public class RatingStatsClient {
+public class RatingStatsClient implements RatingStatsSource {
 
     /** PP always asks for every figure the Reviews page shows. */
     public static final List<RatingMetric> ALL_METRICS = List.of(RatingMetric.values());
@@ -43,6 +43,7 @@ public class RatingStatsClient {
      *
      * @throws IllegalStateException if the messaging client is already closed (the service is shutting down)
      */
+    @Override
     public CompletableFuture<RatingStatsResult> fetch(UUID providerId) {
         return fetch(providerId, UUID.randomUUID());
     }

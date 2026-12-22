@@ -3,7 +3,6 @@ package com.roomscanner.pp.booking.quote;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.Clock;
@@ -49,8 +48,7 @@ class QuoteHoldWriterTest extends BookingDatabasesTestSupport {
     private QuoteHoldWriter.Hold hold(String id, String customer, int quantity) {
         var request = new QuoteRequest(id, customer, "platform-14", room.toString(),
                 arrival, arrival.plusDays(3), quantity, quantity, 0);
-        var price = new QuoteHoldWriter.Price("STANDARD", null, BigDecimal.ZERO, 36000L * quantity, 0, "USD");
-        return writer.hold(branch, request, price);
+        return writer.hold(branch, request, QuoteDiscount.STANDARD);
     }
 
     @Test

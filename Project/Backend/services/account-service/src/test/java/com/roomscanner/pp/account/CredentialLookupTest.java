@@ -77,7 +77,7 @@ class CredentialLookupTest {
     @Test
     void emailAndPhoneReachTheSameProviderOnExactlyOneSavedShard() throws SQLException {
         UUID vn = seed(1, "vn-login@example.test", "+84901000501", "LOCAL", "ACTIVE", true);
-        UUID au = seed(2, "au-login@example.test", "+61400100502", "LOCAL", "ACTIVE", true);
+        UUID us = seed(2, "us-login@example.test", "+12025550502", "LOCAL", "ACTIVE", true);
         var first = mock(DataSource.class, delegatesTo(shard1));
         var second = mock(DataSource.class, delegatesTo(shard2));
         var tracedCredentials = new CredentialLookup(routes, new AccountShardDataSources(first, second), passwords);
@@ -94,26 +94,26 @@ class CredentialLookupTest {
         verifyNoInteractions(second);
 
         clearInvocations(first);
-        assertThat(tracedCredentials.verify("au-login@example.test", PASSWORD))
-                .isEqualTo(authenticated(au, "shard-2"));
+        assertThat(tracedCredentials.verify("us-login@example.test", PASSWORD))
+                .isEqualTo(authenticated(us, "shard-2"));
         verify(second).getConnection();
         verifyNoInteractions(first);
 
         clearInvocations(second);
-        assertThat(tracedCredentials.verify("+61400100502", PASSWORD))
-                .isEqualTo(authenticated(au, "shard-2"));
+        assertThat(tracedCredentials.verify("+12025550502", PASSWORD))
+                .isEqualTo(authenticated(us, "shard-2"));
         verify(second).getConnection();
         verifyNoInteractions(first);
     }
 
     @Test
     void theSameProviderCanUsePasswordOnlyAfterActivation() {
-        UUID pending = seed(2, "pending@example.test", "+61400100503",
+        UUID pending = seed(2, "pending@example.test", "+12025550503",
                 "LOCAL", "PENDING_ACTIVATION", true);
 
         assertThat(credentials.verify("pending@example.test", PASSWORD))
                 .isEqualTo(CredentialLookup.Rejected.INSTANCE);
-        assertThat(credentials.verify("+61400100503", PASSWORD))
+        assertThat(credentials.verify("+12025550503", PASSWORD))
                 .isEqualTo(CredentialLookup.Rejected.INSTANCE);
 
         new JdbcTemplate(shard2).update("""
@@ -123,14 +123,14 @@ class CredentialLookupTest {
 
         assertThat(credentials.verify("pending@example.test", PASSWORD))
                 .isEqualTo(authenticated(pending, "shard-2"));
-        assertThat(credentials.verify("+61400100503", PASSWORD))
+        assertThat(credentials.verify("+12025550503", PASSWORD))
                 .isEqualTo(authenticated(pending, "shard-2"));
     }
 
     @Test
     void rejectsSsoOnlyReservedUnknownAndMalformedRequestsWithoutAttributingPasswordFailures() {
         seed(1, "sso@example.test", "+84901000504", "SSO", "ACTIVE", true);
-        seed(2, "reserved@example.test", "+61400100505", "LOCAL", "ACTIVE", false);
+        seed(2, "reserved@example.test", "+12025550505", "LOCAL", "ACTIVE", false);
 
         assertThat(credentials.verify("sso@example.test", PASSWORD)).isEqualTo(CredentialLookup.Rejected.INSTANCE);
         assertThat(credentials.verify("+84901000504", PASSWORD)).isEqualTo(CredentialLookup.Rejected.INSTANCE);
@@ -144,8 +144,8 @@ class CredentialLookupTest {
     void checksPasswordExactlyOnceForEligibleAndIneligibleCandidates() {
         seed(1, "work-pending@example.test", "+84901000601", "LOCAL", "PENDING_ACTIVATION", true);
         seed(1, "work-sso@example.test", "+84901000602", "SSO", "ACTIVE", true);
-        UUID active = seed(2, "work-active@example.test", "+61400100603", "LOCAL", "ACTIVE", true);
-        seed(2, "work-reserved@example.test", "+61400100607", "LOCAL", "ACTIVE", false);
+        UUID active = seed(2, "work-active@example.test", "+12025550603", "LOCAL", "ACTIVE", true);
+        seed(2, "work-reserved@example.test", "+12025550607", "LOCAL", "ACTIVE", false);
 
         for (String identifier : List.of("work-unknown@example.test", "work-pending@example.test",
                 "work-sso@example.test", "work-reserved@example.test")) {
@@ -171,7 +171,7 @@ class CredentialLookupTest {
     @Test
     void rejectsReservedIdentifierAndUnplacedAccountIndependently() {
         UUID placed = seed(1, "claim-reserved@example.test", "+84901000604", "LOCAL", "ACTIVE", true);
-        UUID unplaced = seed(2, "placement-reserved@example.test", "+61400100605", "LOCAL", "ACTIVE", true);
+        UUID unplaced = seed(2, "placement-reserved@example.test", "+12025550605", "LOCAL", "ACTIVE", true);
         var directoryJdbc = new JdbcTemplate(directory);
         directoryJdbc.update("""
                 UPDATE login_directory_entry SET state = 'RESERVED'
@@ -231,7 +231,7 @@ class CredentialLookupTest {
 
     @Test
     void selectedShardFailureStaysAnAvailabilityErrorWithoutASecondShardProbe() throws SQLException {
-        UUID local = seed(2, "outage@example.test", "+61400100508", "LOCAL", "ACTIVE", true);
+        UUID local = seed(2, "outage@example.test", "+12025550508", "LOCAL", "ACTIVE", true);
         var other = mock(DataSource.class);
         var unavailable = mock(DataSource.class);
         when(unavailable.getConnection()).thenThrow(new SQLException("fixture connection unavailable"));
@@ -267,7 +267,7 @@ class CredentialLookupTest {
                     account_id, company_name, address, country_of_residence, email, phone,
                     auth_method, password_hash, account_status, activated_at
                 ) VALUES (?, 'Fixture Lodge', '1 Fixture Road', ?, ?, ?, ?, ?, ?, CASE WHEN ? THEN now() END)
-                """, account, shardId == 1 ? "VN" : "AU", email, phone, method,
+                """, account, shardId == 1 ? "VN" : "US", email, phone, method,
                 method.equals("LOCAL") ? PASSWORD_HASH : null, status, status.equals("ACTIVE"));
         shardJdbc.update("INSERT INTO shard_account_guard (account_id, mode) VALUES (?, 'SERVING')", account);
         return account;

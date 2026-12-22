@@ -27,7 +27,8 @@ public record ReviewPage(List<Review> items, String nextCursor) {
             return Optional.of("reply has no items");
         }
         for (Review review : items) {
-            if (review == null || review.reviewId() == null) {
+            // List.copyOf in the constructor already refuses a null item.
+            if (review.reviewId() == null) {
                 return Optional.of("reply has a review without a reviewId");
             }
         }

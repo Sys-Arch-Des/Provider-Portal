@@ -77,14 +77,12 @@ class AccountServiceApplicationTest {
                 FROM residence_shard_map map
                 JOIN shard USING (shard_id)
                 ORDER BY map.country_code
-                """)).containsExactly("AU:shard-2:false", "VN:shard-1:true");
-        assertThat(migrationVersions(DIRECTORY)).containsExactly("1", "2", "3");
+                """)).containsExactly("US:shard-2:false", "VN:shard-1:true");
+        assertThat(migrationVersions(DIRECTORY)).containsExactly("1", "2", "3", "3.1");
         assertThat(migrationVersions(SHARD_1)).containsExactly("1", "2");
         assertThat(migrationVersions(SHARD_2)).containsExactly("1", "2");
         for (String shard : List.of(SHARD_1, SHARD_2)) {
-            assertThat(values(shard, """
-                    SELECT version FROM flyway_schema_history_pp_messaging WHERE success AND type = 'SQL'
-                    """)).containsExactly("1");
+            assertMessagingMigrations(shard);
             assertThat(values(shard, """
                     SELECT column_name FROM information_schema.columns
                      WHERE table_name = 'outbox_event' AND column_name IN ('seq', 'next_attempt_at', 'publish_attempts')
@@ -167,7 +165,7 @@ class AccountServiceApplicationTest {
                     INSERT INTO account_move
                         (move_id, account_id, requested_country, source_shard_id, destination_shard_id,
                          generation, state)
-                    VALUES (?, ?, 'AU', 1, 2, ?, 'REQUESTED')
+                    VALUES (?, ?, 'US', 1, 2, ?, 'REQUESTED')
                     """;
             UUID firstMove = UUID.randomUUID();
             execute(connection, move, firstMove, account, 1);
@@ -194,14 +192,14 @@ class AccountServiceApplicationTest {
                     // Startup should fail while the third database is missing.
                 }
             }).hasStackTraceContaining("retry_shard_2");
-            assertThat(migrationVersions("retry_directory")).containsExactly("1", "2", "3");
+            assertThat(migrationVersions("retry_directory")).containsExactly("1", "2", "3", "3.1");
             assertThat(migrationVersions("retry_shard_1")).containsExactly("1", "2");
 
             execute(admin, "CREATE DATABASE retry_shard_2");
         }
         try (var context = startService("retry_directory", "retry_shard_1", "retry_shard_2")) {
             assertThat(context.isActive()).isTrue();
-            assertThat(migrationVersions("retry_directory")).containsExactly("1", "2", "3");
+            assertThat(migrationVersions("retry_directory")).containsExactly("1", "2", "3", "3.1");
             assertThat(migrationVersions("retry_shard_1")).containsExactly("1", "2");
             assertThat(migrationVersions("retry_shard_2")).containsExactly("1", "2");
         }
@@ -247,8 +245,7 @@ class AccountServiceApplicationTest {
         }
         assertThat(values(shard, "SELECT checksum::text FROM flyway_schema_history WHERE version = '1'"))
                 .isEqualTo(checksum);
-        assertThat(values(shard, "SELECT version FROM flyway_schema_history_pp_messaging WHERE type = 'SQL'"))
-                .containsExactly("1");
+        assertMessagingMigrations(shard);
         assertThat(values(shard, """
                 SELECT email || ':' || (activated_at IS NULL)::text FROM provider_account
                 """)).containsExactly("old@example.test:true");
@@ -401,6 +398,13 @@ class AccountServiceApplicationTest {
                 WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
                   AND table_name NOT IN ('flyway_schema_history', 'flyway_schema_history_pp_messaging')
                 """);
+    }
+
+    private static void assertMessagingMigrations(String shard) throws SQLException {
+        assertThat(values(shard, """
+                SELECT version FROM flyway_schema_history_pp_messaging
+                WHERE success AND type = 'SQL' ORDER BY installed_rank
+                """)).containsExactly("1", "2", "3");
     }
 
     private static List<String> migrationVersions(String database) throws SQLException {

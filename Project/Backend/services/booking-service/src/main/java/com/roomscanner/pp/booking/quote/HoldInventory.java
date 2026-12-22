@@ -11,10 +11,17 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 /** PP-08 §4.3. The caller must roll back the quote transaction on any failed night. */
 final class HoldInventory {
 
+    /** Takes the check-in date, then the last night. Both ends of the sale window are included. */
+    static final String OPEN_FOR_STAY = """
+            status = 'ACTIVE' AND bookable
+                AND (available_from IS NULL OR available_from <= ?)
+                AND (available_until IS NULL OR available_until >= ?) AS open_for_stay
+            """;
+
     private HoldInventory() {}
 
     /** A final answer (contract section 4.3 steps 2 and 4): the quote handler replies with it and nothing is held. */
-    private static QuoteRejected roomNotAvailable() {
+    static QuoteRejected roomNotAvailable() {
         return new QuoteRejected("ROOM_NOT_AVAILABLE", "Not enough free rooms for every night");
     }
 
@@ -29,9 +36,8 @@ final class HoldInventory {
 
         // Keep the projection stable through commit while allowing other quotes to read the same room.
         int supply = shard.query("""
-                SELECT quantity, status = 'ACTIVE' AND bookable
-                    AND (available_from IS NULL OR available_from <= ?)
-                    AND (available_until IS NULL OR available_until >= ?) AS open_for_stay
+                SELECT quantity,
+                """ + OPEN_FOR_STAY + """
                 FROM room_snapshot WHERE room_id = ? AND branch_id = ? FOR SHARE
                 """, rows -> {
             if (!rows.next()) {

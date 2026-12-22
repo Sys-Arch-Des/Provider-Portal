@@ -21,9 +21,15 @@ public final class OutboxRelayScheduler implements SmartLifecycle {
 
     private final List<OutboxRelay> relays;
     private final Duration pollInterval;
+    private final int retentionDays;
     private volatile ScheduledExecutorService executor;
 
     public OutboxRelayScheduler(List<OutboxRelay> relays, Duration pollInterval) {
+        this(relays, pollInterval, 0);
+    }
+
+    public OutboxRelayScheduler(List<OutboxRelay> relays, Duration pollInterval, int retentionDays) {
+        this.retentionDays = retentionDays;
         this.relays = List.copyOf(relays);
         this.pollInterval = pollInterval;
     }
@@ -43,17 +49,30 @@ public final class OutboxRelayScheduler implements SmartLifecycle {
         }
     }
 
+    private void cleanUp(OutboxRelay relay) {
+        try {
+            relay.deleteExpiredPublished(retentionDays);
+        } catch (RuntimeException e) {
+            log.error("Outbox cleanup failed, retrying on the next cleanup tick", e);
+        }
+    }
+
     @Override
     public synchronized void start() {
         if (executor != null) {
             return;
         }
         AtomicInteger threads = new AtomicInteger();
-        executor = Executors.newScheduledThreadPool(Math.max(1, relays.size()), runnable -> {
+        // A continuously busy relay can drain for an entire tick. Reserve capacity for cleanup.
+        int workers = relays.size() + (retentionDays > 0 ? 1 : 0);
+        executor = Executors.newScheduledThreadPool(Math.max(1, workers), runnable -> {
             Thread thread = new Thread(runnable, "pp-messaging-outbox-relay-" + threads.incrementAndGet());
             thread.setDaemon(true);
             return thread;
         });
+        if (retentionDays > 0) {
+            executor.scheduleWithFixedDelay(() -> relays.forEach(this::cleanUp), 0, 1, TimeUnit.MINUTES);
+        }
         for (OutboxRelay relay : relays) {
             // fixed delay: one relay never overlaps with itself
             executor.scheduleWithFixedDelay(() -> drain(relay), pollInterval.toMillis(), pollInterval.toMillis(), TimeUnit.MILLISECONDS);

@@ -85,8 +85,8 @@ class RegistrationFlowTest {
     @Test
     void registrationAndActivationGatePasswordVerificationOnTheRecordedShard() {
         String email = "activation-gate@example.test";
-        String phone = "+61400101501";
-        var response = register(UUID.randomUUID(), form("AU", "Activation-Gate@EXAMPLE.TEST", phone));
+        String phone = "+12025551501";
+        var response = register(UUID.randomUUID(), form("US", "Activation-Gate@EXAMPLE.TEST", phone));
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
         UUID accountId = id(response);
         assertThat(credentials.verify(email, "Example7!")).isEqualTo(CredentialLookup.Rejected.INSTANCE);
@@ -103,15 +103,23 @@ class RegistrationFlowTest {
     }
 
     @Test
-    void allocatesVietnamAndAustraliaAndActivatesOnlyOnce() {
+    void refusesACountryOutsideTheSquadsPair() {
+        var response = register(UUID.randomUUID(), form("AU", "outside-pair@example.test", "+12025550199"));
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody().path("error").path("fieldErrors").path(0).path("field").asText())
+                .isEqualTo("countryOfResidence");
+    }
+
+    @Test
+    void allocatesVietnamAndUnitedStatesAndActivatesOnlyOnce() {
         var vn = register(UUID.randomUUID(), form("VN", "VNHost@example.test", "+84901000101"));
-        var au = register(UUID.randomUUID(), form("AU", "auhost@example.test", "+61400100101"));
+        var us = register(UUID.randomUUID(), form("US", "ushost@example.test", "+12025550101"));
         assertThat(vn.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
-        assertThat(au.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        assertThat(us.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
         UUID vnId = id(vn);
-        UUID auId = id(au);
+        UUID usId = id(us);
         assertThat(status(shard1, vnId)).isEqualTo("PENDING_ACTIVATION");
-        assertThat(status(shard2, auId)).isEqualTo("PENDING_ACTIVATION");
+        assertThat(status(shard2, usId)).isEqualTo("PENDING_ACTIVATION");
         assertThat(new JdbcTemplate(directory).queryForObject("""
                 SELECT identifier_value FROM login_directory_entry WHERE account_id = ? AND identifier_type = 'EMAIL'
                 """, String.class, vnId)).isEqualTo("vnhost@example.test");
@@ -137,7 +145,7 @@ class RegistrationFlowTest {
     @Test
     void concurrentSameAttemptCreatesOneAccountAndRejectsAChangedPayload() throws Exception {
         UUID key = UUID.randomUUID();
-        var details = form("AU", "retryhost@example.test", "+61400100102");
+        var details = form("US", "retryhost@example.test", "+12025550102");
         try (var executor = Executors.newFixedThreadPool(2)) {
             var first = executor.submit(() -> register(key, details));
             var second = executor.submit(() -> register(key, details));
@@ -160,14 +168,14 @@ class RegistrationFlowTest {
     void reservesAnEmailAcrossShardsAndRollsBackADuplicatePhoneClaim() {
         assertThat(register(UUID.randomUUID(), form("VN", "claimed@example.test", "+84901000103"))
                 .getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
-        var email = register(UUID.randomUUID(), form("AU", "CLAIMED@example.test", "+61400100103"));
+        var email = register(UUID.randomUUID(), form("US", "CLAIMED@example.test", "+12025550103"));
         assertThat(email.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(email.getBody().at("/error/fieldErrors/0/field").asText()).isEqualTo("email");
 
-        var phone = register(UUID.randomUUID(), form("AU", "unreserved@example.test", "+84901000103"));
+        var phone = register(UUID.randomUUID(), form("US", "unreserved@example.test", "+84901000103"));
         assertThat(phone.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(phone.getBody().at("/error/fieldErrors/0/field").asText()).isEqualTo("phone");
-        assertThat(register(UUID.randomUUID(), form("AU", "unreserved@example.test", "+61400100103"))
+        assertThat(register(UUID.randomUUID(), form("US", "unreserved@example.test", "+12025550103"))
                 .getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
         verify(mail, times(2)).send(any(SimpleMailMessage.class));
     }
@@ -195,7 +203,7 @@ class RegistrationFlowTest {
 
     @Test
     void expiredLinkCannotActivateAndResendReusesTheRecordedRequest() {
-        UUID accountId = id(register(UUID.randomUUID(), form("AU", "expired@example.test", "+61400100104")));
+        UUID accountId = id(register(UUID.randomUUID(), form("US", "expired@example.test", "+12025550104")));
         Map<String, String> oldLink = linkAt(1, 0);
         var jdbc = new JdbcTemplate(shard2);
         assertThat(jdbc.queryForObject("""
@@ -243,7 +251,7 @@ class RegistrationFlowTest {
     @Test
     void recoversReservedPlacementAfterAShardWriteFails() {
         UUID key = UUID.randomUUID();
-        var form = form("AU", "shard-recovery@example.test", "+61400100107");
+        var form = form("US", "shard-recovery@example.test", "+12025550107");
         var shard = new JdbcTemplate(shard2);
         var routing = new JdbcTemplate(directory);
         UUID accountId;
@@ -275,7 +283,7 @@ class RegistrationFlowTest {
     @Test
     void backgroundRecoveryReleasesAbandonedClaimsAndFencesDelayedCreate() {
         UUID key = UUID.randomUUID();
-        var form = form("AU", "abandoned-recovery@example.test", "+61400100108");
+        var form = form("US", "abandoned-recovery@example.test", "+12025550108");
         Reserved reservation = reserveWithFailedShardWrite(key, form, shard2);
         var routing = new JdbcTemplate(directory);
 
@@ -347,9 +355,9 @@ class RegistrationFlowTest {
     @Test
     void backgroundRecoveryKeepsClaimsWhenShardsCannotReportAnOutcome() {
         var vn = form("VN", "outage-recovery@example.test", "+84901000110");
-        var au = form("AU", "other-shard-recovery@example.test", "+61400100110");
+        var us = form("US", "other-shard-recovery@example.test", "+12025550110");
         Reserved unreachable = reserveWithFailedShardWrite(UUID.randomUUID(), vn, shard1);
-        Reserved healthy = reserveWithFailedShardWrite(UUID.randomUUID(), au, shard2);
+        Reserved healthy = reserveWithFailedShardWrite(UUID.randomUUID(), us, shard2);
         var routing = new JdbcTemplate(directory);
         var shard = new JdbcTemplate(shard1);
         age(unreachable);
