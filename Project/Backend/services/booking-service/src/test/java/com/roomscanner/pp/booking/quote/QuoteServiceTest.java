@@ -112,6 +112,25 @@ class QuoteServiceTest extends BookingDatabasesTestSupport {
     }
 
     @Test
+    void aQuoteIsAnsweredOnlyOncePp04CanFindIt() {
+        var directory = DATABASES_UNDER_TEST.directory();
+        directory.execute("ALTER TABLE booking_locator RENAME TO booking_locator_away");
+        try {
+            var failed = service(this::hold).handle(request);
+            assertThat(failed.error().code()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+        } finally {
+            directory.execute("ALTER TABLE booking_locator_away RENAME TO booking_locator");
+        }
+        // The hold was committed. The resend returns it, and stores the missing locator first.
+        var reply = service(this::hold).handle(request);
+        assertThat(calls.get()).isOne();
+        assertThat(new ShardRouter(DATABASES_UNDER_TEST).shardForQuote(UUID.fromString(reply.data().quoteId())))
+                .isEqualTo(SHARD_1);
+        assertThat(service(this::hold).handle(request)).isEqualTo(reply);
+        assertThat(directory.queryForObject("SELECT count(*) FROM booking_locator", Integer.class)).isOne();
+    }
+
+    @Test
     void pastExpiryIsNeverExtended() {
         var original = service((db, command, route, discount) -> {
             hold(db, command, route, discount);
