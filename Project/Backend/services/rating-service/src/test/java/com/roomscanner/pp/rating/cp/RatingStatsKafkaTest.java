@@ -42,8 +42,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
 
 /**
- * M2-38a over a real Kafka 4.1.1 (the Machine 4 version): the Rating Service asks with its real
- * {@link RatingStatsClient} and a test responder plays CP on {@code rs.cp.rating.request} / {@code rs.cp.rating.response}.
+ * M2-38a and M2-38b over a real Kafka 4.1.1 (the Machine 4 version): the Rating Service asks with its real
+ * {@link RatingStatsClient} and {@link ReviewListClient}, and a test responder plays CP on {@code rs.cp.rating.request} / {@code rs.cp.rating.response}.
  * The Team 14 password is not needed. One resend of 1 s here keeps the no-reply case short; D1's real values
  * (three resends, 5 s) are pp-messaging's defaults and covered by its own tests.
  */
@@ -93,6 +93,9 @@ class RatingStatsKafkaTest {
     @Autowired
     RatingStatsClient client;
 
+    @Autowired
+    ReviewListClient reviews;
+
     private final UUID provider = UUID.randomUUID();
 
     @Test
@@ -132,7 +135,45 @@ class RatingStatsKafkaTest {
         assertThat(attempts).extracting(attempt -> cp.codec.decode(attempt.value()).attempt()).containsExactly(1, 2);
     }
 
-    /** Plays CP: reads every CP-02 request and, if {@link #answer} gives data, replies with it. */
+    @Test
+    void cpAnswersAReviewPageAndTheCursorComesBackUnchanged() throws Exception {
+        cp.answer = request -> """
+                {"items": [{"reviewId": "rev-1", "customerName": "Guest A", "overall": 5,
+                            "comment": "Easy check-in.", "createdAt": "2026-11-18T09:00:00Z"}],
+                 "nextCursor": "page-3"}
+                """;
+        UUID correlationId = UUID.randomUUID();
+
+        ReviewListResult result = reviews.fetch(provider, "page-2", 10, correlationId).get(20, TimeUnit.SECONDS);
+
+        assertThat(result).isInstanceOfSatisfying(ReviewListResult.Found.class, found -> {
+            assertThat(found.correlationId()).isEqualTo(correlationId.toString());
+            assertThat(found.page().items()).extracting(ReviewPage.Review::reviewId).containsExactly("rev-1");
+            assertThat(found.page().nextCursor()).isEqualTo("page-3");
+        });
+        ConsumerRecord<String, String> request = cp.requestsFor(correlationId.toString(), 1).get(0);
+        MessageEnvelope<JsonNode> envelope = cp.codec.decode(request.value());
+        assertThat(request.key()).isEqualTo(provider.toString());
+        assertThat(envelope.type()).isEqualTo("review.list.request");
+        assertThat(envelope.payload().get("platformId").asText()).isEqualTo("platform-14");
+        assertThat(envelope.payload().get("providerId").asText()).isEqualTo(provider.toString());
+        assertThat(envelope.payload().get("cursor").asText()).isEqualTo("page-2");
+        assertThat(envelope.payload().get("limit").asInt()).isEqualTo(10);
+    }
+
+    @Test
+    void silenceFromCpOnAReviewPageEndsAsTemporarilyUnavailableAfterTheResend() throws Exception {
+        cp.answer = request -> null;
+        UUID correlationId = UUID.randomUUID();
+
+        ReviewListResult result = reviews.fetch(provider, null, 10, correlationId).get(20, TimeUnit.SECONDS);
+
+        assertThat(result).isInstanceOf(ReviewListResult.Unavailable.class);
+        assertThat(cp.requestsFor(correlationId.toString(), 2))
+                .extracting(attempt -> cp.codec.decode(attempt.value()).attempt()).containsExactly(1, 2);
+    }
+
+    /** Plays CP: reads every CP-02 and CP-03 request and, if {@link #answer} gives data, replies with it. */
     private static final class FakeCp implements AutoCloseable {
 
         final EnvelopeCodec codec = new EnvelopeCodec();
@@ -166,9 +207,11 @@ class RatingStatsKafkaTest {
                         MessageEnvelope<JsonNode> request = codec.decode(record.value());
                         String data = answer.apply(request);
                         if (data != null) {
+                            String replyType = request.type().equals(KafkaOperations.CP_03_REVIEW_LIST.requestType())
+                                    ? KafkaOperations.CP_03_REVIEW_LIST.replyType()
+                                    : KafkaOperations.CP_02_RATING_STATS.replyType();
                             producer.send(new ProducerRecord<>(RESPONSE_TOPIC, record.key(), codec.encode(
-                                    request.reply(KafkaOperations.CP_02_RATING_STATS.replyType(),
-                                            Reply.ok(parse(data))))));
+                                    request.reply(replyType, Reply.ok(parse(data))))));
                             producer.flush();
                         }
                     }

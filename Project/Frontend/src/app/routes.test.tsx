@@ -46,6 +46,14 @@ describe('app routes', () => {
     expect(within(mainNav()).getByRole('link', { name: 'Profile' }).getAttribute('aria-current')).toBe('page');
   });
 
+  it('opens Password and sign-in and keeps Profile and More highlighted', async () => {
+    renderAt('/profile/password');
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Password and sign-in' })).toBeTruthy();
+    expect(within(mainNav()).getByRole('link', { name: 'Profile' }).getAttribute('aria-current')).toBe('page');
+    expect(within(tabBar()).getByRole('link', { name: 'More' }).getAttribute('aria-current')).toBe('page');
+  });
+
   it.each([
     ['/rooms/new', 'Add a room'],
     ['/rooms/properties/new', 'Add a property'],
