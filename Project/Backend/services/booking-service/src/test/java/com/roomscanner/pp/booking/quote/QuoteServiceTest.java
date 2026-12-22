@@ -411,6 +411,20 @@ class QuoteServiceTest extends BookingDatabasesTestSupport {
     }
 
     @Test
+    void aProviderChangedDuringTheDiscountLookupIsRetryableAndHoldsNothing() {
+        premiumUntil("2027-11-27T02:00:00Z");
+        discounts = (roomId, provider) -> {
+            shard.update("UPDATE room_snapshot SET provider_id = ?", UUID.randomUUID());
+            return new RoomDiscount(roomId, provider, UUID.randomUUID(), BigDecimal.TEN);
+        };
+        var reply = service((db, r, route, discount) -> new QuoteHoldWriter(db).hold(route.branchId(), r, discount))
+                .handle(request);
+        assertThat(reply.error().code()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+        assertThat(reply.error().retryable()).isTrue();
+        assertNothingStoredAndNoWrite();
+    }
+
+    @Test
     void eachNewQuoteOfTheSameCustomerAsksCpAgain() {
         service(this::hold).handle(request);
         service((db, command, route, discount) -> calls.incrementAndGet()).handle(new QuoteRequest("qr-002", "c-9",
@@ -471,6 +485,24 @@ class QuoteServiceTest extends BookingDatabasesTestSupport {
         assertThat(reply.error().code()).isEqualTo("ROOM_NOT_AVAILABLE");
         assertThat(reply.error().retryable()).isFalse();
         assertNothingStoredAndNoWrite();
+    }
+
+    @Test
+    void aRoomClosedWhileCpAnswersIsNotHeld() {
+        cp = customer -> {
+            shard.update("UPDATE room_snapshot SET bookable = false");
+            return standard.lookUp(customer);
+        };
+        var reply = service(this::hold).handle(request);
+        assertThat(reply.error().code()).isEqualTo("ROOM_NOT_AVAILABLE");
+        assertThat(reply.error().retryable()).isFalse();
+        assertNothingStoredAndNoWrite();
+    }
+
+    @Test
+    void moreRoomsThanGuestsNeedsNoRoomSnapshot() {
+        shard.update("DELETE FROM room_snapshot");
+        assertThat(service(this::hold).handle(guests(3, 1, 1)).error().code()).isEqualTo("QUANTITY_EXCEEDS_GUESTS");
     }
 
     @Test

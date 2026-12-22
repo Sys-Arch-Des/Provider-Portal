@@ -114,7 +114,7 @@ class MembershipClientTest {
     void noReplyEndsAfterOneAttemptOfTwoSecondsAndIsNeverStandard() {
         long start = System.nanoTime();
 
-        assertThatThrownBy(this::lookUp).isInstanceOf(QuoteUnavailable.class);
+        assertThatThrownBy(this::lookUp).isInstanceOf(QuoteUnavailable.class).hasMessageContaining("correlationId");
 
         assertThat(Duration.ofNanos(System.nanoTime() - start))
                 .isBetween(Duration.ofMillis(1900), Duration.ofMillis(3000));
@@ -144,6 +144,15 @@ class MembershipClientTest {
         cp = payload -> new Reply<>(json(data), null);
 
         assertThatThrownBy(this::lookUp).isInstanceOf(QuoteUnavailable.class);
+    }
+
+    @Test
+    void aReplyOutsideTheContractNamesTheProblemWithoutItsContent() {
+        cpAnswers("""
+                {"customerId": "customer-9", "membership": "GOLD", "premiumUntil": null}""");
+
+        assertThatThrownBy(this::lookUp).isInstanceOf(QuoteUnavailable.class)
+                .hasMessageContaining("InvalidFormatException").hasMessageNotContaining("GOLD");
     }
 
     @ParameterizedTest
