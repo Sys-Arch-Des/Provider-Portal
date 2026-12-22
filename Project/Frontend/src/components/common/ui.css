@@ -7,7 +7,8 @@
   background: var(--pp-surface); color: var(--pp-ink);
 }
 a.ui-btn { text-decoration: none; }
-.ui-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+/* Busy buttons use aria-disabled instead of disabled, so focus stays on them (see PromotionEditor). */
+.ui-btn:disabled, .ui-btn[aria-disabled='true'] { opacity: 0.55; cursor: not-allowed; }
 .ui-btn--primary { background: var(--pp-primary); border-color: var(--pp-primary); color: var(--pp-primary-ink); }
 /* Figma "Danger solid": destructive confirm in dialogs. Text is white (6.9:1 on danger, WCAG AA) instead of Figma's
  * dark e-on-main (2.6:1), on purpose. */

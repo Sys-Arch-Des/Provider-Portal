@@ -1,7 +1,7 @@
 // Headless: partner sharing (PMS) subscription summary. Read-only here;
 // "Manage sharing" belongs to the sharing feature.
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useProfileApi } from '../services/ProfileApiContext';
 import type { PartnerSharing } from '../types';
 
@@ -12,6 +12,8 @@ export interface PartnerSharingSummary {
   isActive: boolean;
   headline: string;
   feeText: string | null;
+  /** Loads the status again after an error ("Try again"). */
+  reload: () => void;
 }
 
 const statusLabel: Record<PartnerSharing['status'], string> = {
@@ -32,6 +34,7 @@ export function usePartnerSharing(): PartnerSharingSummary {
   const api = useProfileApi();
   const [data, setData] = useState<PartnerSharing | null>(null);
   const [state, setState] = useState<PartnerSharingLoadState>('loading');
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -45,7 +48,12 @@ export function usePartnerSharing(): PartnerSharingSummary {
       })
       .catch(() => !ctrl.signal.aborted && setState('error'));
     return () => ctrl.abort();
-  }, [api]);
+  }, [api, attempt]);
+
+  const reload = useCallback(() => {
+    setState('loading');
+    setAttempt((n) => n + 1);
+  }, []);
 
   return {
     state,
@@ -56,5 +64,6 @@ export function usePartnerSharing(): PartnerSharingSummary {
     feeText: data
       ? `${(data.annualFee.amount / (data.annualFee.currency === 'VND' ? 1 : 100)).toLocaleString('en-US')} ${data.annualFee.currency} a year`
       : null,
+    reload,
   };
 }

@@ -29,16 +29,21 @@ export function useLogoUpload({ current, onUploaded }: UseLogoUploadOptions) {
   const api = useProfileApi();
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  // The file whose upload failed with a retryable error (network, 5xx), so "Try again" can resend it.
+  const [failedFile, setFailedFile] = useState<File | null>(null);
 
   const upload = useCallback(
     async (file: File) => {
       setIsUploading(true);
       setUploadError(null);
+      setFailedFile(null);
       try {
         const logo = await api.uploadLogo(file);
         onUploaded?.(logo);
       } catch (e) {
-        setUploadError(toProfileApiError(e).message);
+        const err = toProfileApiError(e);
+        setUploadError(err.status === 0 ? 'The upload failed: could not reach the server.' : err.message);
+        if (err.retryable) setFailedFile(file);
       } finally {
         setIsUploading(false);
       }
@@ -46,12 +51,29 @@ export function useLogoUpload({ current, onUploaded }: UseLogoUploadOptions) {
     [api, onUploaded],
   );
 
-  const picker = useFilePicker({ accept: LOGO_ACCEPT, maxBytes: LOGO_MAX_BYTES, onFile: upload });
+  const picker = useFilePicker({
+    accept: LOGO_ACCEPT,
+    maxBytes: LOGO_MAX_BYTES,
+    onFile: (file) => {
+      void upload(file);
+    },
+  });
+  const { error: pickerError, setError: setPickerError } = picker;
+
+  // Resends the file that failed. (A new pick also clears the failure; a rejected pick hides the retry.)
+  const retry = useCallback(() => {
+    if (!failedFile) return;
+    setPickerError(null);
+    void upload(failedFile);
+  }, [failedFile, setPickerError, upload]);
 
   return {
     logoUrl: current?.url ?? null,
     isUploading,
-    error: picker.error ?? uploadError,
+    error: pickerError ?? uploadError,
+    /** True when the last upload failed for a reason that may go away (network, server); the same file is kept. */
+    canRetry: !pickerError && failedFile !== null && !isUploading,
+    retry,
     openPicker: picker.open,
     inputProps: picker.inputProps,
     displaySize: LOGO_DISPLAY_SIZE,
