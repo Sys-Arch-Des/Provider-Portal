@@ -110,6 +110,8 @@ public class PpMessagingProperties {
         private boolean migrateSchema = true;
         private Duration pollInterval = Duration.ofMillis(500);
         private int batchSize = 100;
+        private int publishedRetentionDays = 30;
+
         /** How long one run waits for the broker's acknowledgements before marking the rows failed. */
         private Duration sendTimeout = Duration.ofSeconds(10);
 
@@ -143,6 +145,17 @@ public class PpMessagingProperties {
 
         public void setBatchSize(int batchSize) {
             this.batchSize = batchSize;
+        }
+
+        public int getPublishedRetentionDays() {
+            return publishedRetentionDays;
+        }
+
+        public void setPublishedRetentionDays(int days) {
+            if (days < 0) {
+                throw new IllegalArgumentException("published-retention-days must be non-negative");
+            }
+            this.publishedRetentionDays = days;
         }
 
         public Duration getSendTimeout() {
