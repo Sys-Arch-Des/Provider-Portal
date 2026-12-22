@@ -38,7 +38,7 @@ class AccountFixtures {
         UUID id = UUID.randomUUID();
         String email = id + "@example.test";
         String digits = Integer.toString(ThreadLocalRandom.current().nextInt(10_000_000, 100_000_000));
-        String phone = (shardId == 1 ? "+849" : "+614") + digits;
+        String phone = (shardId == 1 ? "+849" : "+141") + digits;
         JdbcTemplate shard = shardId == 1 ? shard1 : shard2;
         directory.update("""
                 INSERT INTO registration_attempt (attempt_id, attempt_token_hash, auth_method, status)
@@ -56,7 +56,7 @@ class AccountFixtures {
                 INSERT INTO provider_account (account_id, company_name, address, country_of_residence,
                     email, phone, auth_method, password_hash, account_status)
                 VALUES (?, 'Fixture Lodge', '1 Fixture Road', ?, ?, ?, 'LOCAL', ?, 'ACTIVE')
-                """, id, shardId == 1 ? "VN" : "AU", email, phone, passwordHash);
+                """, id, shardId == 1 ? "VN" : "US", email, phone, passwordHash);
         shard.update("INSERT INTO shard_account_guard (account_id, mode) VALUES (?, 'SERVING')", id);
         return new Account(id, email, phone, shard);
     }
