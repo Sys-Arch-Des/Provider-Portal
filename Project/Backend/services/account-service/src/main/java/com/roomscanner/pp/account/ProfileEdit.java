@@ -75,7 +75,10 @@ record ProfileEdit(String companyName, String phone, String countryOfResidence, 
         return RegistrationSecrets.hash(text.toString());
     }
 
-    /** The two phone inputs travel together and are stored as one E.164 number. */
+    /**
+     * The two phone inputs travel together and are stored as one canonical E.164 number, as registration stores it:
+     * "+84" and "0914000001" become "+84914000001", the number the directory uses for sign-in.
+     */
     private static String phone(JsonNode body, List<FieldError> errors) {
         boolean hasCode = body.has("phoneCountryCode");
         boolean hasNumber = body.has("phoneNumber");
@@ -95,7 +98,11 @@ record ProfileEdit(String companyName, String phone, String countryOfResidence, 
             errors.add(new FieldError("phone", "Use 1 to 12 digits after the dialling code."));
             return null;
         }
-        return code + number;
+        String normalised = RegistrationForm.normalisePhone(code + number);
+        if (normalised == null) {
+            errors.add(new FieldError("phone", "Enter a valid phone number for this dialling code."));
+        }
+        return normalised;
     }
 
     private static String text(JsonNode body, String field, int maximum, List<FieldError> errors) {

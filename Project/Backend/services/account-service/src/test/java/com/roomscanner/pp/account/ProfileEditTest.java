@@ -210,6 +210,23 @@ class ProfileEditTest {
     }
 
     @Test
+    void storesTheNumberWithoutTheTrunkZeroSoItMatchesSignIn() {
+        UUID id = seed("SERVING", "+84901000314");
+        seed("SERVING", "+84901000315");
+
+        var saved = patch(id, "1", UUID.randomUUID(), "{\"phoneCountryCode\": \"+84\", \"phoneNumber\": \"0914000377\"}");
+
+        assertThat(saved.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(saved.getBody().path("phoneNumber").asText()).isEqualTo("914000377");
+        assertThat(new JdbcTemplate(shard1).queryForObject("SELECT phone FROM provider_account WHERE account_id = ?",
+                String.class, id)).isEqualTo("+84914000377");
+        assertThat(phones(id)).containsExactly("+84914000377:CURRENT");
+        // The other account's number with a 0 in front is still the same number.
+        var taken = patch(id, "2", UUID.randomUUID(), "{\"phoneCountryCode\": \"+84\", \"phoneNumber\": \"0901000315\"}");
+        assertThat(code(taken)).isEqualTo("PHONE_ALREADY_USED");
+    }
+
+    @Test
     void releasesTheNewPhoneWhenTheEditIsRefused() {
         UUID id = seed("SERVING", "+84901000309");
 
