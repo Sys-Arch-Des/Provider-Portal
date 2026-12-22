@@ -173,6 +173,26 @@ class RatingStatsKafkaTest {
                 .extracting(attempt -> cp.codec.decode(attempt.value()).attempt()).containsExactly(1, 2);
     }
 
+    @Test
+    void aReviewPageWithoutAReviewIdOverKafkaIsTemporarilyUnavailable() throws Exception {
+        // #194 review: a malformed CP-03 reply through the real broker, not only through the test responder.
+        cp.answer = request -> """
+                {"items": [{"customerName": "Guest A", "overall": 5, "createdAt": "2026-11-18T09:00:00Z"}],
+                 "nextCursor": null}
+                """;
+        UUID correlationId = UUID.randomUUID();
+
+        ReviewListResult result = reviews.fetch(provider, null, 10, correlationId).get(20, TimeUnit.SECONDS);
+
+        assertThat(result).isInstanceOfSatisfying(ReviewListResult.Unavailable.class, unavailable -> {
+            assertThat(unavailable.code().name()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+            assertThat(unavailable.reason()).contains("reviewId");
+        });
+        cp.requestsFor(correlationId.toString(), 1);
+        // The reply arrived, so pp-messaging must not resend: wait past the 1 s reply timeout and look again.
+        cp.assertNoMoreRequestsFor(correlationId.toString(), Duration.ofMillis(2_500));
+    }
+
     /** Plays CP: reads every CP-02 and CP-03 request and, if {@link #answer} gives data, replies with it. */
     private static final class FakeCp implements AutoCloseable {
 
@@ -235,6 +255,18 @@ class RatingStatsKafkaTest {
             }
             assertThat(matching).as("attempts of %s seen by CP", correlationId).hasSize(count);
             return matching;
+        }
+
+        /** Fails if another attempt of this request reaches CP within the window. */
+        void assertNoMoreRequestsFor(String correlationId, Duration window) throws InterruptedException {
+            long deadline = System.nanoTime() + window.toNanos();
+            while (System.nanoTime() < deadline) {
+                ConsumerRecord<String, String> next = received.poll(100, TimeUnit.MILLISECONDS);
+                if (next != null) {
+                    assertThat(codec.decode(next.value()).correlationId())
+                            .as("a resend of %s after its reply", correlationId).isNotEqualTo(correlationId);
+                }
+            }
         }
 
         private static JsonNode parse(String json) {
