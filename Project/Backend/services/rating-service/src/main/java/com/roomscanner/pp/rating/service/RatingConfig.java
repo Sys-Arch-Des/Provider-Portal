@@ -8,13 +8,13 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
- * The clock the cache and the request log use, so tests can move time on, and the workers that write the cache and
- * the log (M2-38c). Database writes never run on pp-messaging's reply listener thread: a slow or unavailable database
- * must not hold up other replies.
+ * The Rating Service's own beans (M2-38c): the clock the cache and the request log use, so tests can move time on;
+ * the workers that write the cache and the log, so database writes never run on pp-messaging's reply listener thread;
+ * and scheduling for the request-log cleanup.
  */
 @Configuration
 @EnableScheduling
-class RatingClock {
+class RatingConfig {
 
     @Bean
     Clock clock() {

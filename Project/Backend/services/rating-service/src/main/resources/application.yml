@@ -9,6 +9,10 @@ spring:
       # Give up on an unreachable database after 2 s (Hikari's default is 30 s): the cache and the request log are
       # only an optimisation, and CP's answer must not wait for them (M2-38c review).
       connection-timeout: 2000
+      data-source-properties:
+        # A query on a database that stopped answering (paused, network cut) gives up after 5 s instead of waiting
+        # for TCP. Only the cache and the log wait for it; callers already have CP's answer.
+        socketTimeout: 5
   jpa:
     open-in-view: false
     hibernate:

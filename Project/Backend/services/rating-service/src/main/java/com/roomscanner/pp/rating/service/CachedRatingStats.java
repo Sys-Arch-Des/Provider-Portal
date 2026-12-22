@@ -42,9 +42,10 @@ import org.springframework.stereotype.Component;
  *
  * <p>CP's whole reply is kept as JSON in {@code statistics}, so the cached answer is exactly what CP sent (averages,
  * counts, preset percentages); {@code overall_average} and {@code overall_count} are copies for queries. A row is
- * stamped with the time the request was made, so a slow older reply never replaces a newer one. The cache is written
- * on the rating workers, never on pp-messaging's reply listener thread, and a database that cannot be reached only
- * costs a cache miss (Hikari gives up after {@code spring.datasource.hikari.connection-timeout}, 2 s). The review list
+ * stamped with the time the request was made, so a slow older reply never replaces a newer one. Callers get CP's
+ * answer before the cache is written, on the rating workers, never on pp-messaging's reply listener thread. A database
+ * that cannot be reached only costs a cache miss: Hikari gives up after 2 s
+ * ({@code spring.datasource.hikari.connection-timeout}) and a query that hangs after 5 s ({@code socketTimeout}). The review list
  * is not cached ({@code comments} stays empty): it is paged by CP and must drop an archived review at once.
  */
 @Component
@@ -86,38 +87,55 @@ class CachedRatingStats implements RatingStatsSource {
             return running;
         }
         try {
-            ask(providerId).whenComplete((result, failure) -> {
-                inFlight.remove(providerId, mine);
-                if (failure != null) {
-                    mine.completeExceptionally(failure);
-                } else {
-                    mine.complete(result);
-                }
-            });
+            ask(providerId, mine);
         } catch (RuntimeException failure) {
             inFlight.remove(providerId, mine);
+            mine.completeExceptionally(failure); // a caller that joined in the meantime gets the failure at once
             throw failure;
         }
         return mine;
     }
 
-    private CompletableFuture<RatingStatsResult> ask(UUID providerId) {
+    /**
+     * Asks CP and answers every caller of this request with CP's result before anything is written. The answer is
+     * handed over on the rating workers, never on pp-messaging's reply listener thread; the log and the cache are
+     * written after it, so a slow or paused database delays only those writes. The request stays shared until they
+     * are done, so a caller that joins late gets the same answer at once instead of asking CP again.
+     */
+    private void ask(UUID providerId, CompletableFuture<RatingStatsResult> mine) {
         Instant askedAt = clock.instant();
         RatingRequestLog.Entry entry = requests.start(providerId, RatingScope.STATS);
-        // Everything after the reply runs on the rating workers, not on pp-messaging's reply listener thread.
-        return cp.fetch(providerId, entry.correlationId()).thenApplyAsync(result -> {
-            switch (result) {
-                case RatingStatsResult.Found found -> {
-                    requests.succeeded(entry, found.attempts());
-                    store(providerId, found.statistics(), askedAt);
+        cp.fetch(providerId, entry.correlationId()).whenCompleteAsync((result, failure) -> {
+            try {
+                if (failure != null) {
+                    mine.completeExceptionally(failure);
+                    return;
                 }
-                case RatingStatsResult.Refused refused ->
-                        requests.failed(entry, refused.attempts(), true, refused.error().code());
-                case RatingStatsResult.Unavailable unavailable ->
-                        requests.failed(entry, unavailable.attempts(), false, unavailable.reason());
+                mine.complete(result);
+                record(providerId, entry, askedAt, result);
+            } finally {
+                inFlight.remove(providerId, mine);
             }
-            return result;
-        }, workers);
+        }, workers).whenComplete((ignored, failure) -> {
+            if (failure != null) { // the workers refused the task (shutting down): never leave a caller waiting
+                inFlight.remove(providerId, mine);
+                mine.completeExceptionally(failure);
+            }
+        });
+    }
+
+    /** The cache is written before the log, so a request logged with its outcome has finished its cache write. */
+    private void record(UUID providerId, RatingRequestLog.Entry entry, Instant askedAt, RatingStatsResult result) {
+        switch (result) {
+            case RatingStatsResult.Found found -> {
+                store(providerId, found.statistics(), askedAt);
+                requests.succeeded(entry, found.attempts());
+            }
+            case RatingStatsResult.Refused refused ->
+                    requests.failed(entry, refused.attempts(), true, refused.error().code());
+            case RatingStatsResult.Unavailable unavailable ->
+                    requests.failed(entry, unavailable.attempts(), false, unavailable.reason());
+        }
     }
 
     /** The cached statistics if they have not expired. A cache that cannot be read is treated as empty. */

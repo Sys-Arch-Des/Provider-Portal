@@ -1,6 +1,7 @@
 package com.roomscanner.pp.rating.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -24,9 +25,6 @@ import com.roomscanner.pp.rating.cp.ReviewListResult;
 import com.roomscanner.pp.rating.cp.ReviewListSource;
 import com.roomscanner.pp.rating.cp.ReviewPage;
 import java.math.BigDecimal;
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
@@ -39,6 +37,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -58,9 +57,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * M2-38c on a real PostgreSQL with a fake clock and a fake CP: a cached answer sends no request, an expired one asks
- * again and is replaced, failures are never cached, a slow older reply never replaces a newer one, a database that is
- * down only costs the cache, and every request is logged in rating_request. CP over Kafka is covered by
- * RatingStatsKafkaTest; D1 by RatingStatsD1Test.
+ * again and is replaced, failures are never cached, a slow older reply never replaces a newer one, cache and log
+ * failures never reach the caller, and every request is logged in rating_request. The database being down is
+ * RatingDatabaseDownTest (its own database, so its dead connections cannot reach these tests); CP over Kafka is
+ * RatingStatsKafkaTest; D1 is RatingStatsD1Test.
  */
 @SpringBootTest(properties = {"eureka.client.enabled=false", "pp.messaging.reply-topics=", "rating.cache.ttl=10m",
         "spring.datasource.hikari.connection-timeout=1000"})
@@ -119,6 +119,7 @@ class RatingCacheTest {
         answer(new RatingStatsResult.Found("c-1", stats(provider, 12), 1));
 
         RatingStatsResult first = ratings.fetch(provider).get(5, TimeUnit.SECONDS);
+        awaitRecorded(1);
         clock.advance(Duration.ofMinutes(9));
         RatingStatsResult second = ratings.fetch(provider).get(5, TimeUnit.SECONDS);
 
@@ -136,10 +137,12 @@ class RatingCacheTest {
     void anExpiredRowIsAskedAgainAndReplacedByTheNewAnswer() throws Exception {
         answer(new RatingStatsResult.Found("c-1", stats(provider, 12), 1));
         ratings.fetch(provider).get(5, TimeUnit.SECONDS);
+        awaitRecorded(1);
 
         clock.advance(Duration.ofMinutes(10)); // expires_at is now, so the row is no longer fresh
         answer(new RatingStatsResult.Found("c-2", stats(provider, 20), 1));
         RatingStatsResult refreshed = ratings.fetch(provider).get(5, TimeUnit.SECONDS);
+        awaitRecorded(2);
 
         verify(cp, times(2)).fetch(eq(provider), any(UUID.class));
         assertThat(((RatingStatsResult.Found) refreshed).statistics().overall().count()).isEqualTo(20);
@@ -174,6 +177,7 @@ class RatingCacheTest {
     void anExpiredAnswerIsNotServedWhenCpDoesNotReply() throws Exception {
         answer(new RatingStatsResult.Found("c-1", stats(provider, 12), 1));
         ratings.fetch(provider).get(5, TimeUnit.SECONDS);
+        awaitRecorded(1);
         clock.advance(Duration.ofMinutes(11));
         answer(new RatingStatsResult.Unavailable("c-2", "CP did not reply after 4 attempts", 4));
 
@@ -194,6 +198,21 @@ class RatingCacheTest {
     }
 
     @Test
+    void aCallerThatJoinedARequestThatCouldNotBeSentGetsTheFailureAtOnce() {
+        // The messaging client is closed. While the first caller is failing, a second one joins its request.
+        AtomicReference<CompletableFuture<RatingStatsResult>> joined = new AtomicReference<>();
+        when(cp.fetch(eq(provider), any(UUID.class))).thenAnswer(call -> {
+            joined.set(ratings.fetch(provider));
+            throw new IllegalStateException("client closed");
+        });
+
+        assertThat(catchThrowable(() -> ratings.fetch(provider))).isInstanceOf(IllegalStateException.class);
+
+        assertThat(joined.get()).isCompletedExceptionally();
+        verify(cp, times(1)).fetch(eq(provider), any(UUID.class));
+    }
+
+    @Test
     void aSlowOlderReplyNeverReplacesANewerOne() throws Exception {
         // Two Rating Service instances: A asks first, B asks a second later, B's answer arrives first.
         CompletableFuture<RatingStatsResult> slowReplyToA = new CompletableFuture<>();
@@ -204,9 +223,13 @@ class RatingCacheTest {
         CachedRatingStats instanceB = new CachedRatingStats(cp, requestLog, jdbc, json, clock, workers,
                 Duration.ofMinutes(10));
         instanceB.fetch(provider).get(5, TimeUnit.SECONDS);
+        awaitRecorded(1);
 
+        // A's reply arrives after B's: stamped with the reply time it would look newer than B's row.
+        clock.advance(Duration.ofSeconds(1));
         slowReplyToA.complete(new RatingStatsResult.Found("c-a", stats(provider, 12), 1));
         a.get(5, TimeUnit.SECONDS);
+        awaitRecorded(2);
 
         assertThat(jdbc.queryForObject("SELECT overall_count FROM provider_rating_cache WHERE provider_id = ?",
                 Integer.class, provider)).isEqualTo(20);
@@ -219,6 +242,7 @@ class RatingCacheTest {
                 stats(provider, 0).subcategories());
         answer(new RatingStatsResult.Found("c-1", odd, 1));
         assertThat(ratings.fetch(provider).get(5, TimeUnit.SECONDS)).isInstanceOf(RatingStatsResult.Found.class);
+        awaitRecorded(1);
         assertThat(cached()).isZero();
 
         jdbc.execute("ALTER TABLE rating_request RENAME TO rating_request_hidden");
@@ -229,31 +253,6 @@ class RatingCacheTest {
             Thread.sleep(300); // let the failed log writes finish before the table comes back
         } finally {
             jdbc.execute("ALTER TABLE rating_request_hidden RENAME TO rating_request");
-        }
-    }
-
-    @Test
-    void withTheRatingDatabaseDownCpsAnswerStillComesBackAndTheReplyThreadIsNotHeld() throws Exception {
-        CompletableFuture<RatingStatsResult> reply = new CompletableFuture<>();
-        when(cp.fetch(eq(provider), any(UUID.class))).thenReturn(reply);
-        CompletableFuture<RatingStatsResult> waiting = ratings.fetch(provider);
-
-        try (Connection admin = adminConnection(); Statement sql = admin.createStatement()) {
-            closeDatabase(sql);
-            try {
-                long start = System.nanoTime();
-                reply.complete(new RatingStatsResult.Found("c-1", stats(provider, 12), 1)); // pp-messaging's thread
-                assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(200));
-                assertThat(waiting.get(10, TimeUnit.SECONDS)).isInstanceOf(RatingStatsResult.Found.class);
-
-                // A new page load with the database down: the cache cannot be read, CP still answers.
-                UUID other = UUID.randomUUID();
-                when(cp.fetch(eq(other), any(UUID.class))).thenReturn(CompletableFuture.completedFuture(
-                        new RatingStatsResult.Found("c-2", stats(other, 3), 1)));
-                assertThat(ratings.fetch(other).get(10, TimeUnit.SECONDS)).isInstanceOf(RatingStatsResult.Found.class);
-            } finally {
-                openDatabase(sql);
-            }
         }
     }
 
@@ -334,6 +333,23 @@ class RatingCacheTest {
                 Integer.class, provider);
     }
 
+    /**
+     * Callers get CP's answer before the cache and the log are written. The log is written after the cache, so once
+     * {@code requests} requests are logged with their outcome, their cache writes are done.
+     */
+    private void awaitRecorded(int requests) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (recorded() < requests && System.nanoTime() < deadline) {
+            Thread.sleep(20);
+        }
+        assertThat(recorded()).as("requests logged with their outcome").isEqualTo(requests);
+    }
+
+    private int recorded() {
+        return jdbc.queryForObject("SELECT count(*) FROM rating_request WHERE provider_id = ? AND status <> 'PENDING'",
+                Integer.class, provider);
+    }
+
     private void insertLogRow(Instant sentAt) {
         jdbc.update("""
                 INSERT INTO rating_request (correlation_id, provider_id, provider_platform, scope, status, attempt,
@@ -352,21 +368,6 @@ class RatingCacheTest {
             rows = query.get();
         }
         return rows;
-    }
-
-    private static Connection adminConnection() throws Exception {
-        String url = postgres.getJdbcUrl().replace("/" + postgres.getDatabaseName(), "/postgres");
-        return DriverManager.getConnection(url, postgres.getUsername(), postgres.getPassword());
-    }
-
-    private static void closeDatabase(Statement sql) throws Exception {
-        sql.execute("ALTER DATABASE " + postgres.getDatabaseName() + " ALLOW_CONNECTIONS false");
-        sql.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '"
-                + postgres.getDatabaseName() + "' AND pid <> pg_backend_pid()");
-    }
-
-    private static void openDatabase(Statement sql) throws Exception {
-        sql.execute("ALTER DATABASE " + postgres.getDatabaseName() + " ALLOW_CONNECTIONS true");
     }
 
     /** The CP contract's CP-02 example: Room has no ratings yet. */

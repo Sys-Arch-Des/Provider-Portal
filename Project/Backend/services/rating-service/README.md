@@ -39,9 +39,10 @@ The APIs use `CachedRatingStats` and `LoggedReviewList` in front of the two clie
   page load asks CP again. An expired row is not served instead.
 - **One request per provider at a time.** Several misses for the same provider while CP is being asked share that
   request. A row is stamped with the time the request was made, so a slow older reply never replaces a newer one.
-- **A slow database never holds up CP's replies.** The cache and the log are written on the rating workers, not on
-  pp-messaging's reply listener thread, and Hikari gives up after 2 s (`spring.datasource.hikari.connection-timeout`),
-  so with the Rating database down the summary still returns CP's answer after a few seconds.
+- **A slow database never holds up CP's replies.** Callers get CP's answer first; the cache and the log are written
+  after it, on the rating workers, not on pp-messaging's reply listener thread. Hikari gives up after 2 s
+  (`spring.datasource.hikari.connection-timeout`) and a hanging query after 5 s (`socketTimeout`), so with the Rating
+  database down or paused the summary still returns CP's answer within a few seconds.
 - **Review pages are not cached** (`comments` stays `[]`): CP pages them, and an archived review must disappear at once.
 - **Every request is logged** in `rating_request`: `PENDING` when it is sent, then `SUCCEEDED` or `FAILED` with the
   number of attempts pp-messaging published (1–4, D1, also for a reply that does not fit the schema), `replied_at`

@@ -136,7 +136,24 @@ class ReviewListClientTest {
                 {"items": [{"reviewId": "rev-1", "createdAt": "yesterday"}], "nextCursor": null}
                 """);
 
-        assertThat(await(result)).isInstanceOf(ReviewListResult.Unavailable.class);
+        assertThat(await(result)).isInstanceOfSatisfying(ReviewListResult.Unavailable.class,
+                unavailable -> assertThat(unavailable.attempts()).isOne());
+    }
+
+    @Test
+    void aReplyThatDoesNotFitTheSchemaKeepsTheAttemptsSent() throws Exception {
+        // M2-38c: the request log must show the real attempt, not 1, when the reply to the resend does not fit.
+        CompletableFuture<ReviewListResult> result = client.fetch(provider, null, 10);
+        nextSend();
+        Sent resend = nextSend(); // no reply to the first attempt within the reply timeout
+
+        replyWithData(resend, """
+                {"items": [{"reviewId": "rev-1", "createdAt": "yesterday"}], "nextCursor": null}
+                """);
+
+        assertThat(codec.decode(resend.json()).attempt()).isEqualTo(2);
+        assertThat(await(result)).isInstanceOfSatisfying(ReviewListResult.Unavailable.class,
+                unavailable -> assertThat(unavailable.attempts()).isEqualTo(2));
     }
 
     @Test
