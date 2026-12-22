@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 import com.roomscanner.pp.account.AccountFixtures.Account;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -105,7 +106,7 @@ class PasswordLockoutTest {
         assertThat(allowed(account.email())).isTrue();
     }
 
-    @Test
+    @RepeatedTest(5)
     void concurrentFailuresTriggerExactlyOneLockout() throws Exception {
         Account account = accounts.activeAccount(2);
         int attempts = 8;
@@ -113,10 +114,12 @@ class PasswordLockoutTest {
         try (var executor = Executors.newFixedThreadPool(attempts)) {
             var results = new ArrayList<Future<?>>();
             for (int attempt = 0; attempt < attempts; attempt++) {
-                String identifier = attempt % 2 == 0 ? account.email() : account.phone();
+                // Check the password first. Hashing time would otherwise spread the attempts out and hide a race.
+                var wrong = (CredentialLookup.IncorrectPassword) credentials.verify(
+                        attempt % 2 == 0 ? account.email() : account.phone(), "Wrong7!");
                 results.add(executor.submit(() -> {
                     ready.await(10, TimeUnit.SECONDS);
-                    fail(identifier);
+                    lockout.recordFailure(wrong.route());
                     return null;
                 }));
             }
