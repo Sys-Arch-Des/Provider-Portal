@@ -62,6 +62,15 @@ The directory commits the identifier reservations and shard placement first. The
 
 If SMTP fails, the API returns a retryable `503`. Retrying the same request reuses the queued challenge. The recovery task also processes pending initial emails for placed accounts while the link remains valid, up to three total send attempts. An ambiguous SMTP result can deliver the same link twice. The link requires confirmation, expires after 24 hours, and activates the account once.
 
+## Profile and countries (M2-28a)
+
+Send requests to the Gateway. The account comes from the `X-Provider-Id` header that the Gateway sets (from `DEV_PROVIDER_ID` with the `dev` profile, from the JWE later). The service never reads it from the path or body.
+
+| Request | Result |
+| --- | --- |
+| `GET /api/v1/providers/me/profile` | `200` with `accountId`, `version`, `authType`, `ssoProvider`, `email`, `companyName`, `phoneCountryCode`, `phoneNumber`, `countryOfResidence`, `addressLine`, `city`, `category`, `displayName`, `logo` (`{ url, width, height, sizeBytes }`) and `editableFields`, read from the shard the directory names. Registration does not collect `city`, `category` or `logo`, so they are `null` until the provider sets them; `displayName` falls back to `companyName`. No or malformed header: `401 UNAUTHENTICATED`. Unknown, not yet active or moved-away account: `404 PROFILE_NOT_FOUND`. Database down: retryable `503 TEMPORARILY_UNAVAILABLE`. |
+| `GET /api/v1/reference/countries` | `200` with `[{ "code", "name", "dialCode" }]` from the directory's country table, sorted by name. No sign-in needed. Cached for one hour. |
+
 ## Local verification
 
 Run the module's tests from `Project/Backend` with Java 21 and Docker. The tests use disposable PostgreSQL 17 databases and exercise the service startup path.
