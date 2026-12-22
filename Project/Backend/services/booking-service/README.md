@@ -19,7 +19,7 @@ Flyway migrates the directory and every shard at startup. Shards are listed unde
 
 A directory row that names a shard this instance has no database for gives `ShardUnavailableException` (to be answered as the retryable `TEMPORARILY_UNAVAILABLE`), not an internal error.
 
-Pools: `booking.databases.pool.max-size` (5) and `connection-timeout` (5 s, below the 5 s reply timeout of decision D1). `/actuator/health` checks the directory and each shard with a 2 s test; details show only to authorised callers.
+Pools: `booking.databases.pool.max-size` (5), `connection-timeout` (1 s, the wait for a free connection) and `socket-timeout` (2 s, the wait for the database's answer to a statement). Both are short, so a stuck database is reported within CP's 5 s (D1). Migrations run without the socket timeout. `/actuator/health` checks the directory and each shard with a 2 s test; details show only to authorised callers.
 
 ## Room events (`pp.room.events`)
 
@@ -60,7 +60,7 @@ The router returns the locator version alongside the shard. Unknown rooms raise 
 | `CUSTOMER_NOT_FOUND` | `CUSTOMER_NOT_FOUND`, final |
 | No reply, another error, or a reply outside the contract | `TEMPORARILY_UNAVAILABLE`, nothing stored; an identical resend runs the quote again |
 
-`MembershipKafkaTest` runs this over a real Kafka with a fake CP. PP-08 is not connected to its request topic yet, and the live check waits for CP's side (Customer-Portal #59).
+`MembershipKafkaTest` runs this over a real Kafka with a fake CP. The live check waits for CP's side (Customer-Portal #59).
 
 ## Price of a quote (PP-DISCOUNT-S01, #149)
 
@@ -70,7 +70,26 @@ The router returns the locator version alongside the shard. Unknown rooms raise 
 - **Rounding:** up once, on the full subtotal: 13334 at 10 % is 1334 off, total 12000.
 - **No usable answer** (no reply, an error, another room or provider, more than 90 % (D23) or more than two decimals): `TEMPORARILY_UNAVAILABLE`, nothing stored, never the full price.
 
-The quote freezes the package, percentage, amounts and currency, so later changes do not move them. PP-08 gets its request topic in #199. Before that goes live, check that `pp` can read `pp.discount.response` on Machine 4: one listener reads both reply topics, so a refused topic also stops CP-04 replies. The local `compose.yaml` creates the topics but runs no Discount Service.
+The quote freezes the package, percentage, amounts and currency, so later changes do not move them. If the room changes provider during the discount lookup, PP-08 answers `TEMPORARILY_UNAVAILABLE` instead of using another provider's package. Before PP-08 goes live, check that `pp` can read `pp.discount.response` on Machine 4: one listener reads both reply topics, so a refused topic also stops CP-04 replies. The local `compose.yaml` creates the topics but runs no Discount Service.
+
+## PP-08 over Kafka (#199)
+
+`QuoteResponder` answers `booking.quote.request` from `rs.pp.booking.request` on `rs.pp.booking.response`, with the request's `correlationId`, `attempt` and key.
+
+- **Own threads.** A quote can wait about 3 s for CP-04 and the Discount Service, so it runs on a pool of at most 64 threads (`QuoteConfiguration`) and not on the Kafka listener thread. Other requests on the topic go on, and slow quotes cannot make the consumer miss its poll limit.
+- **No queue.** A queued quote could answer after CP's 5 s. When all 64 threads are busy, CP gets `TEMPORARILY_UNAVAILABLE` at once.
+- **A resend during the first attempt** can also ask CP. An advisory lock lets one of them write; the other returns the same quote.
+- **On stop,** new quotes are refused with `TEMPORARILY_UNAVAILABLE`. Running quotes finish before the databases close (at most 30 s, Spring's shutdown phase limit). A quote still waiting for CP or Discount can end as `TEMPORARILY_UNAVAILABLE`. A request read but not answered, for example after a crash, comes back when CP resends it (D1). A quote that was stored is returned again and never holds twice.
+
+- **A stuck shard** gives `TEMPORARILY_UNAVAILABLE` for its own rooms; the other shard goes on. One case can pass 5 s: a shard that gets stuck after slow lookups. CP's resend then gets the answer.
+
+| Shown by | What |
+|---|---|
+| `QuoteKafkaTest` (real Kafka) | Ten quotes with CP silent and another request in between, a burst of 40, a stuck shard, a resend during the first attempt, a stop in the middle of a quote |
+| `QuoteConfigurationTest` | The limit, and that a stop waits for a running quote |
+| `QuoteServiceTest.simultaneousInstancesReturnOneCommittedQuote` | The advisory lock |
+
+**First start on a broker:** the group `rs.pp.booking` is new and reads from the beginning, so Booking answers every old request still on `rs.pp.booking.request`. Check that the topic is empty before the first start on Machine 4.
 
 ## Run and test
 

@@ -24,7 +24,7 @@ class MembershipClient {
     }
 
     /**
-     * Blocks for at most 2 s. Do not call it inside a database transaction.
+     * Blocks for about 2 s at most. Do not call it inside a database transaction.
      *
      * @throws QuoteRejected    {@code CUSTOMER_NOT_FOUND}: CP does not know the customer
      * @throws QuoteUnavailable CP did not answer in time, or its answer cannot be used

@@ -155,11 +155,15 @@ final class QuoteService {
         UUID provider = shard.queryForObject("SELECT provider_id FROM room_snapshot WHERE room_id = ?", UUID.class,
                 request.locatorId());
         RoomDiscount found = discounts.lookUp(request.locatorId(), provider);
-        return new QuoteDiscount(Tier.PREMIUM, found.discountPackageId(), found.discountPercent());
+        return new QuoteDiscount(Tier.PREMIUM, provider, found.discountPackageId(), found.discountPercent());
     }
 
     /** Contract §4.3 step 2: the room is open for the stay, and the guest rules apply once (capacity is per room). */
     private static void checkRoomAndGuests(JdbcTemplate shard, QuoteRequest request) {
+        int guests = request.adults() + request.children();
+        if (request.quantity() > guests) {
+            throw new QuoteRejected("QUANTITY_EXCEEDS_GUESTS", "More rooms than guests");
+        }
         Integer capacity = shard.query("SELECT capacity,\n" + HoldInventory.OPEN_FOR_STAY
                 + "FROM room_snapshot WHERE room_id = ?", rs -> {
             if (!rs.next()) {
@@ -171,10 +175,6 @@ final class QuoteService {
             }
             return rs.getInt("capacity");
         }, request.checkIn(), request.checkOut().minusDays(1), request.locatorId());
-        int guests = request.adults() + request.children();
-        if (request.quantity() > guests) {
-            throw new QuoteRejected("QUANTITY_EXCEEDS_GUESTS", "More rooms than guests");
-        }
         if ((long) request.quantity() * capacity < guests) {
             throw new QuoteRejected("GUESTS_EXCEED_CAPACITY", "The guests do not fit in the requested rooms");
         }

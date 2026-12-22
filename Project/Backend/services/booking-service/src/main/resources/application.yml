@@ -5,6 +5,9 @@ server:
 spring:
   application:
     name: booking-service
+  task:
+    execution:
+      mode: force  # keep Spring's own executor next to quotePool, so a later @Async never uses the quote threads
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
@@ -27,7 +30,8 @@ booking:
       password: ${BOOKING_DB_PASSWORD:booking}
     pool:
       max-size: 5
-      connection-timeout: 5s  # below the 5 s reply timeout (D1), so a down database is reported instead of hanging
+      connection-timeout: 1s  # wait for a free connection
+      socket-timeout: 2s      # wait for the database's answer; both short, so a stuck database is reported within CP's 5 s (D1)
     shards:
       - id: 1
         url: ${BOOKING_SHARD_1_URL:jdbc:postgresql://localhost:5441/booking_shard}
