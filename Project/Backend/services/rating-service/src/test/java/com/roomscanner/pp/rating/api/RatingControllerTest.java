@@ -18,6 +18,8 @@ import com.roomscanner.pp.rating.cp.RatingStatistics.PresetOption;
 import com.roomscanner.pp.rating.cp.RatingStatistics.Subcategory;
 import com.roomscanner.pp.rating.cp.RatingStatsResult;
 import com.roomscanner.pp.rating.cp.RatingStatsSource;
+import com.roomscanner.pp.rating.cp.ReviewListResult;
+import com.roomscanner.pp.rating.cp.ReviewListSource;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
@@ -217,6 +219,13 @@ class RatingControllerTest {
         @Bean
         FakeRatings fakeRatings() {
             return new FakeRatings();
+        }
+
+        /** The review list is tested in ReviewListApiTest; here it only has to exist. */
+        @Bean
+        ReviewListSource unusedReviews() {
+            return (provider, cursor, limit) -> CompletableFuture.completedFuture(
+                    new ReviewListResult.Unavailable(UUID.randomUUID().toString(), "not used here"));
         }
     }
 }

@@ -173,6 +173,24 @@ class RatingStatsKafkaTest {
                 .extracting(attempt -> cp.codec.decode(attempt.value()).attempt()).containsExactly(1, 2);
     }
 
+    @Test
+    void aReviewPageWithoutAReviewIdOverKafkaIsTemporarilyUnavailable() throws Exception {
+        // #194 review: a malformed CP-03 reply through the real broker, not only through the test responder.
+        cp.answer = request -> """
+                {"items": [{"customerName": "Guest A", "overall": 5, "createdAt": "2026-11-18T09:00:00Z"}],
+                 "nextCursor": null}
+                """;
+        UUID correlationId = UUID.randomUUID();
+
+        ReviewListResult result = reviews.fetch(provider, null, 10, correlationId).get(20, TimeUnit.SECONDS);
+
+        assertThat(result).isInstanceOfSatisfying(ReviewListResult.Unavailable.class, unavailable -> {
+            assertThat(unavailable.code().name()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+            assertThat(unavailable.reason()).contains("reviewId");
+        });
+        assertThat(cp.requestsFor(correlationId.toString(), 1)).hasSize(1); // one reply, no resend
+    }
+
     /** Plays CP: reads every CP-02 and CP-03 request and, if {@link #answer} gives data, replies with it. */
     private static final class FakeCp implements AutoCloseable {
 
