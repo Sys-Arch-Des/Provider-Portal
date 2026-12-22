@@ -63,6 +63,8 @@ The outcome is one of:
 
 List the reply topics under `pp.messaging.reply-topics`, otherwise nothing reads the replies.
 
+A call with its own time budget passes a `RetryPolicy`, used for that request only: `client.request(CP_04_MEMBERSHIP, id, payload, Data.class, new RetryPolicy(0, Duration.ofSeconds(2)))` sends once and ends as `Unknown` after 2 s (D24). Right after a start, the first send can also wait for the reply listener (`ready-timeout`), so bound the wait on the future too.
+
 ## Answer (responder)
 
 ```java
