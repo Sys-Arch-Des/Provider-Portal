@@ -80,8 +80,9 @@ public class ReviewListClient implements ReviewListSource {
                         "CP answered " + error.error().code() + ", retryable", error.attemptsSent());
             }
             case RequestOutcome.ErrorReply<JsonNode> error -> {
-                log.info("CP-03 for provider {} refused with {} (correlationId {})",
-                        provider, error.error().code(), error.correlationId());
+                // The one place CP's own message is kept: the API answers with PP's words only.
+                log.info("CP-03 for provider {} refused with {}: {} (correlationId {})",
+                        provider, error.error().code(), error.error().message(), error.correlationId());
                 yield new ReviewListResult.Refused(error.correlationId(), error.error(), error.attemptsSent());
             }
             case RequestOutcome.Unknown<JsonNode> unknown -> {

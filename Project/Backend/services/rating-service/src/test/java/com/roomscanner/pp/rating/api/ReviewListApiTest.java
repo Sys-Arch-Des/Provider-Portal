@@ -160,7 +160,7 @@ class ReviewListApiTest {
 
     @Test
     void aBlankCursorIsRefusedAndA512CharacterCursorStillGoesToCp() throws Exception {
-        String longest = "c".repeat(RatingController.MAX_CURSOR_LENGTH);
+        String longest = "c".repeat(512); // the agreed limit, written out: lowering the cap must fail this test
         cp.pages.put(providerA + "|" + longest, page(List.of(), null));
 
         mvc.perform(get(REVIEWS).param("cursor", "   ").header("X-Provider-Id", providerA))

@@ -8,8 +8,6 @@ import com.roomscanner.pp.rating.cp.ReviewListResult;
 import com.roomscanner.pp.rating.cp.ReviewListSource;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,13 +30,11 @@ public class RatingController {
 
     static final String PROVIDER_HEADER = "X-Provider-Id";
 
-    /** PP's own words for a CP refusal. CP's message is CP's internal text: it is logged, never sent to the browser. */
+    /** PP's own words for a CP refusal. CP's message is CP's internal text: the CP client logs it, the browser never sees it. */
     static final String RATINGS_REFUSED = "The Customer Portal refused the request for ratings";
     static final String REVIEWS_REFUSED = "The Customer Portal refused the request for reviews";
     static final String RATINGS_UNAVAILABLE = "Ratings could not be loaded from the Customer Portal; try again";
     static final String REVIEWS_UNAVAILABLE = "Reviews could not be loaded from the Customer Portal; try again";
-
-    private static final Logger log = LoggerFactory.getLogger(RatingController.class);
 
     /** CP's cursors are opaque but short; a longer one cannot be CP's and is refused before CP is asked. */
     static final int MAX_CURSOR_LENGTH = 512;
@@ -99,15 +95,10 @@ public class RatingController {
             case ReviewListResult.Found found -> ResponseEntity.ok(ReviewListResponse.from(found.page()));
             case ReviewListResult.Unavailable unavailable -> ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                     .body(ErrorResponse.of(unavailable.code().name(), REVIEWS_UNAVAILABLE, true));
-            case ReviewListResult.Refused refused when ErrorCode.VALIDATION_ERROR.name().equals(refused.error().code()) -> {
-                logRefusal("CP-03", refused.correlationId(), refused.error().code(), refused.error().message());
-                yield badRequest("The Customer Portal did not accept this cursor or limit");
-            }
-            case ReviewListResult.Refused refused -> {
-                logRefusal("CP-03", refused.correlationId(), refused.error().code(), refused.error().message());
-                yield ResponseEntity.status(HttpStatus.BAD_GATEWAY)
-                        .body(ErrorResponse.of(refused.error().code(), REVIEWS_REFUSED, false));
-            }
+            case ReviewListResult.Refused refused when ErrorCode.VALIDATION_ERROR.name().equals(refused.error().code()) ->
+                    badRequest("The Customer Portal did not accept this cursor or limit");
+            case ReviewListResult.Refused refused -> ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                    .body(ErrorResponse.of(refused.error().code(), REVIEWS_REFUSED, false));
         };
     }
 
@@ -127,15 +118,9 @@ public class RatingController {
             case RatingStatsResult.Found found -> ResponseEntity.ok(RatingSummaryResponse.from(found.statistics()));
             case RatingStatsResult.Unavailable unavailable -> ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                     .body(ErrorResponse.of(unavailable.code().name(), RATINGS_UNAVAILABLE, true));
-            case RatingStatsResult.Refused refused -> {
-                logRefusal("CP-02", refused.correlationId(), refused.error().code(), refused.error().message());
-                yield ResponseEntity.status(HttpStatus.BAD_GATEWAY)
-                        .body(ErrorResponse.of(refused.error().code(), RATINGS_REFUSED, false));
-            }
+            case RatingStatsResult.Refused refused -> ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                    .body(ErrorResponse.of(refused.error().code(), RATINGS_REFUSED, false));
         };
     }
 
-    private static void logRefusal(String operation, String correlationId, String code, String cpMessage) {
-        log.info("{} refused with {}: {} (correlationId {})", operation, code, cpMessage, correlationId);
-    }
 }
