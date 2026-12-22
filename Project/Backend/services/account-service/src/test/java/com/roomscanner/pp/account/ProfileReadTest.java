@@ -1,6 +1,7 @@
 package com.roomscanner.pp.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Map;
 import java.util.UUID;
@@ -83,13 +84,49 @@ class ProfileReadTest {
         assertThat(body.path("countryOfResidence").asText()).isEqualTo("VN");
         assertThat(body.path("addressLine").asText()).isEqualTo("12 Le Loi, District 1");
         assertThat(body.path("editableFields")).extracting(JsonNode::asText)
-                .containsExactly("companyName", "phone", "countryOfResidence", "addressLine");
-        for (String notStoredYet : new String[] {"displayName", "city", "category", "logo"}) {
-            assertThat(body.has(notStoredYet)).as(notStoredYet).isTrue();
-            assertThat(body.path(notStoredYet).isNull()).as(notStoredYet).isTrue();
+                .containsExactly("companyName", "phone", "countryOfResidence", "addressLine", "city", "category");
+        // Nothing set yet: guests see the company name, the rest is null.
+        assertThat(body.path("displayName").asText()).isEqualTo("Sunrise Homestay");
+        for (String notSetYet : new String[] {"city", "category", "logo"}) {
+            assertThat(body.has(notSetYet)).as(notSetYet).isTrue();
+            assertThat(body.path(notSetYet).isNull()).as(notSetYet).isTrue();
         }
         assertThat(body.has("passwordHash")).isFalse();
         assertThat(body.toString()).doesNotContain("$2");
+    }
+
+    @Test
+    void returnsTheStoredPublicProfileFields() {
+        UUID id = seed(1, "LOCAL", "ACTIVE", "SERVING", "VN", "Sunrise Company Ltd", "+84901000206", null);
+        new JdbcTemplate(shard1).update("""
+                UPDATE provider_account
+                   SET display_name = 'Sunrise Homestay', city = 'Ho Chi Minh City', category = 'HOMESTAY',
+                       logo = '{"url": "https://cdn.example.test/logo.webp", "width": 256, "height": 256,
+                                "sizeBytes": 18432}'::jsonb
+                 WHERE account_id = ?
+                """, id);
+
+        JsonNode body = profile(id.toString()).getBody();
+
+        assertThat(body.path("companyName").asText()).isEqualTo("Sunrise Company Ltd");
+        assertThat(body.path("displayName").asText()).isEqualTo("Sunrise Homestay");
+        assertThat(body.path("city").asText()).isEqualTo("Ho Chi Minh City");
+        assertThat(body.path("category").asText()).isEqualTo("HOMESTAY");
+        assertThat(body.path("logo").toString()).isEqualTo("""
+                {"url":"https://cdn.example.test/logo.webp","width":256,"height":256,"sizeBytes":18432}""");
+    }
+
+    @Test
+    void shardRejectsAnUnknownCategoryOrABlankCity() {
+        UUID id = seed(1, "LOCAL", "ACTIVE", "SERVING", "VN", "Checked Inn", "+84901000207", null);
+        var shard = new JdbcTemplate(shard1);
+
+        assertThatThrownBy(() -> shard.update("UPDATE provider_account SET category = 'CASTLE' WHERE account_id = ?", id))
+                .hasMessageContaining("ck_provider_account_category");
+        assertThatThrownBy(() -> shard.update("UPDATE provider_account SET city = '  ' WHERE account_id = ?", id))
+                .hasMessageContaining("ck_provider_account_city");
+        assertThatThrownBy(() -> shard.update("UPDATE provider_account SET logo = '[]'::jsonb WHERE account_id = ?", id))
+                .hasMessageContaining("ck_provider_account_logo");
     }
 
     @Test

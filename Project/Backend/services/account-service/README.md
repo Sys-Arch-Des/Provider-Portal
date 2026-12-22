@@ -68,7 +68,7 @@ Send requests to the Gateway. The account comes from the `X-Provider-Id` header 
 
 | Request | Result |
 | --- | --- |
-| `GET /api/v1/providers/me/profile` | `200` with `accountId`, `version`, `authType`, `ssoProvider`, `email`, `companyName`, `phoneCountryCode`, `phoneNumber`, `countryOfResidence`, `addressLine` and `editableFields`, read from the shard the directory names. `displayName`, `city`, `category` and `logo` are `null` because the account record does not store them yet. No or malformed header: `401 UNAUTHENTICATED`. Unknown, not yet active or moved-away account: `404 PROFILE_NOT_FOUND`. Database down: retryable `503 TEMPORARILY_UNAVAILABLE`. |
+| `GET /api/v1/providers/me/profile` | `200` with `accountId`, `version`, `authType`, `ssoProvider`, `email`, `companyName`, `phoneCountryCode`, `phoneNumber`, `countryOfResidence`, `addressLine`, `city`, `category`, `displayName`, `logo` (`{ url, width, height, sizeBytes }`) and `editableFields`, read from the shard the directory names. Registration does not collect `city`, `category` or `logo`, so they are `null` until the provider sets them; `displayName` falls back to `companyName`. No or malformed header: `401 UNAUTHENTICATED`. Unknown, not yet active or moved-away account: `404 PROFILE_NOT_FOUND`. Database down: retryable `503 TEMPORARILY_UNAVAILABLE`. |
 | `GET /api/v1/reference/countries` | `200` with `[{ "code", "name", "dialCode" }]` from the directory's country table, sorted by name. No sign-in needed. Cached for one hour. |
 
 ## Local verification

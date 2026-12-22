@@ -7,6 +7,8 @@ import java.util.UUID;
 
 import javax.sql.DataSource;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.i18n.phonenumbers.NumberParseException;
 import com.google.i18n.phonenumbers.PhoneNumberUtil;
 
@@ -22,15 +24,19 @@ import org.springframework.stereotype.Service;
 @Service
 final class ProfileService {
     /** Fields the account record stores and the allowed-edit matrix lets both LOCAL and SSO accounts change (design §5.3). */
-    private static final List<String> EDITABLE_FIELDS = List.of("companyName", "phone", "countryOfResidence", "addressLine");
+    private static final List<String> EDITABLE_FIELDS =
+            List.of("companyName", "phone", "countryOfResidence", "addressLine", "city", "category");
     private static final PhoneNumberUtil PHONES = PhoneNumberUtil.getInstance();
 
     private final JdbcTemplate directory;
     private final Map<String, JdbcTemplate> shards;
+    private final ObjectMapper json;
 
     ProfileService(@Qualifier("directoryDataSource") DataSource directory,
                    @Qualifier("shard1DataSource") DataSource shard1,
-                   @Qualifier("shard2DataSource") DataSource shard2) {
+                   @Qualifier("shard2DataSource") DataSource shard2,
+                   ObjectMapper json) {
+        this.json = json;
         this.directory = new JdbcTemplate(directory);
         shards = Map.of("shard-1", new JdbcTemplate(shard1), "shard-2", new JdbcTemplate(shard2));
     }
@@ -48,13 +54,15 @@ final class ProfileService {
 
         // FENCED rows are still served: reads keep working from the source shard during a move (design §6).
         AccountRow account = shard.query("""
-                SELECT a.company_name, a.address, a.country_of_residence, a.email, a.phone, a.auth_method, a.version
+                SELECT a.company_name, a.address, a.country_of_residence, a.email, a.phone, a.auth_method, a.version,
+                       a.display_name, a.city, a.category, a.logo::text AS logo
                   FROM provider_account a
                   JOIN shard_account_guard g ON g.account_id = a.account_id
                  WHERE a.account_id = ? AND a.account_status = 'ACTIVE' AND g.mode IN ('SERVING', 'FENCED')
                 """, (rs, row) -> new AccountRow(rs.getString("company_name"), rs.getString("address"),
                         rs.getString("country_of_residence"), rs.getString("email"), rs.getString("phone"),
-                        rs.getString("auth_method"), rs.getLong("version")),
+                        rs.getString("auth_method"), rs.getLong("version"), rs.getString("display_name"),
+                        rs.getString("city"), rs.getString("category"), rs.getString("logo")),
                 accountId).stream().findFirst().orElseThrow(ProfileFailure::notFound);
 
         String ssoProvider = "SSO".equals(account.authMethod())
@@ -62,9 +70,20 @@ final class ProfileService {
                         (rs, row) -> ssoProvider(rs.getString("issuer")), accountId).stream().findFirst().orElse(null)
                 : null;
         Phone phone = split(account.phone());
+        // Until the provider sets a public name, guests see the company name (design §3.1).
+        String displayName = account.displayName() != null ? account.displayName() : account.companyName();
         return new ProfileView(accountId, account.version(), account.authMethod(), ssoProvider, account.email(),
-                account.companyName(), null, phone.countryCode(), phone.number(), account.countryOfResidence(),
-                account.address(), null, null, null, EDITABLE_FIELDS);
+                account.companyName(), displayName, phone.countryCode(), phone.number(), account.countryOfResidence(),
+                account.address(), account.city(), account.category(), logo(account.logo()), EDITABLE_FIELDS);
+    }
+
+    private LogoView logo(String stored) {
+        if (stored == null) return null;
+        try {
+            return json.readValue(stored, LogoView.class);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Stored logo is not a LogoView", e);
+        }
     }
 
     List<CountryView> countries() {
@@ -99,16 +118,17 @@ final class ProfileService {
     record Phone(String countryCode, String number) {}
 
     private record AccountRow(String companyName, String address, String countryOfResidence, String email,
-                              String phone, String authMethod, long version) {}
+                              String phone, String authMethod, long version, String displayName, String city,
+                              String category, String logo) {}
 
-    /**
-     * GET /api/v1/providers/me/profile. displayName, city, category and logo are not stored on the account yet,
-     * so they are null until the profile table exists.
-     */
+    /** GET /api/v1/providers/me/profile. city, category and logo are null until the provider sets them. */
     record ProfileView(UUID accountId, long version, String authType, String ssoProvider, String email,
                        String companyName, String displayName, String phoneCountryCode, String phoneNumber,
-                       String countryOfResidence, String addressLine, String city, String category, Object logo,
+                       String countryOfResidence, String addressLine, String city, String category, LogoView logo,
                        List<String> editableFields) {}
+
+    /** Stored in provider_account.logo; written by the logo upload (M2-28d). */
+    record LogoView(String url, int width, int height, long sizeBytes) {}
 
     /** GET /api/v1/reference/countries */
     record CountryView(String code, String name, String dialCode) {}
