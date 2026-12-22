@@ -77,8 +77,8 @@ class AccountServiceApplicationTest {
                 FROM residence_shard_map map
                 JOIN shard USING (shard_id)
                 ORDER BY map.country_code
-                """)).containsExactly("AU:shard-2:false", "VN:shard-1:true");
-        assertThat(migrationVersions(DIRECTORY)).containsExactly("1", "2", "3", "4");
+                """)).containsExactly("US:shard-2:false", "VN:shard-1:true");
+        assertThat(migrationVersions(DIRECTORY)).containsExactly("1", "2", "3", "3.1", "4");
         assertThat(migrationVersions(SHARD_1)).containsExactly("1", "2", "3", "4");
         assertThat(migrationVersions(SHARD_2)).containsExactly("1", "2", "3", "4");
         for (String shard : List.of(SHARD_1, SHARD_2)) {
@@ -165,7 +165,7 @@ class AccountServiceApplicationTest {
                     INSERT INTO account_move
                         (move_id, account_id, requested_country, source_shard_id, destination_shard_id,
                          generation, state)
-                    VALUES (?, ?, 'AU', 1, 2, ?, 'REQUESTED')
+                    VALUES (?, ?, 'US', 1, 2, ?, 'REQUESTED')
                     """;
             UUID firstMove = UUID.randomUUID();
             execute(connection, move, firstMove, account, 1);
@@ -192,14 +192,14 @@ class AccountServiceApplicationTest {
                     // Startup should fail while the third database is missing.
                 }
             }).hasStackTraceContaining("retry_shard_2");
-            assertThat(migrationVersions("retry_directory")).containsExactly("1", "2", "3", "4");
+            assertThat(migrationVersions("retry_directory")).containsExactly("1", "2", "3", "3.1", "4");
             assertThat(migrationVersions("retry_shard_1")).containsExactly("1", "2", "3", "4");
 
             execute(admin, "CREATE DATABASE retry_shard_2");
         }
         try (var context = startService("retry_directory", "retry_shard_1", "retry_shard_2")) {
             assertThat(context.isActive()).isTrue();
-            assertThat(migrationVersions("retry_directory")).containsExactly("1", "2", "3", "4");
+            assertThat(migrationVersions("retry_directory")).containsExactly("1", "2", "3", "3.1", "4");
             assertThat(migrationVersions("retry_shard_1")).containsExactly("1", "2", "3", "4");
             assertThat(migrationVersions("retry_shard_2")).containsExactly("1", "2", "3", "4");
         }

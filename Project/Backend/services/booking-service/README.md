@@ -46,6 +46,32 @@ InventoryRepository loads the room and only the stored counters in one shard que
 
 The router returns the locator version alongside the shard. Unknown rooms raise `UnknownRoomException`. A missing or older snapshot after a successful lookup is retryable because the projector writes the directory first. The PP-08 handler should map that condition to `TEMPORARILY_UNAVAILABLE`. The hold transaction (#141) must check all nights again under lock.
 
+## Membership (CP-04, #148)
+
+`QuoteService` asks CP for the customer's membership once per quote, through `MembershipClient`: `membership.get.request` on `rs.cp.customer.request`, key `customerId`, reply on `rs.cp.customer.response`.
+
+- **Order (contract §4.3):** stored quote, room and guest rules, CP-04, then the shard transaction, which checks the room and guests again. A resend of a stored quote never asks CP. No lock or connection waits for CP.
+- **One attempt of 2 s** (D24), so PP-08 still answers within CP's 5 s. The limit belongs to this request only; other requests keep the D1 resends.
+- **Never cached** beyond the quote, and **never replaced by `STANDARD`**.
+
+| CP-04 result | PP-08 reply |
+|---|---|
+| Membership for this customer | Goes on to the price below |
+| `CUSTOMER_NOT_FOUND` | `CUSTOMER_NOT_FOUND`, final |
+| No reply, another error, or a reply outside the contract | `TEMPORARILY_UNAVAILABLE`, nothing stored; an identical resend runs the quote again |
+
+`MembershipKafkaTest` runs this over a real Kafka with a fake CP. PP-08 is not connected to its request topic yet, and the live check waits for CP's side (Customer-Portal #59).
+
+## Price of a quote (PP-DISCOUNT-S01, #149)
+
+- **Subtotal** = `pricePerNight` × nights × quantity, in minor units. It is read from the room snapshot after the inventory is locked, so the price and the rooms belong to the same room version.
+- **Eligible Premium** (contract §4.3): `PREMIUM` and `premiumUntil` later than PP's clock once CP answered. Everyone else is priced and stored as `STANDARD`, and the Discount Service is not asked.
+- **Discount:** `DiscountClient` sends `discount.quote.request` on `pp.discount.request` (key `roomId`), one attempt of 1 s, before the shard transaction. No package gives `PREMIUM` with a discount of 0 (D22).
+- **Rounding:** up once, on the full subtotal: 13334 at 10 % is 1334 off, total 12000.
+- **No usable answer** (no reply, an error, another room or provider, more than 90 % (D23) or more than two decimals): `TEMPORARILY_UNAVAILABLE`, nothing stored, never the full price.
+
+The quote freezes the package, percentage, amounts and currency, so later changes do not move them. PP-08 gets its request topic in #199. Before that goes live, check that `pp` can read `pp.discount.response` on Machine 4: one listener reads both reply topics, so a refused topic also stops CP-04 replies. The local `compose.yaml` creates the topics but runs no Discount Service.
+
 ## Run and test
 
 ```bash

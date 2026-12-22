@@ -197,6 +197,14 @@ class ReviewListClientTest {
     }
 
     @Test
+    void limitsOneAndFiftyAreSentAsGiven() throws Exception {
+        client.fetch(provider, null, 1);
+        assertThat(codec.decode(nextSend().json()).payload().get("limit").asInt()).isEqualTo(1);
+        client.fetch(provider, null, 50);
+        assertThat(codec.decode(nextSend().json()).payload().get("limit").asInt()).isEqualTo(50);
+    }
+
+    @Test
     void aLimitOutsideOneToFiftyIsRejectedBeforeAnythingIsSent() {
         assertThatThrownBy(() -> client.fetch(provider, null, 0)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> client.fetch(provider, null, 51)).isInstanceOf(IllegalArgumentException.class);

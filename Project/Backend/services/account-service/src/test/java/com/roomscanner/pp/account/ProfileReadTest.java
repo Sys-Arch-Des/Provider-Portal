@@ -131,15 +131,15 @@ class ProfileReadTest {
 
     @Test
     void readsOnlyTheShardTheDirectoryNames() {
-        UUID id = seed(2, "LOCAL", "ACTIVE", "SERVING", "AU", "Harbour Hotel", "+61400100201", null);
+        UUID id = seed(2, "LOCAL", "ACTIVE", "SERVING", "US", "Harbour Hotel", "+12125550201", null);
         // A stray copy on the other shard must never be served.
         insertAccount(shard1, id, "LOCAL", "ACTIVE", "SERVING", "VN", "Stale Copy", "+84901000299");
 
         JsonNode body = profile(id.toString()).getBody();
 
         assertThat(body.path("companyName").asText()).isEqualTo("Harbour Hotel");
-        assertThat(body.path("phoneCountryCode").asText()).isEqualTo("+61");
-        assertThat(body.path("phoneNumber").asText()).isEqualTo("400100201");
+        assertThat(body.path("phoneCountryCode").asText()).isEqualTo("+1");
+        assertThat(body.path("phoneNumber").asText()).isEqualTo("2125550201");
     }
 
     @Test
@@ -185,7 +185,7 @@ class ProfileReadTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getHeaders().getCacheControl()).isEqualTo("max-age=3600");
         assertThat(response.getBody().toString()).isEqualTo("""
-                [{"code":"AU","name":"Australia","dialCode":"+61"},\
+                [{"code":"US","name":"United States","dialCode":"+1"},\
                 {"code":"VN","name":"Vietnam","dialCode":"+84"}]""");
     }
 
