@@ -26,9 +26,12 @@ import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
@@ -60,6 +63,7 @@ import org.testcontainers.kafka.KafkaContainer;
         "spring.datasource.hikari.connection-timeout=1000"
 })
 @Testcontainers
+@ExtendWith(OutputCaptureExtension.class)
 class RoomEventsKafkaTest {
 
     private static final String ROOM_EVENTS = "pp.room.events";
@@ -133,7 +137,7 @@ class RoomEventsKafkaTest {
     }
 
     @Test
-    void aDatabaseThatRefusesConnectionsIsRetriedUntilItIsBack() throws Exception {
+    void aDatabaseThatRefusesConnectionsIsRetriedUntilItIsBack(CapturedOutput output) throws Exception {
         UUID room = UUID.randomUUID();
         UUID owner = UUID.randomUUID();
         try (Connection admin = adminConnection(); Statement sql = admin.createStatement()) {
@@ -142,7 +146,8 @@ class RoomEventsKafkaTest {
                     + postgres.getDatabaseName() + "' AND pid <> pg_backend_pid()");
             try {
                 send(room.toString(), roomEvent("room.upserted", room, owner, 1));
-                Thread.sleep(3_000); // the listener keeps failing to open a transaction
+                // At least one try must fail while the database is closed, or this test proves nothing.
+                awaitOutput(output, "not applied yet, database unavailable");
             } finally {
                 sql.execute("ALTER DATABASE " + postgres.getDatabaseName() + " ALLOW_CONNECTIONS true");
             }
@@ -152,7 +157,7 @@ class RoomEventsKafkaTest {
     }
 
     @Test
-    void aFailureThatIsNotAnOutageIsSkippedAndTheNextEventStillArrives() throws Exception {
+    void aFailureThatIsNotAnOutageIsSkippedAndTheNextEventStillArrives(CapturedOutput output) throws Exception {
         UUID broken = UUID.randomUUID();
         UUID next = UUID.randomUUID();
         UUID owner = UUID.randomUUID();
@@ -164,6 +169,8 @@ class RoomEventsKafkaTest {
         awaitOwner(next, owner);
         assertThat(ownerOf(broken)).isEmpty();
         assertThat(faults.attempts.get(broken).get()).isOne(); // not retried
+        awaitOutput(output, "Skipped room event");
+        assertThat(output.getAll()).doesNotContain("database unavailable"); // not called an outage
     }
 
     @Test
@@ -210,6 +217,14 @@ class RoomEventsKafkaTest {
 
     private List<UUID> ownerOf(UUID room) {
         return jdbc.queryForList("SELECT provider_id FROM room_owner WHERE room_id = ?", UUID.class, room);
+    }
+
+    private static void awaitOutput(CapturedOutput output, String text) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+        while (!output.getAll().contains(text) && System.nanoTime() < deadline) {
+            Thread.sleep(100);
+        }
+        assertThat(output.getAll()).as("logged: %s", text).contains(text);
     }
 
     private void awaitOwner(UUID room, UUID expected) throws InterruptedException {

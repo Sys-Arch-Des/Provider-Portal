@@ -43,7 +43,8 @@ class RoomEventErrorHandling {
                 topLevel(failure).getClass().getSimpleName(), rootCause(failure).getClass().getSimpleName()), backOff);
         handler.setClassifications(Map.of(RoomEventOutage.class, true), false);
         handler.setRetryListeners((record, failure, attempt) -> {
-            if (attempt % 10 == 1) {
+            // The handler also calls this once for a failure that is not an outage, just before skipping it.
+            if (topLevel(failure) instanceof RoomEventOutage && attempt % 10 == 1) {
                 log.warn("Room event at {}-{}@{} not applied yet, database unavailable (attempt {}, {})",
                         record.topic(), record.partition(), record.offset(), attempt,
                         rootCause(failure).getClass().getSimpleName());

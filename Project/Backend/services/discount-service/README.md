@@ -48,7 +48,6 @@ Every error, including Spring's own (unknown path, wrong method) and unexpected 
 - **Same provider:** a room can only use an active package of its own provider (service check plus the composite FK).
 - **Ending a package** removes it from its rooms, so new quotes stop using it. Quotes and bookings that already froze its ID and percentage keep their price (PP-08: an accepted booking keeps the quoted amount).
 - **Requests at the same time:** edit, start, end and assign lock the package row first (`SELECT ... FOR UPDATE`), so they run one after the other on the same package and the second one sees the new status (no lost edits, no room left on an ended package). Assigning a room is one `INSERT ... ON CONFLICT (room_id) DO UPDATE ... WHERE provider_id = ...`: a double click succeeds twice, and two providers assigning the same new room give one `200` and one `403`, never a `500`. Removing a room's package is one `DELETE ... WHERE room_id = ? AND provider_id = ?`: a double click gives `204` then `404`, never a `500`.
-- **Room ownership:** the service can't yet check that a room ID belongs to the provider, because it has no copy of the rooms. It does stop a provider from changing another provider's room policy. A local room copy from room events (M2-04) can close this in Sprint 2; tracked in [#106](https://github.com/Sys-Arch-Des/Provider-Portal/issues/106).
 
 ### Calculation and eligibility (used by Booking's PP-08 quote)
 
