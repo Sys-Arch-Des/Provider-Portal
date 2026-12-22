@@ -16,6 +16,10 @@ spring:
     locations: classpath:db/migration
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+  mvc:
+    async:
+      # A CP-02 call takes at most four 5 s attempts (D1); the API then answers 503 TEMPORARILY_UNAVAILABLE.
+      request-timeout: 30s
 
 # CP-02 and CP-03 replies come back on rs.cp.rating.response (PP contract v0.6.1 §6). Resends follow D1:
 # pp-messaging's defaults, first send plus three resends, 5 s each, same correlationId.
