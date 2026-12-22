@@ -58,6 +58,7 @@ class RegistrationFlowTest {
     @Autowired TestRestTemplate rest;
     @Autowired RegistrationService registration;
     @Autowired RegistrationSecrets secrets;
+    @Autowired CredentialLookup credentials;
     @Autowired ObjectMapper json;
     @Autowired @Qualifier("directoryDataSource") DataSource directory;
     @Autowired @Qualifier("shard1DataSource") DataSource shard1;
@@ -79,6 +80,26 @@ class RegistrationFlowTest {
                     registry.add(prefix + ".username", POSTGRES::getUsername);
                     registry.add(prefix + ".password", POSTGRES::getPassword);
                 });
+    }
+
+    @Test
+    void registrationAndActivationGatePasswordVerificationOnTheRecordedShard() {
+        String email = "activation-gate@example.test";
+        String phone = "+61400101501";
+        var response = register(UUID.randomUUID(), form("AU", "Activation-Gate@EXAMPLE.TEST", phone));
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        UUID accountId = id(response);
+        assertThat(credentials.verify(email, "Example7!")).isEqualTo(CredentialLookup.Rejected.INSTANCE);
+        assertThat(credentials.verify(phone, "Example7!")).isEqualTo(CredentialLookup.Rejected.INSTANCE);
+
+        var activation = post("/api/account/activate", null, linkAt(1, 0));
+        assertThat(activation.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(activation.getBody().path("status").asText()).isEqualTo("ACTIVE");
+
+        var expected = new CredentialLookup.Authenticated(
+                new LoginRouteResolver.Route(accountId, "shard-2"), "RECEPTIONIST");
+        assertThat(credentials.verify(email, "Example7!")).isEqualTo(expected);
+        assertThat(credentials.verify(phone, "Example7!")).isEqualTo(expected);
     }
 
     @Test

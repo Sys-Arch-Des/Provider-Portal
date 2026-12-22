@@ -1,59 +1,66 @@
 package com.roomscanner.pp.account;
 
-import java.util.Locale;
+import java.util.HashMap;
 import java.util.Map;
-import java.util.regex.Pattern;
-import javax.sql.DataSource;
+import java.util.Optional;
+import java.util.UUID;
 
 import com.roomscanner.pp.account.LoginRouteResolver.Identifier;
 import com.roomscanner.pp.account.LoginRouteResolver.IdentifierType;
 import com.roomscanner.pp.account.LoginRouteResolver.Route;
 
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 @Service
 final class CredentialLookup {
 
-    private static final Pattern EMAIL = Pattern.compile("[a-z0-9_-]+@[a-z0-9_-]+(?:\\.[a-z0-9_-]+)+");
-    private static final Pattern PHONE = Pattern.compile("\\+[1-9][0-9]{1,14}");
-
     private final LoginRouteResolver routes;
     private final Map<String, JdbcTemplate> shards;
-    private final Pbkdf2PasswordEncoder passwords = Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8();
+    private final PasswordEncoder passwords;
+    private final String dummyHash;
 
-    CredentialLookup(LoginRouteResolver routes,
-                     @Qualifier("shard1DataSource") DataSource shard1,
-                     @Qualifier("shard2DataSource") DataSource shard2) {
+    CredentialLookup(LoginRouteResolver routes, AccountShardDataSources accountShards, PasswordEncoder passwords) {
         this.routes = routes;
-        shards = Map.of("shard-1", new JdbcTemplate(shard1), "shard-2", new JdbcTemplate(shard2));
+        this.passwords = passwords;
+        this.dummyHash = passwords.encode(UUID.randomUUID().toString());
+        var stores = new HashMap<String, JdbcTemplate>();
+        accountShards.byDestination().forEach((destination, source) ->
+                stores.put(destination, new JdbcTemplate(source)));
+        shards = Map.copyOf(stores);
     }
 
     Result verify(String identifier, String password) {
-        if (identifier == null || password == null || password.length() > 256 || password.isBlank()) {
+        if (identifier == null || password == null || password.length() > AccountPasswords.MAX_LENGTH
+                || password.isBlank()) {
             return Rejected.INSTANCE;
         }
 
-        String value = identifier.strip().toLowerCase(Locale.ROOT);
-        if (value.length() <= 254 && EMAIL.matcher(value).matches()) {
-            return verifyOnSelectedShard(new Identifier(IdentifierType.EMAIL, value), password);
+        String email = AccountIdentifiers.normalizeEmail(identifier);
+        if (AccountIdentifiers.validEmail(email)) {
+            return verifyOnSelectedShard(new Identifier(IdentifierType.EMAIL, email), password);
         }
-        if (PHONE.matcher(value).matches()) {
-            return verifyOnSelectedShard(new Identifier(IdentifierType.PHONE, value), password);
+        String phone = AccountIdentifiers.normalizePhone(identifier);
+        if (AccountIdentifiers.validPhone(phone)) {
+            return verifyOnSelectedShard(new Identifier(IdentifierType.PHONE, phone), password);
         }
         return Rejected.INSTANCE;
     }
 
     private Result verifyOnSelectedShard(Identifier identifier, String password) {
-        var resolved = routes.resolve(identifier);
-        if (resolved.isEmpty()) {
-            return Rejected.INSTANCE;
-        }
+        Optional<LocalCredential> credential = routes.resolve(identifier)
+                .flatMap(route -> findCredentialOnShard(route, identifier));
 
-        Route route = resolved.get();
+        // Compare once for each valid attempt that reaches a credential outcome.
+        boolean matches = passwords.matches(password, credential.map(LocalCredential::passwordHash).orElse(dummyHash));
+        return credential.<Result>map(candidate -> matches
+                        ? new Authenticated(candidate.route(), candidate.role()) : new IncorrectPassword(candidate.route()))
+                .orElse(Rejected.INSTANCE);
+    }
+
+    private Optional<LocalCredential> findCredentialOnShard(Route route, Identifier identifier) {
         JdbcTemplate shard = shards.get(route.destinationRef());
         if (shard == null) {
             throw new DataRetrievalFailureException("Login destination is not configured");
@@ -66,11 +73,8 @@ final class CredentialLookup {
                  WHERE account.account_id = ? AND guard.mode = 'SERVING'
                    AND account.auth_method = 'LOCAL' AND account.account_status = 'ACTIVE'
                    AND CASE ? WHEN 'EMAIL' THEN account.email ELSE account.phone END = ?
-                """, (rs, row) -> new LocalCredential(rs.getString("role"), rs.getString("password_hash")),
-                route.accountId(), identifier.type().name(), identifier.value()).stream().findFirst()
-                .<Result>map(credential -> passwords.matches(password, credential.passwordHash())
-                        ? new Authenticated(route, credential.role()) : new IncorrectPassword(route))
-                .orElse(Rejected.INSTANCE);
+                """, (rs, row) -> new LocalCredential(route, rs.getString("role"), rs.getString("password_hash")),
+                route.accountId(), identifier.type().name(), identifier.value()).stream().findFirst();
     }
 
     sealed interface Result permits Authenticated, IncorrectPassword, Rejected {}
@@ -81,5 +85,5 @@ final class CredentialLookup {
 
     enum Rejected implements Result { INSTANCE }
 
-    private record LocalCredential(String role, String passwordHash) {}
+    private record LocalCredential(Route route, String role, String passwordHash) {}
 }

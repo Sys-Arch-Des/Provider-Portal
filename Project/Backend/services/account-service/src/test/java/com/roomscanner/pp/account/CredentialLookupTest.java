@@ -1,6 +1,7 @@
 package com.roomscanner.pp.account;
 
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -11,9 +12,11 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -21,10 +24,13 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE,
@@ -45,6 +51,9 @@ class CredentialLookupTest {
 
     @Autowired
     private DirectoryLoginRouteResolver routes;
+
+    @MockitoSpyBean
+    private PasswordEncoder passwords;
 
     @Autowired
     @Qualifier("directoryDataSource")
@@ -71,7 +80,7 @@ class CredentialLookupTest {
         UUID au = seed(2, "au-login@example.test", "+61400100502", "LOCAL", "ACTIVE", true);
         var first = mock(DataSource.class, delegatesTo(shard1));
         var second = mock(DataSource.class, delegatesTo(shard2));
-        var tracedCredentials = new CredentialLookup(routes, first, second);
+        var tracedCredentials = new CredentialLookup(routes, new AccountShardDataSources(first, second), passwords);
 
         assertThat(tracedCredentials.verify(" VN-LOGIN@EXAMPLE.TEST ", PASSWORD))
                 .isEqualTo(authenticated(vn, "shard-1"));
@@ -132,6 +141,66 @@ class CredentialLookupTest {
     }
 
     @Test
+    void checksPasswordExactlyOnceForEligibleAndIneligibleCandidates() {
+        seed(1, "work-pending@example.test", "+84901000601", "LOCAL", "PENDING_ACTIVATION", true);
+        seed(1, "work-sso@example.test", "+84901000602", "SSO", "ACTIVE", true);
+        UUID active = seed(2, "work-active@example.test", "+61400100603", "LOCAL", "ACTIVE", true);
+        seed(2, "work-reserved@example.test", "+61400100607", "LOCAL", "ACTIVE", false);
+
+        for (String identifier : List.of("work-unknown@example.test", "work-pending@example.test",
+                "work-sso@example.test", "work-reserved@example.test")) {
+            clearInvocations(passwords);
+            assertThat(credentials.verify(identifier, PASSWORD)).isEqualTo(CredentialLookup.Rejected.INSTANCE);
+            verify(passwords).matches(eq(PASSWORD), anyString());
+            verifyNoMoreInteractions(passwords);
+        }
+
+        clearInvocations(passwords);
+        assertThat(credentials.verify("work-active@example.test", "Wrong7!"))
+                .isEqualTo(new CredentialLookup.IncorrectPassword(new LoginRouteResolver.Route(active, "shard-2")));
+        verify(passwords).matches("Wrong7!", PASSWORD_HASH);
+        verifyNoMoreInteractions(passwords);
+
+        clearInvocations(passwords);
+        assertThat(credentials.verify("work-active@example.test", PASSWORD))
+                .isEqualTo(authenticated(active, "shard-2"));
+        verify(passwords).matches(PASSWORD, PASSWORD_HASH);
+        verifyNoMoreInteractions(passwords);
+    }
+
+    @Test
+    void rejectsReservedIdentifierAndUnplacedAccountIndependently() {
+        UUID placed = seed(1, "claim-reserved@example.test", "+84901000604", "LOCAL", "ACTIVE", true);
+        UUID unplaced = seed(2, "placement-reserved@example.test", "+61400100605", "LOCAL", "ACTIVE", true);
+        var directoryJdbc = new JdbcTemplate(directory);
+        directoryJdbc.update("""
+                UPDATE login_directory_entry SET state = 'RESERVED'
+                 WHERE account_id = ? AND identifier_type = 'EMAIL'
+                """, placed);
+        directoryJdbc.update("UPDATE account_placement SET status = 'RESERVED' WHERE account_id = ?", unplaced);
+
+        assertThat(credentials.verify("claim-reserved@example.test", PASSWORD))
+                .isEqualTo(CredentialLookup.Rejected.INSTANCE);
+        assertThat(credentials.verify("placement-reserved@example.test", PASSWORD))
+                .isEqualTo(CredentialLookup.Rejected.INSTANCE);
+    }
+
+    @Test
+    void acceptsPasswordAtTheLengthLimitAndRejectsOneMoreCharacterBeforeChecking() {
+        UUID local = seed(1, "password-length@example.test", "+84901000606", "LOCAL", "ACTIVE", true);
+        String maximum = PASSWORD + "a".repeat(256 - PASSWORD.length());
+        new JdbcTemplate(shard1).update("UPDATE provider_account SET password_hash = ? WHERE account_id = ?",
+                passwords.encode(maximum), local);
+
+        assertThat(credentials.verify("password-length@example.test", maximum))
+                .isEqualTo(authenticated(local, "shard-1"));
+        clearInvocations(passwords);
+        assertThat(credentials.verify("password-length@example.test", maximum + "a"))
+                .isEqualTo(CredentialLookup.Rejected.INSTANCE);
+        verifyNoInteractions(passwords);
+    }
+
+    @Test
     void incorrectPasswordsAttributeFailureToTheSameEligibleAccountByEitherIdentifier() {
         UUID local = seed(1, "wrong-password@example.test", "+84901000506", "LOCAL", "ACTIVE", true);
         var wrong = new CredentialLookup.IncorrectPassword(new LoginRouteResolver.Route(local, "shard-1"));
@@ -147,7 +216,7 @@ class CredentialLookupTest {
         shard.update("UPDATE provider_account SET email = ? WHERE account_id = ?", "new@example.test", local);
         var first = mock(DataSource.class, delegatesTo(shard1));
         var second = mock(DataSource.class, delegatesTo(shard2));
-        var tracedCredentials = new CredentialLookup(routes, first, second);
+        var tracedCredentials = new CredentialLookup(routes, new AccountShardDataSources(first, second), passwords);
 
         assertThat(tracedCredentials.verify("old@example.test", PASSWORD))
                 .isEqualTo(CredentialLookup.Rejected.INSTANCE);
@@ -167,7 +236,7 @@ class CredentialLookupTest {
         var unavailable = mock(DataSource.class);
         when(unavailable.getConnection()).thenThrow(new SQLException("fixture connection unavailable"));
         LoginRouteResolver fixture = identifier -> Optional.of(new LoginRouteResolver.Route(local, "shard-2"));
-        var tracedCredentials = new CredentialLookup(fixture, other, unavailable);
+        var tracedCredentials = new CredentialLookup(fixture, new AccountShardDataSources(other, unavailable), passwords);
 
         assertThatThrownBy(() -> tracedCredentials.verify("outage@example.test", PASSWORD))
                 .isInstanceOf(CannotGetJdbcConnectionException.class);
