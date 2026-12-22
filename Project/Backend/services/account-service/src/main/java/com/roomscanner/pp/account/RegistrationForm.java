@@ -7,7 +7,9 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.google.i18n.phonenumbers.NumberParseException;
 import com.google.i18n.phonenumbers.PhoneNumberUtil;
+import com.google.i18n.phonenumbers.PhoneNumberUtil.PhoneNumberFormat;
 
 import com.roomscanner.pp.account.RegistrationFailure.FieldError;
 
@@ -20,7 +22,8 @@ record RegistrationForm(String companyName, String address, String countryOfResi
     private static final Pattern UPPERCASE = Pattern.compile("\\p{Lu}");
     private static final Pattern DIGIT = Pattern.compile("\\p{Nd}");
     private static final Pattern SPECIAL = Pattern.compile("[\\p{P}\\p{S}]");
-    private static final Set<Integer> CALLING_CODES = PhoneNumberUtil.getInstance().getSupportedCallingCodes();
+    private static final PhoneNumberUtil PHONES = PhoneNumberUtil.getInstance();
+    private static final Set<Integer> CALLING_CODES = PHONES.getSupportedCallingCodes();
 
     static RegistrationForm parse(JsonNode body) {
         if (body == null || !body.isObject()) {
@@ -35,6 +38,7 @@ record RegistrationForm(String companyName, String address, String countryOfResi
         String country = text(body, "countryOfResidence", 2, true, errors).toUpperCase(Locale.ROOT);
         String email = text(body, "email", 254, true, errors).toLowerCase(Locale.ROOT);
         String phone = text(body, "phone", 16, true, errors);
+        String normalisedPhone = phone.isEmpty() ? null : normalisePhone(phone);
         String password = text(body, "password", 256, false, errors);
         String confirmation = text(body, "confirmPassword", 256, false, errors);
 
@@ -44,7 +48,7 @@ record RegistrationForm(String companyName, String address, String countryOfResi
         if (!email.isEmpty() && !EMAIL.matcher(email).matches()) {
             errors.add(new FieldError("email", "Enter an email with a valid local part and dotted domain."));
         }
-        if (!phone.isEmpty() && !validPhone(phone)) {
+        if (!phone.isEmpty() && (normalisedPhone == null || !validPhone(phone))) {
             errors.add(new FieldError("phone", "Enter a valid calling code and 1 to 12 digits in international format."));
         }
         if (!password.isEmpty() && (password.codePointCount(0, password.length()) < 8
@@ -56,7 +60,8 @@ record RegistrationForm(String companyName, String address, String countryOfResi
             errors.add(new FieldError("confirmPassword", "Passwords must match."));
         }
         if (!errors.isEmpty()) throw RegistrationFailure.validation(errors);
-        return new RegistrationForm(companyName, address, country, email, phone, password);
+        // The directory and the shard hold the same canonical number, so sign-in and the profile agree.
+        return new RegistrationForm(companyName, address, country, email, normalisedPhone, password);
     }
 
     private static String text(JsonNode body, String field, int maximum, boolean trim, List<FieldError> errors) {
@@ -68,6 +73,19 @@ record RegistrationForm(String companyName, String address, String countryOfResi
             return "";
         }
         return value;
+    }
+
+    /**
+     * The canonical E.164 form: "+840914000001" becomes "+84914000001", because the 0 is Vietnam's national
+     * trunk prefix and is not dialled after +84. Null when the number cannot be read.
+     */
+    static String normalisePhone(String phone) {
+        if (!PHONE.matcher(phone).matches()) return null;
+        try {
+            return PHONES.format(PHONES.parse(phone, null), PhoneNumberFormat.E164);
+        } catch (NumberParseException e) {
+            return null;
+        }
     }
 
     private static boolean validPhone(String phone) {

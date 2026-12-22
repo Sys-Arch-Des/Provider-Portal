@@ -105,14 +105,19 @@ final class ProfileService {
         return null;
     }
 
-    /** Splits a stored E.164 number into "+84" and "905123456" for the page's two phone inputs. */
+    /**
+     * Splits a stored E.164 number into "+84" and "905123456" for the page's two phone inputs. The digits after the
+     * dialling code are kept exactly as stored, so the page shows the number the directory uses for sign-in, even for
+     * an account saved before registration normalised numbers.
+     */
     static Phone split(String e164) {
         try {
-            var number = PHONES.parse(e164, null);
-            return new Phone("+" + number.getCountryCode(), PHONES.getNationalSignificantNumber(number));
+            String code = "+" + PHONES.parse(e164, null).getCountryCode();
+            if (e164.startsWith(code)) return new Phone(code, e164.substring(code.length()));
         } catch (NumberParseException e) {
-            return new Phone("", e164.startsWith("+") ? e164.substring(1) : e164);
+            // falls through: shown as stored
         }
+        return new Phone("", e164.startsWith("+") ? e164.substring(1) : e164);
     }
 
     record Phone(String countryCode, String number) {}
