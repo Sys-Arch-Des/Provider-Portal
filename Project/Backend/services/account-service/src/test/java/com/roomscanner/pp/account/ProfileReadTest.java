@@ -196,6 +196,11 @@ class ProfileReadTest {
         assertThat(ProfileService.ssoProvider("https://sso.example.test")).isNull();
         assertThat(ProfileService.split("+12025550123")).isEqualTo(new ProfileService.Phone("+1", "2025550123"));
         assertThat(ProfileService.split("+999")).isEqualTo(new ProfileService.Phone("", "999"));
+        // Saved before registration normalised numbers: shown exactly as the directory holds it.
+        assertThat(ProfileService.split("+840914000001")).isEqualTo(new ProfileService.Phone("+84", "0914000001"));
+        assertThat(RegistrationForm.normalisePhone("+840914000001")).isEqualTo("+84914000001");
+        assertThat(RegistrationForm.normalisePhone("+84914000001")).isEqualTo("+84914000001");
+        assertThat(RegistrationForm.normalisePhone("+390612345678")).isEqualTo("+390612345678");
     }
 
     private ResponseEntity<JsonNode> profile(String providerId) {

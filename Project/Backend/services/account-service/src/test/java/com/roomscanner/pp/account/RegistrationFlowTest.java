@@ -136,6 +136,20 @@ class RegistrationFlowTest {
     }
 
     @Test
+    void storesTheCanonicalPhoneSoATrunkZeroCannotRegisterTwice() {
+        UUID id = id(register(UUID.randomUUID(), form("VN", "trunk-zero@example.test", "+840914000001")));
+
+        assertThat(new JdbcTemplate(shard1).queryForObject("SELECT phone FROM provider_account WHERE account_id = ?",
+                String.class, id)).isEqualTo("+84914000001");
+        assertThat(new JdbcTemplate(directory).queryForObject("""
+                SELECT identifier_value FROM login_directory_entry WHERE account_id = ? AND identifier_type = 'PHONE'
+                """, String.class, id)).isEqualTo("+84914000001");
+        var same = register(UUID.randomUUID(), form("VN", "same-number@example.test", "+84914000001"));
+        assertThat(same.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(same.getBody().at("/error/fieldErrors/0/field").asText()).isEqualTo("phone");
+    }
+
+    @Test
     void reservesAnEmailAcrossShardsAndRollsBackADuplicatePhoneClaim() {
         assertThat(register(UUID.randomUUID(), form("VN", "claimed@example.test", "+84901000103"))
                 .getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
