@@ -13,7 +13,7 @@ describe('validateRegistration', () => {
     ['address', 'blank', ''],
     ['address', '1,001 characters', 'a'.repeat(1001)],
     ['countryOfResidence', 'not chosen', ''],
-    ['countryOfResidence', 'not in the list', 'XX'],
+    ['countryOfResidence', 'not in the list', 'AU'],
     ['email', 'no @', 'frontdesk.example.com'],
     ['email', 'no dot in the domain', 'frontdesk@example'],
     ['email', 'a dot in the local part, which the API refuses', 'front.desk@example.com'],
@@ -41,6 +41,10 @@ describe('validateRegistration', () => {
 
   it.each(['+84 905 123 456', '+1 202 555 0123', '+84123456789012', '+353 1 234 5678'])('accepts the phone number %s', (phone) => {
     expect(validateRegistration({ ...validForm, phone })).toEqual({});
+  });
+
+  it.each(['VN', 'US'])('accepts the country of residence %s', (countryOfResidence) => {
+    expect(validateRegistration({ ...validForm, countryOfResidence })).toEqual({});
   });
 
   it('removes spaces from a phone number', () => {

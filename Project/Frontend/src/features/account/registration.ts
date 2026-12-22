@@ -16,7 +16,7 @@ export type RegistrationErrors = Partial<Record<RegistrationField, string>>;
 
 export const residenceCountries = [
   { value: 'VN', label: 'Vietnam' },
-  { value: 'AU', label: 'Australia' },
+  { value: 'US', label: 'United States' },
 ];
 
 // Calling codes of one or two digits; every other code has three. The server checks that the code exists.
