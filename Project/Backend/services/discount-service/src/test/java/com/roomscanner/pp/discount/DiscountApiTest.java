@@ -38,7 +38,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * REST API of M2-15 against a real PostgreSQL: CRUD, draft/start/end, ownership 403, one package per room,
  * edge values, the contract error shape, and requests that arrive at the same time.
  */
-@SpringBootTest(properties = {"eureka.client.enabled=false", "discount.responder.enabled=false"})
+@SpringBootTest(properties = {"eureka.client.enabled=false", "discount.responder.enabled=false",
+        "discount.room-events.enabled=false"})
 @AutoConfigureMockMvc
 @Testcontainers
 class DiscountApiTest {
@@ -71,6 +72,10 @@ class DiscountApiTest {
     void clean() {
         jdbc.update("DELETE FROM room_policy");
         jdbc.update("DELETE FROM discount_package");
+        jdbc.update("DELETE FROM room_owner");
+        // Both rooms are provider A's, as the Room Service's room.upserted events would say (#106).
+        ownRoom(providerA, room101);
+        ownRoom(providerA, room102);
     }
 
     // ---- Packages ----
@@ -216,6 +221,30 @@ class DiscountApiTest {
     }
 
     @Test
+    void anotherProvidersRoomIsForbiddenEvenBeforeItHasAPackage() throws Exception {
+        // #106: room101 is A's and has no package yet. B must not be able to claim it with B's own package.
+        String packageOfB = createPackage(providerB, "B", "20", false);
+
+        assign(providerB, room101, packageOfB).andExpect(status().isForbidden());
+        assertThat(policies.findById(room101)).isEmpty();
+        mvc.perform(as(providerB, delete(BASE + "/rooms/" + room101 + "/package"))).andExpect(status().isForbidden());
+
+        String packageOfA = createPackage(providerA, "A", "10", false);
+        assign(providerA, room101, packageOfA).andExpect(status().isOk());
+    }
+
+    @Test
+    void aRoomWithoutARoomEventYetIsNotFound() throws Exception {
+        String id = createPackage(providerA, "A", "10", false);
+        UUID unknownRoom = UUID.randomUUID();
+
+        assign(providerA, unknownRoom, id)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+        assertThat(policies.findById(unknownRoom)).isEmpty();
+    }
+
+    @Test
     void missingProviderHeaderIsUnauthorized() throws Exception {
         mvc.perform(get(BASE + "/packages"))
                 .andExpect(status().isUnauthorized())
@@ -270,7 +299,7 @@ class DiscountApiTest {
     // ---- Concurrency ----
 
     @Test
-    void twoProvidersAssigningANewRoomAtOnceGiveOneWinnerAndNo500() throws Exception {
+    void twoProvidersAssigningANewRoomAtOnceOnlyTheOwnerWinsAndNo500() throws Exception {
         String packageOfA = createPackage(providerA, "A", "10", false);
         String packageOfB = createPackage(providerB, "B", "20", false);
 
@@ -278,10 +307,10 @@ class DiscountApiTest {
                 () -> assign(providerA, room101, packageOfA).andReturn().getResponse().getStatus(),
                 () -> assign(providerB, room101, packageOfB).andReturn().getResponse().getStatus());
 
-        assertThat(statuses).containsExactlyInAnyOrder(200, 403);
-        UUID owner = policies.findById(room101).orElseThrow().getProviderId();
-        String winnersPackage = owner.equals(providerA) ? packageOfA : packageOfB;
-        assertThat(policies.findById(room101).orElseThrow().getPackageId().toString()).isEqualTo(winnersPackage);
+        // The room is A's (room events), so the winner no longer depends on who came first.
+        assertThat(statuses).containsExactly(200, 403);
+        assertThat(policies.findById(room101).orElseThrow().getProviderId()).isEqualTo(providerA);
+        assertThat(policies.findById(room101).orElseThrow().getPackageId().toString()).isEqualTo(packageOfA);
     }
 
     @Test
@@ -368,6 +397,10 @@ class DiscountApiTest {
             throws Exception {
         return mvc.perform(as(provider, put(BASE + "/rooms/" + room + "/package"))
                 .content("{\"packageId\":\"" + packageId + "\"}"));
+    }
+
+    private void ownRoom(UUID provider, UUID room) {
+        jdbc.update("INSERT INTO room_owner (room_id, provider_id, source_version) VALUES (?, ?, 1)", room, provider);
     }
 
     private int unassign(UUID provider, UUID room) throws Exception {
