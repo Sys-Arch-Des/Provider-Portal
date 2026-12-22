@@ -1,7 +1,7 @@
 // Route table. Keep portal paths in step with app/navigation.ts.
 import { Navigate, type RouteObject } from 'react-router';
 import { AppLayout } from './AppLayout';
-import { AccountLayout } from '../features/account/AccountLayout';
+import { AccountLayout } from '../features/account';
 import { RegisterPage } from '../pages/RegisterPage';
 import { ActivationPage } from '../pages/ActivationPage';
 import { SignInPage } from '../pages/SignInPage';

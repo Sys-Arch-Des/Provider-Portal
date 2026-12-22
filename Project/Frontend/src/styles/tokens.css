@@ -133,6 +133,12 @@
   --pp-subnav-selected: var(--e-soft);  /* current item in the profile side nav (Figma 7:260) */
   --pp-signin-content-max: 820px;       /* content column, desktop */
   --pp-signin-row-pad: 17px;            /* top/bottom padding of the Password and Google rows: 86px rows (Figma 7:260) */
+
+  /* Register, activation and sign-in (2.1, 2.2). Not measured in Figma yet. */
+  --pp-account-gutter: clamp(1rem, 4vw, 4rem);
+  --pp-account-column: 400px;           /* sign-in and activation screens */
+  --pp-account-column-wide: 560px;      /* registration form, two fields per row */
+  --pp-account-photo-band: 160px;       /* photo on top, tablet and phone */
 }
 
 /* Phones (<= 767px). */

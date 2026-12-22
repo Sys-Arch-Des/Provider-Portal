@@ -1,0 +1,134 @@
+/* Signed-out pages (Figma 2.1 Register, Turn on your account, Account is on, Activation link expired, 2.1–2.2 Sign in).
+ * Values come from src/styles/tokens.css.
+ *   >= 1024px   form | photo
+ *   <= 1023px   photo band, then the form
+ *   <= 767px    phone: one field per row
+ */
+.account-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 100dvh;
+  background: var(--pp-surface);
+}
+
+.account-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.account-header {
+  display: flex;
+  align-items: center;
+  min-height: var(--pp-topbar-height);
+  padding-inline: var(--pp-account-gutter);
+  color: var(--pp-ink);
+}
+
+.account-main {
+  display: grid;
+  flex: 1;
+  align-content: center;
+  justify-items: center;
+  padding: var(--pp-space-lg) var(--pp-account-gutter);
+}
+
+/* Stays in view while a long form scrolls. */
+.account-photo {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  background: linear-gradient(var(--pp-media-placeholder) 55%, var(--pp-media-placeholder-2) 55% 72%, var(--pp-media-placeholder-3) 72%);
+}
+
+.account-screen {
+  display: grid;
+  gap: var(--pp-edit-section-gap);
+  width: min(100%, var(--pp-account-column));
+}
+
+.account-screen--wide {
+  width: min(100%, var(--pp-account-column-wide));
+}
+
+.account-intro p {
+  margin: var(--pp-space-sm) 0 0;
+  color: var(--pp-ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.account-form,
+.account-actions {
+  display: grid;
+  gap: var(--pp-edit-field-gap);
+}
+
+.account-actions {
+  gap: var(--pp-space-sm);
+}
+
+.account-actions .ui-btn {
+  text-align: center;
+}
+
+.account-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--pp-edit-field-gap) var(--pp-space-md);
+}
+
+.account-grid__wide {
+  grid-column: 1 / -1;
+}
+
+.account-footer,
+.account-feedback {
+  margin: 0;
+  color: var(--pp-ink-soft);
+  font-size: var(--e-type-body-sm-size);
+  line-height: var(--e-type-body-sm-line);
+}
+
+.account-feedback--error {
+  color: var(--pp-danger);
+}
+
+.account-screen a:not(.ui-btn) {
+  color: var(--pp-accent-ink);
+  text-underline-offset: 0.15em;
+}
+
+.account-shell a:focus-visible {
+  outline: 2px solid var(--pp-focus);
+  outline-offset: 3px;
+}
+
+/* The title gets focus from code only, so it needs no ring. */
+.account-intro h1:focus {
+  outline: none;
+}
+
+@media (max-width: 1023px) {
+  .account-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .account-photo {
+    position: static;
+    order: -1;
+    height: var(--pp-account-photo-band);
+  }
+
+  .account-main {
+    align-content: start;
+    padding-top: var(--pp-space-md);
+  }
+}
+
+@media (max-width: 767px) {
+  .account-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react';
-import { AccountError, type AccountService, type ResendRequest } from './accountService';
+import { useAccountService } from '../services/AccountServiceContext';
+import { AccountError, type ResendRequest } from '../services/accountService';
 
-export function useResendActivation(service: AccountService) {
+export function useResendActivation() {
+  const service = useAccountService();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const key = useRef<string | null>(null);

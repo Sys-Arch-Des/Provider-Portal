@@ -1,5 +1,5 @@
 import { AccountError, type AccountService, type ActivationLink, type ResendResult } from './accountService';
-import { validateRegistration } from './registration';
+import { normalizePhone, validateRegistration } from '../registration';
 
 const ACTIVATION_LIFETIME = 24 * 60 * 60 * 1000;
 const RESEND_DELAY = 60 * 1000;
@@ -53,7 +53,7 @@ export function createMockAccountService(now: () => number = () => Date.now()): 
       if (fieldErrors.length) throw new AccountError(400, 'Check the highlighted fields.', fieldErrors);
 
       const email = form.email.trim().toLowerCase();
-      const phone = form.phone.trim();
+      const phone = normalizePhone(form.phone);
       const previous = attempts.get(registrationKey);
       if (previous) {
         if (previous.email !== email || previous.phone !== phone) {
@@ -127,7 +127,7 @@ export function createMockAccountService(now: () => number = () => Date.now()): 
       const challenge = account.challenges.get(account.version);
       if (!challenge || challenge.expiresAt <= sentAt) issueChallenge(account, sentAt);
       account.nextResendAt = sentAt + RESEND_DELAY;
-      const result: ResendResult = { status: 'SENT', sendId: crypto.randomUUID() };
+      const result: ResendResult = { status: 'PENDING_ACTIVATION', sendId: crypto.randomUUID() };
       account.resendResults.set(idempotencyKey, result);
       return result;
     },
