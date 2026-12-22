@@ -175,6 +175,19 @@ class RequestReplyClientTest {
         }
     }
 
+    @Test
+    void aRequestWithItsOwnPolicyIgnoresTheServicePolicy() {
+        // The service policy would wait 30 s and send four times, longer than await() allows.
+        try (RequestReplyClient slow = new RequestReplyClient(sender, correlator, codec,
+                new RetryPolicy(3, Duration.ofSeconds(30)))) {
+            CompletableFuture<RequestOutcome<BookingData>> outcome = slow.request(OPERATION, KEY, Map.of("a", 1),
+                    BookingData.class, new RetryPolicy(0, Duration.ofMillis(100)));
+
+            assertThat(await(outcome)).isEqualTo(new RequestOutcome.Unknown<BookingData>(correlationIdOfSends(), 1));
+            assertThat(sender.sent()).hasSize(1);
+        }
+    }
+
     private String correlationIdOfSends() {
         return decode(sender.sent().get(0)).correlationId();
     }

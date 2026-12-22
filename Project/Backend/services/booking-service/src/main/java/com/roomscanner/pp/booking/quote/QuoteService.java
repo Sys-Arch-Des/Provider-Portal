@@ -33,17 +33,25 @@ final class QuoteService {
      * It throws {@link QuoteRejected} for a final business answer such as {@code ROOM_NOT_AVAILABLE}.
      */
     interface HoldWriter {
-        void hold(JdbcTemplate shard, QuoteRequest request, Bound route);
+        void hold(JdbcTemplate shard, QuoteRequest request, Bound route, CustomerMembership membership);
+    }
+
+    /** CP-04, see {@link MembershipClient#lookUp}. */
+    interface MembershipLookup {
+        CustomerMembership lookUp(String customerId);
     }
 
     private final QuoteDirectory directory;
     private final BookingDatabases databases;
+    private final MembershipLookup memberships;
     private final HoldWriter writer;
     private final Map<ShardId, TransactionTemplate> transactions = new HashMap<>();
 
-    QuoteService(QuoteDirectory directory, BookingDatabases databases, HoldWriter writer) {
+    QuoteService(QuoteDirectory directory, BookingDatabases databases, MembershipLookup memberships,
+            HoldWriter writer) {
         this.directory = directory;
         this.databases = databases;
+        this.memberships = memberships;
         this.writer = writer;
         for (ShardId id : databases.shardIds()) {
             var shard = databases.shard(id);
@@ -88,20 +96,22 @@ final class QuoteService {
                 return unavailable();
             }
             JdbcTemplate shard = databases.shard(route.shard());
-            // Replay fast path: a stored quote is returned without the lock, so later pricing calls
-            // (CP-04, discount) can sit between this read and the write and a resend never repeats them.
+            // Replay fast path: a resend of a stored quote never asks CP again.
             QuoteResponse stored = find(shard, request, route);
             if (stored != null) {
                 return Reply.ok(stored);
             }
+            checkRoomAndGuests(shard, request); // a final answer must not depend on CP being up
+            // Outside the transaction: CP can take 2 s, and no lock or connection may wait for it.
+            CustomerMembership membership = memberships.lookUp(request.customerId());
             return tx.execute(status -> {
                 // A hash collision only serializes unrelated keys. The next statement sees the winner's commit.
                 shard.queryForObject("SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))",
                         Object.class, request.platformId(), request.quoteRequestId());
                 QuoteResponse quote = find(shard, request, route);
                 if (quote == null) {
-                    checkGuests(shard, request);
-                    writer.hold(shard, request, route);
+                    checkRoomAndGuests(shard, request); // the room may have changed while CP was answering
+                    writer.hold(shard, request, route, membership);
                     quote = find(shard, request, route);
                     if (quote == null) {
                         throw new DataRetrievalFailureException("Missing quote after hold");
@@ -111,6 +121,9 @@ final class QuoteService {
             });
         } catch (QuoteRejected rejected) {
             return Reply.failed(rejected.code(), rejected.getMessage(), false);
+        } catch (QuoteUnavailable missing) {
+            log.warn("PP-08 quote temporarily unavailable: {}", missing.getMessage());
+            return unavailable();
         } catch (DataAccessException | TransactionException failure) {
             // Class names only: a database message can carry request values.
             log.warn("PP-08 quote temporarily unavailable ({})", failure.getClass().getSimpleName());
@@ -118,17 +131,22 @@ final class QuoteService {
         }
     }
 
-    /** Contract §4.3 step 2: the guest rules apply once for the stay, capacity is per room. */
-    private static void checkGuests(JdbcTemplate shard, QuoteRequest request) {
+    /** Contract §4.3 step 2: the room is open for the stay, and the guest rules apply once (capacity is per room). */
+    private static void checkRoomAndGuests(JdbcTemplate shard, QuoteRequest request) {
+        Integer capacity = shard.query("SELECT capacity,\n" + HoldInventory.OPEN_FOR_STAY
+                + "FROM room_snapshot WHERE room_id = ?", rs -> {
+            if (!rs.next()) {
+                // The directory knows the room but its snapshot is not here yet: a lag, not an answer about the room.
+                throw new DataRetrievalFailureException("No room snapshot for a directory-bound room");
+            }
+            if (!rs.getBoolean("open_for_stay")) {
+                throw HoldInventory.roomNotAvailable();
+            }
+            return rs.getInt("capacity");
+        }, request.checkIn(), request.checkOut().minusDays(1), request.locatorId());
         int guests = request.adults() + request.children();
         if (request.quantity() > guests) {
             throw new QuoteRejected("QUANTITY_EXCEEDS_GUESTS", "More rooms than guests");
-        }
-        Integer capacity = shard.query("SELECT capacity FROM room_snapshot WHERE room_id = ?",
-                rs -> rs.next() ? rs.getInt(1) : null, request.locatorId());
-        if (capacity == null) {
-            // The directory knows the room but its snapshot is not here yet: a lag, not an answer about the room.
-            throw new DataRetrievalFailureException("No room snapshot for a directory-bound room");
         }
         if ((long) request.quantity() * capacity < guests) {
             throw new QuoteRejected("GUESTS_EXCEED_CAPACITY", "The guests do not fit in the requested rooms");
