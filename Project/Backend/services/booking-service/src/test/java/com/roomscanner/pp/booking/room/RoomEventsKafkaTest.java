@@ -90,6 +90,28 @@ class RoomEventsKafkaTest extends BookingDatabasesTestSupport {
         assertThat(snapshot(room)).containsEntry("quantity", 5).containsEntry("source_version", 3L);
     }
 
+    @Test
+    void inactiveSnapshotOverridesBookableFlagAndSurvivesStaleAndDuplicateEvents() {
+        UUID room = UUID.randomUUID();
+        UUID branch = UUID.randomUUID();
+        UUID marker = UUID.randomUUID();
+        String active = roomEvent(room, branch, "Active", 4, 1);
+        publish(room, active);
+        awaitName(room, "Active");
+        assertThat(snapshot(room)).containsEntry("bookable", true);
+
+        // A full snapshot with a stale flag, not a separate archive event contract.
+        String archived = roomEvent(room, branch, "Archived", 4, 2, "ARCHIVED");
+        publish(room, archived);
+        publish(room, archived);
+        publish(room, active);
+        publish(marker, roomEvent(marker, branch, "Marker", 1, 1));
+        awaitName(marker, "Marker");
+
+        assertThat(snapshot(room)).containsEntry("source_version", 2L)
+                .containsEntry("status", "ARCHIVED").containsEntry("bookable", false);
+    }
+
     private void awaitName(UUID room, String name) {
         await().atMost(Duration.ofSeconds(30)).untilAsserted(
                 () -> assertThat(snapshot(room)).containsEntry("name", name));
@@ -98,7 +120,7 @@ class RoomEventsKafkaTest extends BookingDatabasesTestSupport {
     private Map<String, Object> snapshot(UUID room) {
         try {
             return databases.shard(router.shardForRoom(room)).queryForMap(
-                    "SELECT name, quantity, source_version FROM room_snapshot WHERE room_id = ?", room);
+                    "SELECT name, quantity, source_version, status, bookable FROM room_snapshot WHERE room_id = ?", room);
         } catch (RuntimeException notThereYet) {
             return Map.of();
         }
@@ -106,6 +128,10 @@ class RoomEventsKafkaTest extends BookingDatabasesTestSupport {
 
     // Same field names as RoomUpserted in the Room Service (M2-04), with the fields Booking does not read.
     private String roomEvent(UUID room, UUID branch, String name, int quantity, long sourceVersion) {
+        return roomEvent(room, branch, name, quantity, sourceVersion, "ACTIVE");
+    }
+
+    private String roomEvent(UUID room, UUID branch, String name, int quantity, long sourceVersion, String status) {
         Map<String, Object> payload = new java.util.LinkedHashMap<>();
         payload.put("roomId", room);
         payload.put("branchId", branch);
@@ -123,7 +149,7 @@ class RoomEventsKafkaTest extends BookingDatabasesTestSupport {
         payload.put("availableFrom", "2027-01-01");
         payload.put("availableUntil", null);
         payload.put("bookable", true);
-        payload.put("status", "ACTIVE");
+        payload.put("status", status);
         payload.put("amenities", List.of("WIFI"));
         payload.put("images", List.of());
         payload.put("sourceVersion", sourceVersion);
