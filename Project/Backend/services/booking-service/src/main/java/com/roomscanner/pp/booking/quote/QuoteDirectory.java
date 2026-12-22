@@ -55,4 +55,12 @@ class QuoteDirectory {
             return new Bound(row.getObject("branch_id", UUID.class), ShardId.of(row.getInt("shard_id")), hash);
         }, request.platformId(), request.quoteRequestId());
     }
+
+    /** PP-04 and PP-10 carry only the quote, so they find its shard here. A repeated call changes nothing. */
+    void recordQuote(UUID quoteId, Bound route) {
+        directory.update("""
+                INSERT INTO booking_locator (ref_type, ref_value, branch_id, shard_id) VALUES ('QUOTE', ?, ?, ?)
+                ON CONFLICT (ref_type, ref_value) DO NOTHING
+                """, quoteId, route.branchId(), route.shard().value());
+    }
 }

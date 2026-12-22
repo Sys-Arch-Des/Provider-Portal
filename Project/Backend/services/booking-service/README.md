@@ -91,6 +91,29 @@ The quote freezes the package, percentage, amounts and currency, so later change
 
 **First start on a broker:** the group `rs.pp.booking` is new and reads from the beginning, so Booking answers every old request still on `rs.pp.booking.request`. Check that the topic is empty before the first start on Machine 4.
 
+## Paid orders (PP-04, #143)
+
+`OrderService` decides each `(platformId, orderId)` once. It is not on Kafka yet: turning the hold into a booking (`BookingWriter`) comes with #144.
+
+- **Order of the checks (contract §4.5):** stored decision, stay against the quote, payment against the quote, payment not used before, hold still valid. The hold is checked under the quote's lock.
+- **A rejection is a decision.** It is stored and sent as `data`, because CP returns the money for it. A resend gets the same answer, also after the quote expired.
+- **A technical failure is never a rejection.** It is `TEMPORARILY_UNAVAILABLE` and nothing is stored. This includes a shard that does not have the quote yet.
+- **`VALIDATION_ERROR` only for a message PP cannot read** (a missing field, a wrong type). It does not use up the order, and it is logged as an error because CP cannot settle the order alone.
+- **A wrong order leaves the hold alone,** so its owner can still pay.
+- **PP-08 stores the quote's locator before it answers.** PP-04 finds the shard by `quoteId`, and an unknown quote is a final `QUOTE_NOT_FOUND`.
+- **A blank or too long customer name or email never blocks an order.** It is shortened or left empty.
+- **The directory must not lose a committed locator.** A standby that takes over without the newest `QUOTE` rows would make PP reject paid orders, so its replication must be synchronous.
+- **A resend may not change the order,** except the customer's name and email (`OrderRequest.requestHash`).
+
+| Code | When |
+|---|---|
+| `QUOTE_NOT_FOUND` | PP never issued this `quoteId` |
+| `QUOTE_MISMATCH` | Another customer, platform, quote request, room, branch, provider, date, guest count, quantity or membership |
+| `PAYMENT_MISMATCH` | `totalAmount` or `baseAmount` is not the quote's total, or the status is not `SUCCEEDED` or `CAPTURED_HELD`, or the payment provider is unknown, or the gateway amount or rate cannot be stored |
+| `CAPTURE_ALREADY_USED` | `cpPaymentId` or `captureReference` already pays for another booking on this shard |
+| `QUOTE_EXPIRED` | The hold expired or was released. A hold past its time is expired here and its nights are freed |
+| `QUOTE_ALREADY_USED` | Another order converted the quote |
+
 ## Run and test
 
 ```bash
