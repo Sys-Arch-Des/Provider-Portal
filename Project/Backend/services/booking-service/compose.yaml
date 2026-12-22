@@ -69,9 +69,13 @@ services:
     image: apache/kafka:4.1.1
     depends_on:
       kafka: { condition: service_healthy }
-    entrypoint: ["/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:29092",
-                 "--create", "--if-not-exists", "--topic", "pp.room.events", "--partitions", "3",
-                 "--config", "cleanup.policy=compact"]
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        create() { /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --partitions 3 "$$@"; }
+        create --topic pp.room.events --config cleanup.policy=compact
+        create --topic rs.cp.customer.request
+        create --topic rs.cp.customer.response
     restart: "no"
 
   booking-service:

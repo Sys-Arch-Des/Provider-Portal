@@ -17,7 +17,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-@SpringBootTest(properties = {"spring.kafka.listener.auto-startup=false", "eureka.client.enabled=false"})
+@SpringBootTest(properties = {"spring.kafka.listener.auto-startup=false", "eureka.client.enabled=false",
+        "pp.messaging.reply-topics="})
 class BookingServiceApplicationTest extends BookingDatabasesTestSupport {
 
     @Autowired

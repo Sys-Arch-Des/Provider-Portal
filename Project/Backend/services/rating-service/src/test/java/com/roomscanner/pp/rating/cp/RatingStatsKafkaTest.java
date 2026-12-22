@@ -34,6 +34,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -99,6 +100,9 @@ class RatingStatsKafkaTest {
     /** What the summary API uses: the M2-38c cache in front of RatingStatsClient. */
     @Autowired
     RatingStatsSource cachedRatings;
+
+    @Autowired
+    JdbcTemplate jdbc;
 
     private final UUID provider = UUID.randomUUID();
 
@@ -182,6 +186,7 @@ class RatingStatsKafkaTest {
         cp.answer = request -> RatingStatsClientTest.statistics(provider);
 
         RatingStatsResult first = cachedRatings.fetch(provider).get(20, TimeUnit.SECONDS);
+        awaitLogged(provider); // the cache is written just after the answer, before the log
         RatingStatsResult second = cachedRatings.fetch(provider).get(20, TimeUnit.SECONDS);
 
         assertThat(first).isInstanceOf(RatingStatsResult.Found.class);
@@ -193,6 +198,40 @@ class RatingStatsKafkaTest {
         });
         Thread.sleep(1_000); // anything sent for the second call would have reached CP by now
         assertThat(cp.received).noneMatch(record -> provider.toString().equals(record.key()));
+    }
+
+    @Test
+    void aReviewPageWithoutAReviewIdOverKafkaIsTemporarilyUnavailable() throws Exception {
+        // #194 review: a malformed CP-03 reply through the real broker, not only through the test responder.
+        cp.answer = request -> """
+                {"items": [{"customerName": "Guest A", "overall": 5, "createdAt": "2026-11-18T09:00:00Z"}],
+                 "nextCursor": null}
+                """;
+        UUID correlationId = UUID.randomUUID();
+
+        ReviewListResult result = reviews.fetch(provider, null, 10, correlationId).get(20, TimeUnit.SECONDS);
+
+        assertThat(result).isInstanceOfSatisfying(ReviewListResult.Unavailable.class, unavailable -> {
+            assertThat(unavailable.code().name()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+            assertThat(unavailable.reason()).contains("reviewId");
+        });
+        cp.requestsFor(correlationId.toString(), 1);
+        // The reply arrived, so pp-messaging must not resend: wait past the 1 s reply timeout and look again.
+        cp.assertNoMoreRequestsFor(correlationId.toString(), Duration.ofMillis(2_500));
+    }
+
+    /** Waits until the provider's request is logged with its outcome: the cache is written before the log. */
+    private void awaitLogged(UUID provider) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (logged(provider) == 0 && System.nanoTime() < deadline) {
+            Thread.sleep(20);
+        }
+        assertThat(logged(provider)).as("request logged with its outcome").isOne();
+    }
+
+    private int logged(UUID provider) {
+        return jdbc.queryForObject("SELECT count(*) FROM rating_request WHERE provider_id = ? AND status <> 'PENDING'",
+                Integer.class, provider);
     }
 
     /** Plays CP: reads every CP-02 and CP-03 request and, if {@link #answer} gives data, replies with it. */
@@ -257,6 +296,18 @@ class RatingStatsKafkaTest {
             }
             assertThat(matching).as("attempts of %s seen by CP", correlationId).hasSize(count);
             return matching;
+        }
+
+        /** Fails if another attempt of this request reaches CP within the window. */
+        void assertNoMoreRequestsFor(String correlationId, Duration window) throws InterruptedException {
+            long deadline = System.nanoTime() + window.toNanos();
+            while (System.nanoTime() < deadline) {
+                ConsumerRecord<String, String> next = received.poll(100, TimeUnit.MILLISECONDS);
+                if (next != null) {
+                    assertThat(codec.decode(next.value()).correlationId())
+                            .as("a resend of %s after its reply", correlationId).isNotEqualTo(correlationId);
+                }
+            }
         }
 
         private static JsonNode parse(String json) {

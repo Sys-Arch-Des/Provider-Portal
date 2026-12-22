@@ -74,7 +74,8 @@ class QuoteContractTest extends BookingDatabasesTestSupport {
 
     private final EnvelopeCodec codec = new EnvelopeCodec();
     private final QuoteService service = new QuoteService(new QuoteDirectory(DATABASES_UNDER_TEST),
-            DATABASES_UNDER_TEST, (db, request, route) -> {
+            DATABASES_UNDER_TEST, customer -> { throw new AssertionError("unexpected CP-04"); },
+            (db, request, route, membership) -> {
                 throw new AssertionError("Rejected requests must never reach inventory");
             });
 
