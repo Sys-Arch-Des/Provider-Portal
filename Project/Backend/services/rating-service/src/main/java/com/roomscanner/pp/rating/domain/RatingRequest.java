@@ -10,8 +10,9 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * One request PP sent to CP over Kafka. Saved in the database so a resend survives a restart
- * (D1: first send plus up to three resends, same correlationId, 5 s apart).
+ * One request PP sent to CP over Kafka, logged for tracing (M2-38c). The resends themselves (D1: first send plus up
+ * to three resends, same correlationId, 5 s apart) are made by pp-messaging in memory; a row still PENDING after a
+ * restart was in flight when the service stopped.
  */
 @Entity
 @Table(name = "rating_request")

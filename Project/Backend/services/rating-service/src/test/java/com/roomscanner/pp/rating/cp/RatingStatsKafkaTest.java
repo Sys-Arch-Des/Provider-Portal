@@ -34,6 +34,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -95,6 +96,13 @@ class RatingStatsKafkaTest {
 
     @Autowired
     ReviewListClient reviews;
+
+    /** What the summary API uses: the M2-38c cache in front of RatingStatsClient. */
+    @Autowired
+    RatingStatsSource cachedRatings;
+
+    @Autowired
+    JdbcTemplate jdbc;
 
     private final UUID provider = UUID.randomUUID();
 
@@ -174,6 +182,25 @@ class RatingStatsKafkaTest {
     }
 
     @Test
+    void aCachedAnswerSendsNothingOverKafka() throws Exception {
+        cp.answer = request -> RatingStatsClientTest.statistics(provider);
+
+        RatingStatsResult first = cachedRatings.fetch(provider).get(20, TimeUnit.SECONDS);
+        awaitLogged(provider); // the cache is written just after the answer, before the log
+        RatingStatsResult second = cachedRatings.fetch(provider).get(20, TimeUnit.SECONDS);
+
+        assertThat(first).isInstanceOf(RatingStatsResult.Found.class);
+        assertThat(first.attempts()).isOne();
+        cp.requestsFor(first.correlationId(), 1);
+        assertThat(second).isInstanceOfSatisfying(RatingStatsResult.Found.class, found -> {
+            assertThat(found.attempts()).isZero();
+            assertThat(found.statistics()).isEqualTo(((RatingStatsResult.Found) first).statistics());
+        });
+        Thread.sleep(1_000); // anything sent for the second call would have reached CP by now
+        assertThat(cp.received).noneMatch(record -> provider.toString().equals(record.key()));
+    }
+
+    @Test
     void aReviewPageWithoutAReviewIdOverKafkaIsTemporarilyUnavailable() throws Exception {
         // #194 review: a malformed CP-03 reply through the real broker, not only through the test responder.
         cp.answer = request -> """
@@ -191,6 +218,20 @@ class RatingStatsKafkaTest {
         cp.requestsFor(correlationId.toString(), 1);
         // The reply arrived, so pp-messaging must not resend: wait past the 1 s reply timeout and look again.
         cp.assertNoMoreRequestsFor(correlationId.toString(), Duration.ofMillis(2_500));
+    }
+
+    /** Waits until the provider's request is logged with its outcome: the cache is written before the log. */
+    private void awaitLogged(UUID provider) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (logged(provider) == 0 && System.nanoTime() < deadline) {
+            Thread.sleep(20);
+        }
+        assertThat(logged(provider)).as("request logged with its outcome").isOne();
+    }
+
+    private int logged(UUID provider) {
+        return jdbc.queryForObject("SELECT count(*) FROM rating_request WHERE provider_id = ? AND status <> 'PENDING'",
+                Integer.class, provider);
     }
 
     /** Plays CP: reads every CP-02 and CP-03 request and, if {@link #answer} gives data, replies with it. */

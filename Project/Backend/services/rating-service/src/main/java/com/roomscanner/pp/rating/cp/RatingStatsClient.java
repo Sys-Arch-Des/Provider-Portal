@@ -1,5 +1,8 @@
 package com.roomscanner.pp.rating.cp;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.roomscanner.pp.messaging.EnvelopeCodec;
+import com.roomscanner.pp.messaging.EnvelopeCodec.InvalidEnvelopeException;
 import com.roomscanner.pp.messaging.KafkaOperations;
 import com.roomscanner.pp.messaging.requestreply.RequestOutcome;
 import com.roomscanner.pp.messaging.requestreply.RequestReplyClient;
@@ -20,7 +23,8 @@ import org.springframework.stereotype.Component;
  * under decision D1 (first send plus three resends, 5 s each, same correlationId). This class then checks that the
  * reply is about the provider asked for and keeps CP's figures unchanged.
  *
- * <p>Caching the reply and logging the request in {@code rating_request} are M2-38c.
+ * <p>The APIs do not call this class directly: {@code CachedRatingStats} (M2-38c) puts the cache and the request log
+ * in front of it.
  */
 @Component
 public class RatingStatsClient implements RatingStatsSource {
@@ -28,6 +32,7 @@ public class RatingStatsClient implements RatingStatsSource {
     /** PP always asks for every figure the Reviews page shows. */
     public static final List<RatingMetric> ALL_METRICS = List.of(RatingMetric.values());
 
+    private static final EnvelopeCodec CODEC = new EnvelopeCodec();
     private static final Logger log = LoggerFactory.getLogger(RatingStatsClient.class);
 
     private final RequestReplyClient requests;
@@ -62,49 +67,58 @@ public class RatingStatsClient implements RatingStatsSource {
         String provider = providerId.toString();
         String correlation = correlationId.toString();
         RatingStatsRequest request = new RatingStatsRequest(platformId, provider, ALL_METRICS);
-        return requests.request(KafkaOperations.CP_02_RATING_STATS, provider, request, RatingStatistics.class,
+        return requests.request(KafkaOperations.CP_02_RATING_STATS, provider, request, JsonNode.class,
                         correlation)
                 .handle((outcome, failure) -> failure == null
                         ? resultOf(provider, outcome)
-                        : unusable(correlation, provider, "reply does not match the CP-02 schema: " + failure));
+                        : unusable(correlation, provider, "reply does not match the CP-02 schema: " + failure, 1));
     }
 
-    private RatingStatsResult resultOf(String provider, RequestOutcome<RatingStatistics> outcome) {
+    private RatingStatsResult resultOf(String provider, RequestOutcome<JsonNode> outcome) {
         return switch (outcome) {
-            case RequestOutcome.Success<RatingStatistics> success -> found(provider, success);
-            case RequestOutcome.ErrorReply<RatingStatistics> error when error.error().retryable() -> {
+            case RequestOutcome.Success<JsonNode> success -> found(provider, success);
+            case RequestOutcome.ErrorReply<JsonNode> error when error.error().retryable() -> {
                 // For example TEMPORARILY_UNAVAILABLE when CP cannot read its review shard: asking later may work.
                 log.warn("CP-02 for provider {} answered {} (retryable) (correlationId {})",
                         provider, error.error().code(), error.correlationId());
                 yield new RatingStatsResult.Unavailable(error.correlationId(),
-                        "CP answered " + error.error().code() + ", retryable");
+                        "CP answered " + error.error().code() + ", retryable", error.attemptsSent());
             }
-            case RequestOutcome.ErrorReply<RatingStatistics> error -> {
-                log.info("CP-02 for provider {} refused with {} (correlationId {})",
-                        provider, error.error().code(), error.correlationId());
-                yield new RatingStatsResult.Refused(error.correlationId(), error.error());
+            case RequestOutcome.ErrorReply<JsonNode> error -> {
+                // The one place CP's own message is kept: the API answers with PP's words only.
+                log.info("CP-02 for provider {} refused with {}: {} (correlationId {})",
+                        provider, error.error().code(), error.error().message(), error.correlationId());
+                yield new RatingStatsResult.Refused(error.correlationId(), error.error(), error.attemptsSent());
             }
-            case RequestOutcome.Unknown<RatingStatistics> unknown -> {
+            case RequestOutcome.Unknown<JsonNode> unknown -> {
                 log.warn("CP-02 for provider {} got no reply after {} attempts (correlationId {})",
                         provider, unknown.attemptsSent(), unknown.correlationId());
                 yield new RatingStatsResult.Unavailable(unknown.correlationId(),
-                        "CP did not reply after " + unknown.attemptsSent() + " attempts");
+                        "CP did not reply after " + unknown.attemptsSent() + " attempts", unknown.attemptsSent());
             }
         };
     }
 
-    private RatingStatsResult found(String provider, RequestOutcome.Success<RatingStatistics> success) {
-        RatingStatistics statistics = success.data();
-        if (statistics == null) {
-            return unusable(success.correlationId(), provider, "reply has no data");
+    private RatingStatsResult found(String provider, RequestOutcome.Success<JsonNode> success) {
+        if (success.data() == null || success.data().isNull()) {
+            return unusable(success.correlationId(), provider, "reply has no data", success.attemptsSent());
+        }
+        // Decoded here rather than by pp-messaging, so a reply that does not fit is logged with its real attempt.
+        RatingStatistics statistics;
+        try {
+            statistics = CODEC.convert(success.data(), RatingStatistics.class);
+        } catch (InvalidEnvelopeException e) {
+            return unusable(success.correlationId(), provider, "reply does not match the CP-02 schema",
+                    success.attemptsSent());
         }
         return statistics.problemFor(provider, ALL_METRICS)
-                .<RatingStatsResult>map(problem -> unusable(success.correlationId(), provider, problem))
-                .orElseGet(() -> new RatingStatsResult.Found(success.correlationId(), statistics));
+                .<RatingStatsResult>map(problem -> unusable(success.correlationId(), provider, problem,
+                        success.attemptsSent()))
+                .orElseGet(() -> new RatingStatsResult.Found(success.correlationId(), statistics, success.attemptsSent()));
     }
 
-    private static RatingStatsResult unusable(String correlationId, String provider, String reason) {
+    private static RatingStatsResult unusable(String correlationId, String provider, String reason, int attempts) {
         log.warn("CP-02 reply for provider {} not used: {} (correlationId {})", provider, reason, correlationId);
-        return new RatingStatsResult.Unavailable(correlationId, reason);
+        return new RatingStatsResult.Unavailable(correlationId, reason, attempts);
     }
 }
