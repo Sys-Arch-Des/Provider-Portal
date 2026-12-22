@@ -82,9 +82,7 @@ class AccountServiceApplicationTest {
         assertThat(migrationVersions(SHARD_1)).containsExactly("1", "2");
         assertThat(migrationVersions(SHARD_2)).containsExactly("1", "2");
         for (String shard : List.of(SHARD_1, SHARD_2)) {
-            assertThat(values(shard, """
-                    SELECT version FROM flyway_schema_history_pp_messaging WHERE success AND type = 'SQL'
-                    """)).containsExactly("1");
+            assertMessagingMigrations(shard);
             assertThat(values(shard, """
                     SELECT column_name FROM information_schema.columns
                      WHERE table_name = 'outbox_event' AND column_name IN ('seq', 'next_attempt_at', 'publish_attempts')
@@ -247,8 +245,7 @@ class AccountServiceApplicationTest {
         }
         assertThat(values(shard, "SELECT checksum::text FROM flyway_schema_history WHERE version = '1'"))
                 .isEqualTo(checksum);
-        assertThat(values(shard, "SELECT version FROM flyway_schema_history_pp_messaging WHERE type = 'SQL'"))
-                .containsExactly("1");
+        assertMessagingMigrations(shard);
         assertThat(values(shard, """
                 SELECT email || ':' || (activated_at IS NULL)::text FROM provider_account
                 """)).containsExactly("old@example.test:true");
@@ -401,6 +398,13 @@ class AccountServiceApplicationTest {
                 WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
                   AND table_name NOT IN ('flyway_schema_history', 'flyway_schema_history_pp_messaging')
                 """);
+    }
+
+    private static void assertMessagingMigrations(String shard) throws SQLException {
+        assertThat(values(shard, """
+                SELECT version FROM flyway_schema_history_pp_messaging
+                WHERE success AND type = 'SQL' ORDER BY installed_rank
+                """)).containsExactly("1", "2", "3");
     }
 
     private static List<String> migrationVersions(String database) throws SQLException {

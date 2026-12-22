@@ -19,12 +19,11 @@ class RoomEventErrorHandling {
     /**
      * What happens to a room event that fails:
      * <ul>
-     *   <li>the database is down or too slow (a connection or timeout error): tried again, with the wait doubling
-     *       from {@code retry.initial} (1 s) up to {@code retry.max} (30 s), without a limit. The event is fine and
-     *       will work when the database is back; nothing repairs a skipped room until it is edited again;</li>
-     *   <li>anything else (a constraint, a bug, bad data): it will fail the same way next time, so it is set aside at
-     *       once in room_event_failure, with its payload and the error, and the events behind it go on. A bug in
-     *       the code can therefore never stop the partition, and nothing is lost.</li>
+     *   <li>Retry database availability failures indefinitely with exponential backoff. An uncategorized SQL
+     *       exception is retried only when its SQL state is temporary (RoomEventListener converts it, see
+     *       TemporarySqlStates); a deterministic SQL error is set aside like any other failure.</li>
+     *   <li>Set other failures aside in room_event_failure so a constraint violation or a projector bug
+     *       does not block subsequent events.</li>
      * </ul>
      */
     @Bean

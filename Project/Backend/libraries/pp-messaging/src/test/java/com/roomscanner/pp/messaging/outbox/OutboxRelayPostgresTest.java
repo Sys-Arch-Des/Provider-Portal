@@ -218,6 +218,107 @@ class OutboxRelayPostgresTest {
     }
 
     @Test
+    void aKeylessEventDoesNotCompeteWithAnOpaqueKeyThatLooksLikeItsSequence() {
+        Database database = OutboxPostgresSupport.migratedDatabase(POSTGRES);
+        FakeSender sender = new FakeSender();
+        OutboxWriter writer = new OutboxWriter(database.jdbc(), codec);
+        database.transaction().executeWithoutResult(status ->
+                writer.enqueueEvent("pp.room.events", null, "room.upserted", Map.of()));
+        String key = database.jdbc().queryForObject("SELECT 'seq:' || seq FROM outbox_event", String.class);
+        enqueue(database, key);
+
+        assertThat(relay(database, sender).publishPending()).isEqualTo(2);
+        assertThat(sender.keys()).containsExactly(null, key);
+    }
+
+    @Test
+    void aDelayedKeyDoesNotFillTheBatchOrLetItsLaterEventsOvertakeIt() {
+        Database database = OutboxPostgresSupport.migratedDatabase(POSTGRES);
+        FakeSender sender = new FakeSender();
+        enqueue(database, "held");
+        database.jdbc().update("UPDATE outbox_event SET next_attempt_at = now() + interval '1 hour'");
+        enqueue(database, "held");
+        enqueue(database, "a");
+        enqueue(database, "a");
+        enqueue(database, "b");
+        enqueue(database, "c");
+        OutboxRelay relay = relay(database, sender, 2, Duration.ofSeconds(5));
+
+        assertThat(relay.publishPending()).isEqualTo(2);
+        assertThat(sender.keys()).containsExactly("a", "b");
+        assertThat(relay.publishPending()).isEqualTo(2);
+        assertThat(sender.keys()).containsExactly("a", "b", "a", "c");
+        assertThat(relay.publishPending()).isZero();
+        assertThat(countRows(database, "published_at IS NULL")).isEqualTo(2);
+    }
+
+    @Test
+    void cleanupUsesPublicationTimeAndNeverDeletesUnpublishedFailures() {
+        Database db = OutboxPostgresSupport.migratedDatabase(POSTGRES);
+        OutboxRelay relay = relay(db, new FakeSender());
+        enqueue(db, "recent");
+        enqueue(db, "pending");
+        enqueue(db, "failed");
+        db.jdbc().update("UPDATE outbox_event SET created_at = now() - interval '60 days'");
+        db.jdbc().update("UPDATE outbox_event SET published_at = now() WHERE aggregate_id = 'recent'");
+        db.jdbc().update("UPDATE outbox_event SET publish_attempts = 100 WHERE aggregate_id = 'failed'");
+        db.jdbc().update("""
+                INSERT INTO outbox_event (event_id, topic, event_type, payload, published_at)
+                SELECT gen_random_uuid(), 'test', 'test', '{}', now() - interval '31 days'
+                FROM generate_series(1, 1001)
+                """);
+
+        assertThat(relay.deleteExpiredPublished(0)).isZero();
+        assertThat(relay.deleteExpiredPublished(30)).isEqualTo(1000);
+        assertThat(relay.deleteExpiredPublished(30)).isOne();
+        assertThat(relay.deleteExpiredPublished(30)).isZero();
+        assertThat(db.jdbc().queryForList("SELECT aggregate_id FROM outbox_event ORDER BY seq", String.class))
+                .containsExactly("recent", "pending", "failed");
+    }
+
+    @Test
+    void schedulerCleansEachShardWithoutWaitingForAPublish() throws InterruptedException {
+        Database first = OutboxPostgresSupport.migratedDatabase(POSTGRES);
+        Database second = OutboxPostgresSupport.migratedDatabase(POSTGRES);
+        for (Database db : List.of(first, second)) {
+            enqueue(db, "old");
+            db.jdbc().update("UPDATE outbox_event SET published_at = now() - interval '8 days'");
+        }
+        FakeSender sender = new FakeSender();
+        OutboxRelayScheduler scheduler = new OutboxRelayScheduler(
+                List.of(relay(first, sender), relay(second, sender)), Duration.ofMinutes(5), 7);
+        scheduler.start();
+        try {
+            long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+            while (second.count("outbox_event") != 0 && System.nanoTime() < deadline) {
+                Thread.sleep(25);
+            }
+            assertThat(first.count("outbox_event")).isZero();
+            assertThat(second.count("outbox_event")).isZero();
+            assertThat(sender.sent).isEmpty();
+        } finally {
+            scheduler.stop();
+        }
+    }
+
+    @Test
+    void cleanupSkipsLockedEventsAndRevisitsThemAfterRelease() throws Exception {
+        Database db = OutboxPostgresSupport.migratedDatabase(POSTGRES);
+        OutboxRelay relay = relay(db, new FakeSender());
+        enqueue(db, "locked");
+        enqueue(db, "free");
+        db.jdbc().update("UPDATE outbox_event SET published_at = now() - interval '8 days'");
+        try (Connection connection = db.dataSource().getConnection(); Statement statement = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            statement.execute("SELECT seq FROM outbox_event WHERE aggregate_id = 'locked' FOR UPDATE");
+            assertThat(relay.deleteExpiredPublished(7)).isOne();
+            assertThat(countRows(db, "aggregate_id = 'locked'")).isOne();
+            connection.rollback();
+        }
+        assertThat(relay.deleteExpiredPublished(7)).isOne();
+    }
+
+    @Test
     void aBatchIsLimited() {
         Database database = OutboxPostgresSupport.migratedDatabase(POSTGRES);
         FakeSender sender = new FakeSender();

@@ -33,8 +33,8 @@ Rules:
 - **A lowered quantity is stored as is.** Held and reserved nights are not cancelled; availability is `max(0, quantity − held − reserved)` when PP-08 computes it.
 - **Consumer group:** `rs.pp.booking.room-events`. The Machine 4 broker lets the `pp` user read only groups that start with `rs.pp.`.
 - **A message that is not a valid envelope is dropped** (logged): it cannot be read, so there is nothing to keep.
-- **A database that is down or too slow** (a connection or timeout error): the event is tried again, without a limit, with a wait that doubles from 1 s to 30 s (`booking.room-events.retry.*`). The event is fine and will work when the database is back, and nothing repairs a room that was skipped until the room is edited again.
-- **Anything else** (a constraint, a bug in the code, bad data) will fail the same way next time. The event is **set aside at once** in the directory table `room_event_failure` (topic, partition, offset, key, the whole payload, the error) and the events behind it go on, so one bad event or one bug cannot stop the partition and nothing is lost. If the directory is down while setting it aside, Kafka delivers the event again.
+- **Database availability failures and uncategorized SQL errors** trigger unlimited retries. The delay doubles from 1 s to a maximum of 30 s (`booking.room-events.retry.*`). A shard may be read-only during failover or out of disk space. If the error persists, inspect the SQL state and restore writes. Later events on that partition wait until the failed event succeeds.
+- **Anything else** (a constraint, a bug in the code, bad data) will fail the same way next time. The event is **set aside at once** in the directory table `room_event_failure` (topic, partition, offset, key, the whole payload, the error) and the events behind it go on, so a rejected event does not stop the partition. If the directory is down while setting it aside, Kafka delivers the event again.
 - `RoomEventsRedeliveryTest` shows all three: an event that fails 12 times (more than Spring's default of 10) is still handled; a refused event and a bug each leave one row in `room_event_failure` and the next event is handled.
 - `source_version` is a `bigint`, like the Room Service's version.
 
@@ -68,9 +68,29 @@ After the cause is fixed, apply an event again by sending its `payload` to `pp.r
 
 ## Known limits
 
-- **A booking-service that is new (or has an empty directory) learns only the rooms whose events Kafka still has.** `pp.room.events` is keyed by `roomId`, so it should be created with `cleanup.policy=compact` (the latest event of every room is kept for ever); `compose.yaml` does this. Whoever creates the topic on Machine 4 needs to do the same. Without it, a room that has not changed for longer than the retention is missing until it is edited. `--create --if-not-exists` does not change a topic that already exists, so an existing topic keeps its old retention; switch it on with `kafka-configs.sh --bootstrap-server <broker> [--command-config <file>] --alter --entity-type topics --entity-name pp.room.events --add-config cleanup.policy=compact`.
-- **An archived room stays bookable.** The Room Service's archive event is not handled yet (its type is not defined in the Room Service README); it comes with the PP-08 task.
-- **An existing Postgres volume has no booking databases.** The init script runs only when a volume is created. Without deleting the volume, create them once:
-  `docker exec provider-portal-postgres-1 psql -U pp -d postgres -c 'CREATE DATABASE booking_directory' -c 'CREATE DATABASE booking_shard_1' -c 'CREATE DATABASE booking_shard_2'`
+- **Room history depends on Kafka retention.** Booking rebuilds an empty directory from `pp.room.events`, keyed by `roomId`. Compaction keeps the latest value per key. Enabling it cannot restore records Kafka already deleted.
+- **Archive propagation depends on Room Service.** Booking stores `bookable=true` only for an `ACTIVE` full `room.upserted` snapshot with the flag set. Room Service currently publishes only active snapshots. Until it publishes an archive update and Booking consumes it, an archived room can retain its previous active snapshot. Track the event contract in #119 and #124.
 
-`compose.yaml` runs a local Kafka as a stand-in for Machine 4. `Project/Infra` runs the same service with three databases (`booking_directory`, `booking_shard_1`, `booking_shard_2`) on its one PostgreSQL server; they are created when the postgres volume is first created, so recreate the volume after pulling this change.
+### Existing PostgreSQL volume
+
+`Project/Infra/postgres/init-databases.sql` runs only on a fresh volume. Keep the existing volume. From `Project/Infra`, with the Compose `postgres` service running, connect to the maintenance database and create only missing Booking databases. This is safe to rerun.
+
+```bash
+docker compose exec -T postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres' <<'SQL'
+SELECT format('CREATE DATABASE %I', name)
+FROM (VALUES ('booking_directory'), ('booking_shard_1'), ('booking_shard_2')) AS required(name)
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = name)
+\gexec
+SQL
+```
+
+### Existing room topic
+
+The local `compose.yaml` creates a compacted topic on a fresh broker. Kafka's `--create --if-not-exists` leaves existing settings unchanged. For an existing topic on Machine 4, the authorized broker operator should set `BROKER` to the bootstrap address and `ADMIN_CONFIG` to the path of the operator's Kafka client properties file. Run the following with Kafka CLI tools on PATH and confirm the output includes `cleanup.policy=compact`.
+
+```bash
+kafka-configs.sh --bootstrap-server "$BROKER" --command-config "$ADMIN_CONFIG" \
+  --entity-type topics --entity-name pp.room.events --alter --add-config cleanup.policy=compact
+kafka-configs.sh --bootstrap-server "$BROKER" --command-config "$ADMIN_CONFIG" \
+  --entity-type topics --entity-name pp.room.events --describe
+```
