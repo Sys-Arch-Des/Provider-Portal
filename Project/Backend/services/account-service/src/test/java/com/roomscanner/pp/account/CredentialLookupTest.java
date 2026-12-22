@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -242,6 +243,16 @@ class CredentialLookupTest {
                 .isInstanceOf(CannotGetJdbcConnectionException.class);
         verify(unavailable).getConnection();
         verifyNoInteractions(other);
+    }
+
+    @Test
+    void unconfiguredDestinationIsAnAvailabilityErrorRatherThanARejection() {
+        LoginRouteResolver fixture = identifier -> Optional.of(
+                new LoginRouteResolver.Route(UUID.randomUUID(), "shard-unknown"));
+        var misrouted = new CredentialLookup(fixture, new AccountShardDataSources(shard1, shard2), passwords);
+
+        assertThatThrownBy(() -> misrouted.verify("misrouted@example.test", PASSWORD))
+                .isInstanceOf(DataRetrievalFailureException.class);
     }
 
     private UUID seed(int shardId, String email, String phone, String method, String status, boolean placed) {
