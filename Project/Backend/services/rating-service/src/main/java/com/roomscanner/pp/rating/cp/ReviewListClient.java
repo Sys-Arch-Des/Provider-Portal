@@ -1,5 +1,8 @@
 package com.roomscanner.pp.rating.cp;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.roomscanner.pp.messaging.EnvelopeCodec;
+import com.roomscanner.pp.messaging.EnvelopeCodec.InvalidEnvelopeException;
 import com.roomscanner.pp.messaging.KafkaOperations;
 import com.roomscanner.pp.messaging.requestreply.RequestOutcome;
 import com.roomscanner.pp.messaging.requestreply.RequestReplyClient;
@@ -29,6 +32,7 @@ public class ReviewListClient implements ReviewListSource {
     public static final int DEFAULT_LIMIT = 10;
     public static final int MAX_LIMIT = 50;
 
+    private static final EnvelopeCodec CODEC = new EnvelopeCodec();
     private static final Logger log = LoggerFactory.getLogger(ReviewListClient.class);
 
     private final RequestReplyClient requests;
@@ -60,27 +64,27 @@ public class ReviewListClient implements ReviewListSource {
         String provider = providerId.toString();
         String correlation = correlationId.toString();
         ReviewListRequest request = new ReviewListRequest(platformId, provider, cursor, limit);
-        return requests.request(KafkaOperations.CP_03_REVIEW_LIST, provider, request, ReviewPage.class, correlation)
+        return requests.request(KafkaOperations.CP_03_REVIEW_LIST, provider, request, JsonNode.class, correlation)
                 .handle((outcome, failure) -> failure == null
                         ? resultOf(provider, outcome)
                         : unusable(correlation, provider, "reply does not match the CP-03 schema: " + failure, 1));
     }
 
-    private ReviewListResult resultOf(String provider, RequestOutcome<ReviewPage> outcome) {
+    private ReviewListResult resultOf(String provider, RequestOutcome<JsonNode> outcome) {
         return switch (outcome) {
-            case RequestOutcome.Success<ReviewPage> success -> found(provider, success);
-            case RequestOutcome.ErrorReply<ReviewPage> error when error.error().retryable() -> {
+            case RequestOutcome.Success<JsonNode> success -> found(provider, success);
+            case RequestOutcome.ErrorReply<JsonNode> error when error.error().retryable() -> {
                 log.warn("CP-03 for provider {} answered {} (retryable) (correlationId {})",
                         provider, error.error().code(), error.correlationId());
                 yield new ReviewListResult.Unavailable(error.correlationId(),
                         "CP answered " + error.error().code() + ", retryable", error.attemptsSent());
             }
-            case RequestOutcome.ErrorReply<ReviewPage> error -> {
+            case RequestOutcome.ErrorReply<JsonNode> error -> {
                 log.info("CP-03 for provider {} refused with {} (correlationId {})",
                         provider, error.error().code(), error.correlationId());
                 yield new ReviewListResult.Refused(error.correlationId(), error.error(), error.attemptsSent());
             }
-            case RequestOutcome.Unknown<ReviewPage> unknown -> {
+            case RequestOutcome.Unknown<JsonNode> unknown -> {
                 log.warn("CP-03 for provider {} got no reply after {} attempts (correlationId {})",
                         provider, unknown.attemptsSent(), unknown.correlationId());
                 yield new ReviewListResult.Unavailable(unknown.correlationId(),
@@ -89,10 +93,17 @@ public class ReviewListClient implements ReviewListSource {
         };
     }
 
-    private ReviewListResult found(String provider, RequestOutcome.Success<ReviewPage> success) {
-        ReviewPage page = success.data();
-        if (page == null) {
+    private ReviewListResult found(String provider, RequestOutcome.Success<JsonNode> success) {
+        if (success.data() == null || success.data().isNull()) {
             return unusable(success.correlationId(), provider, "reply has no data", success.attemptsSent());
+        }
+        // Decoded here rather than by pp-messaging, so a reply that does not fit is logged with its real attempt.
+        ReviewPage page;
+        try {
+            page = CODEC.convert(success.data(), ReviewPage.class);
+        } catch (InvalidEnvelopeException e) {
+            return unusable(success.correlationId(), provider, "reply does not match the CP-03 schema",
+                    success.attemptsSent());
         }
         return page.problem()
                 .<ReviewListResult>map(problem -> unusable(success.correlationId(), provider, problem,

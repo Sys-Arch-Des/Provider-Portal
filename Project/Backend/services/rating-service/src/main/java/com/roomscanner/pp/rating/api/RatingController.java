@@ -15,8 +15,9 @@ import org.springframework.web.bind.annotation.RestController;
  * The provider's own ratings (PP-RATING-S01/M01), reached through the Gateway on {@code /api/v1/ratings/**}.
  *
  * <p>The provider comes only from the {@value #PROVIDER_HEADER} header that the Gateway sets from the sign-in
- * (M2-33a); no query or body parameter can ask for another provider. Reviews and statistics stay at CP: each call asks
- * CP-02 through {@link RatingStatsSource} and returns CP's figures as they are.
+ * (M2-33a); no query or body parameter can ask for another provider. Reviews and statistics stay at CP: the summary
+ * comes from {@link RatingStatsSource}, which answers from the M2-38c cache or asks CP-02, and CP's figures are
+ * returned as they are.
  */
 @RestController
 @RequestMapping("/api/v1/ratings")

@@ -37,10 +37,19 @@ The APIs use `CachedRatingStats` and `LoggedReviewList` in front of the two clie
   `overall_count` are copies for queries.
 - **Failures are never cached.** A refusal or no reply is returned as is (`502` / `503` from the API) and the next
   page load asks CP again. An expired row is not served instead.
+- **One request per provider at a time.** Several misses for the same provider while CP is being asked share that
+  request. A row is stamped with the time the request was made, so a slow older reply never replaces a newer one.
+- **A slow database never holds up CP's replies.** The cache and the log are written on the rating workers, not on
+  pp-messaging's reply listener thread, and Hikari gives up after 2 s (`spring.datasource.hikari.connection-timeout`),
+  so with the Rating database down the summary still returns CP's answer after a few seconds.
 - **Review pages are not cached** (`comments` stays `[]`): CP pages them, and an archived review must disappear at once.
-- **Every request is logged** in `rating_request`: `PENDING` before it is sent, then `SUCCEEDED` or `FAILED` with the
-  number of attempts pp-messaging published (1–4, D1), `replied_at` when CP answered, and `last_error`. The log is for
-  tracing; if the database refuses a row the request still goes to CP.
+- **Every request is logged** in `rating_request`: `PENDING` when it is sent, then `SUCCEEDED` or `FAILED` with the
+  number of attempts pp-messaging published (1–4, D1, also for a reply that does not fit the schema), `replied_at`
+  when CP answered, and `last_error`. The log is for tracing; if the database refuses a row the request still goes to
+  CP. Rows older than `rating.request-log.retention` (`RATING_REQUEST_LOG_RETENTION`, 7 days) are deleted hourly.
+- **D1 and the fake clock.** The cache expiry is tested with a fake clock. pp-messaging's `RequestReplyClient` makes
+  its own timer, so D1 (four attempts, same IDs, stop after a definitive reply) is tested with a 200 ms reply timeout
+  instead (`RatingStatsD1Test`).
 
 ## Review list from CP (CP-03, M2-38b)
 
@@ -60,8 +69,8 @@ never builds a cursor or derives statistics from a page. The provider API on top
 ## Provider rating summary API (M2-51a)
 
 `GET /api/v1/ratings/summary` through the Gateway. The provider comes only from the `X-Provider-Id` header the
-Gateway sets from the sign-in; a query or body cannot pick another provider. Each call asks CP-02 through
-`RatingStatsSource` (`RatingStatsClient`; M2-38c can put its cache behind the same interface).
+Gateway sets from the sign-in; a query or body cannot pick another provider. The figures come from
+`RatingStatsSource`: the M2-38c cache when it has not expired, otherwise CP-02 (see "Cache and request log").
 
 `200` body, CP's figures as sent (same shape as CP's reply, topics in the screen's order):
 
@@ -85,7 +94,7 @@ Gateway sets from the sign-in; a query or body cannot pick another provider. Eac
 | `502` with CP's code (`retryable: false`) | CP refused the request. |
 | `401 UNAUTHORIZED` / `400 VALIDATION_ERROR` | No or invalid `X-Provider-Id`: the request did not come through the Gateway. |
 
-A call can take up to four 5 s attempts (D1); `spring.mvc.async.request-timeout` is 30 s.
+A call that reaches CP can take up to four 5 s attempts (D1); `spring.mvc.async.request-timeout` is 30 s.
 
 ## Run and deploy
 
@@ -118,6 +127,7 @@ It works when the health check returns `{"status":"UP"}`.
 | `RATING_DB_USER` | `rating` | |
 | `RATING_DB_PASSWORD` | (empty) | yes |
 | `RATING_CACHE_TTL` | `10m` | |
+| `RATING_REQUEST_LOG_RETENTION` | `7d` | |
 | `EUREKA_ENABLED` / `EUREKA_URL` | `true` / `http://localhost:8761/eureka/` | `EUREKA_URL` holds the Eureka login |
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | |
 | `SERVER_PORT` | `8087` | |

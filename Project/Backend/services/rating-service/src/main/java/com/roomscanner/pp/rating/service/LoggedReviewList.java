@@ -11,7 +11,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * CP-03 review pages with each request logged in {@code rating_request} (M2-38c). Pages are not cached: CP pages
- * them and an archived review must disappear at once.
+ * them and an archived review must disappear at once. The log is written on the rating workers; the page is returned
+ * as soon as CP answers.
  */
 @Component
 @Primary
@@ -30,14 +31,14 @@ class LoggedReviewList implements ReviewListSource {
         if (limit < 1 || limit > ReviewListClient.MAX_LIMIT) {
             throw new IllegalArgumentException("limit must be 1 to " + ReviewListClient.MAX_LIMIT + ", was " + limit);
         }
-        UUID correlationId = requests.start(providerId, RatingScope.REVIEWS);
-        return cp.fetch(providerId, cursor, limit, correlationId).thenApply(result -> {
+        RatingRequestLog.Entry entry = requests.start(providerId, RatingScope.REVIEWS);
+        return cp.fetch(providerId, cursor, limit, entry.correlationId()).thenApply(result -> {
             switch (result) {
-                case ReviewListResult.Found found -> requests.succeeded(correlationId, found.attempts());
+                case ReviewListResult.Found found -> requests.succeeded(entry, found.attempts());
                 case ReviewListResult.Refused refused ->
-                        requests.failed(correlationId, refused.attempts(), true, refused.error().code());
+                        requests.failed(entry, refused.attempts(), true, refused.error().code());
                 case ReviewListResult.Unavailable unavailable ->
-                        requests.failed(correlationId, unavailable.attempts(), false, unavailable.reason());
+                        requests.failed(entry, unavailable.attempts(), false, unavailable.reason());
             }
             return result;
         });

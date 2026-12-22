@@ -9,7 +9,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.roomscanner.pp.messaging.ReplyError;
+import com.roomscanner.pp.rating.cp.RatingMetric;
 import com.roomscanner.pp.rating.cp.RatingStatistics;
 import com.roomscanner.pp.rating.cp.RatingStatistics.Metric;
 import com.roomscanner.pp.rating.cp.RatingStatistics.PresetOption;
@@ -22,6 +24,10 @@ import com.roomscanner.pp.rating.cp.ReviewListResult;
 import com.roomscanner.pp.rating.cp.ReviewListSource;
 import com.roomscanner.pp.rating.cp.ReviewPage;
 import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.Statement;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -31,10 +37,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -48,10 +58,12 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * M2-38c on a real PostgreSQL with a fake clock and a fake CP: a cached answer sends no request, an expired one asks
- * again, failures are never cached, and every request is logged in rating_request. CP over Kafka is covered by
- * RatingStatsKafkaTest.
+ * again and is replaced, failures are never cached, a slow older reply never replaces a newer one, a database that is
+ * down only costs the cache, and every request is logged in rating_request. CP over Kafka is covered by
+ * RatingStatsKafkaTest; D1 by RatingStatsD1Test.
  */
-@SpringBootTest(properties = {"eureka.client.enabled=false", "pp.messaging.reply-topics=", "rating.cache.ttl=10m"})
+@SpringBootTest(properties = {"eureka.client.enabled=false", "pp.messaging.reply-topics=", "rating.cache.ttl=10m",
+        "spring.datasource.hikari.connection-timeout=1000"})
 @Testcontainers
 class RatingCacheTest {
 
@@ -72,10 +84,20 @@ class RatingCacheTest {
     ReviewListSource reviews;
 
     @Autowired
+    RatingRequestLog requestLog;
+
+    @Autowired
     FakeClock clock;
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    ObjectMapper json;
+
+    @Autowired
+    @Qualifier("ratingWorkers")
+    ExecutorService workers;
 
     private final UUID provider = UUID.randomUUID();
 
@@ -87,14 +109,14 @@ class RatingCacheTest {
     }
 
     @Test
-    void theSummaryApiUsesTheCache() {
+    void theApisUseTheCacheAndTheLog() {
         assertThat(ratings).isInstanceOf(CachedRatingStats.class);
         assertThat(reviews).isInstanceOf(LoggedReviewList.class);
     }
 
     @Test
     void aCachedAnswerSendsNoRequestAndIsExactlyWhatCpSent() throws Exception {
-        answer(new RatingStatsResult.Found("c-1", stats(provider), 1));
+        answer(new RatingStatsResult.Found("c-1", stats(provider, 12), 1));
 
         RatingStatsResult first = ratings.fetch(provider).get(5, TimeUnit.SECONDS);
         clock.advance(Duration.ofMinutes(9));
@@ -104,24 +126,28 @@ class RatingCacheTest {
         assertThat(second).isInstanceOfSatisfying(RatingStatsResult.Found.class, found -> {
             assertThat(found.attempts()).isZero();
             assertThat(found.statistics()).isEqualTo(((RatingStatsResult.Found) first).statistics());
-            assertThat(found.statistics().subcategory(com.roomscanner.pp.rating.cp.RatingMetric.SERVICE)
-                    .orElseThrow().presetOptions().getFirst().percentage()).isEqualByComparingTo("33.3");
-            assertThat(found.statistics().subcategory(com.roomscanner.pp.rating.cp.RatingMetric.ROOM)
-                    .orElseThrow().average()).isNull();
+            assertThat(found.statistics().subcategory(RatingMetric.SERVICE).orElseThrow()
+                    .presetOptions().getFirst().percentage()).isEqualByComparingTo("33.3");
+            assertThat(found.statistics().subcategory(RatingMetric.ROOM).orElseThrow().average()).isNull();
         });
-        assertThat(jdbc.queryForObject("SELECT overall_count FROM provider_rating_cache WHERE provider_id = ?",
-                Integer.class, provider)).isEqualTo(12);
     }
 
     @Test
-    void afterTheTtlCpIsAskedAgain() throws Exception {
-        answer(new RatingStatsResult.Found("c-1", stats(provider), 1));
+    void anExpiredRowIsAskedAgainAndReplacedByTheNewAnswer() throws Exception {
+        answer(new RatingStatsResult.Found("c-1", stats(provider, 12), 1));
+        ratings.fetch(provider).get(5, TimeUnit.SECONDS);
 
-        ratings.fetch(provider).get(5, TimeUnit.SECONDS);
         clock.advance(Duration.ofMinutes(10)); // expires_at is now, so the row is no longer fresh
-        ratings.fetch(provider).get(5, TimeUnit.SECONDS);
+        answer(new RatingStatsResult.Found("c-2", stats(provider, 20), 1));
+        RatingStatsResult refreshed = ratings.fetch(provider).get(5, TimeUnit.SECONDS);
 
         verify(cp, times(2)).fetch(eq(provider), any(UUID.class));
+        assertThat(((RatingStatsResult.Found) refreshed).statistics().overall().count()).isEqualTo(20);
+        assertThat(jdbc.queryForMap("SELECT overall_count, fetched_at FROM provider_rating_cache WHERE provider_id = ?",
+                provider)).containsEntry("overall_count", 20)
+                .containsEntry("fetched_at", Timestamp.from(Instant.parse("2026-12-22T09:10:00Z")));
+        clock.advance(Duration.ofMinutes(9));
+        assertThat(ratings.fetch(provider).get(5, TimeUnit.SECONDS).attempts()).isZero(); // the new row is used
     }
 
     @Test
@@ -146,7 +172,7 @@ class RatingCacheTest {
 
     @Test
     void anExpiredAnswerIsNotServedWhenCpDoesNotReply() throws Exception {
-        answer(new RatingStatsResult.Found("c-1", stats(provider), 1));
+        answer(new RatingStatsResult.Found("c-1", stats(provider, 12), 1));
         ratings.fetch(provider).get(5, TimeUnit.SECONDS);
         clock.advance(Duration.ofMinutes(11));
         answer(new RatingStatsResult.Unavailable("c-2", "CP did not reply after 4 attempts", 4));
@@ -155,18 +181,97 @@ class RatingCacheTest {
     }
 
     @Test
-    void everyRequestIsLoggedWithItsAttemptsAndOutcome() throws Exception {
-        answer(new RatingStatsResult.Found("c-1", stats(provider), 3));
+    void severalMissesForOneProviderShareOneRequest() throws Exception {
+        CompletableFuture<RatingStatsResult> reply = new CompletableFuture<>();
+        when(cp.fetch(eq(provider), any(UUID.class))).thenReturn(reply);
+
+        CompletableFuture<RatingStatsResult> first = ratings.fetch(provider);
+        CompletableFuture<RatingStatsResult> second = ratings.fetch(provider);
+        reply.complete(new RatingStatsResult.Found("c-1", stats(provider, 12), 1));
+
+        assertThat(second.get(5, TimeUnit.SECONDS)).isEqualTo(first.get(5, TimeUnit.SECONDS));
+        verify(cp, times(1)).fetch(eq(provider), any(UUID.class));
+    }
+
+    @Test
+    void aSlowOlderReplyNeverReplacesANewerOne() throws Exception {
+        // Two Rating Service instances: A asks first, B asks a second later, B's answer arrives first.
+        CompletableFuture<RatingStatsResult> slowReplyToA = new CompletableFuture<>();
+        when(cp.fetch(eq(provider), any(UUID.class))).thenReturn(slowReplyToA);
+        CompletableFuture<RatingStatsResult> a = ratings.fetch(provider);
+        clock.advance(Duration.ofSeconds(1));
+        answer(new RatingStatsResult.Found("c-b", stats(provider, 20), 1));
+        CachedRatingStats instanceB = new CachedRatingStats(cp, requestLog, jdbc, json, clock, workers,
+                Duration.ofMinutes(10));
+        instanceB.fetch(provider).get(5, TimeUnit.SECONDS);
+
+        slowReplyToA.complete(new RatingStatsResult.Found("c-a", stats(provider, 12), 1));
+        a.get(5, TimeUnit.SECONDS);
+
+        assertThat(jdbc.queryForObject("SELECT overall_count FROM provider_rating_cache WHERE provider_id = ?",
+                Integer.class, provider)).isEqualTo(20);
+    }
+
+    @Test
+    void aCacheOrLogFailureNeverReachesTheCaller() throws Exception {
+        // CP's figures break the cache's own check (no ratings but an average): the row is refused, the answer is not.
+        RatingStatistics odd = new RatingStatistics(provider.toString(), new Metric(new BigDecimal("4.0"), 0),
+                stats(provider, 0).subcategories());
+        answer(new RatingStatsResult.Found("c-1", odd, 1));
+        assertThat(ratings.fetch(provider).get(5, TimeUnit.SECONDS)).isInstanceOf(RatingStatsResult.Found.class);
+        assertThat(cached()).isZero();
+
+        jdbc.execute("ALTER TABLE rating_request RENAME TO rating_request_hidden");
+        try {
+            clock.advance(Duration.ofMinutes(11));
+            answer(new RatingStatsResult.Found("c-2", stats(provider, 12), 1));
+            assertThat(ratings.fetch(provider).get(5, TimeUnit.SECONDS)).isInstanceOf(RatingStatsResult.Found.class);
+            Thread.sleep(300); // let the failed log writes finish before the table comes back
+        } finally {
+            jdbc.execute("ALTER TABLE rating_request_hidden RENAME TO rating_request");
+        }
+    }
+
+    @Test
+    void withTheRatingDatabaseDownCpsAnswerStillComesBackAndTheReplyThreadIsNotHeld() throws Exception {
+        CompletableFuture<RatingStatsResult> reply = new CompletableFuture<>();
+        when(cp.fetch(eq(provider), any(UUID.class))).thenReturn(reply);
+        CompletableFuture<RatingStatsResult> waiting = ratings.fetch(provider);
+
+        try (Connection admin = adminConnection(); Statement sql = admin.createStatement()) {
+            closeDatabase(sql);
+            try {
+                long start = System.nanoTime();
+                reply.complete(new RatingStatsResult.Found("c-1", stats(provider, 12), 1)); // pp-messaging's thread
+                assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(200));
+                assertThat(waiting.get(10, TimeUnit.SECONDS)).isInstanceOf(RatingStatsResult.Found.class);
+
+                // A new page load with the database down: the cache cannot be read, CP still answers.
+                UUID other = UUID.randomUUID();
+                when(cp.fetch(eq(other), any(UUID.class))).thenReturn(CompletableFuture.completedFuture(
+                        new RatingStatsResult.Found("c-2", stats(other, 3), 1)));
+                assertThat(ratings.fetch(other).get(10, TimeUnit.SECONDS)).isInstanceOf(RatingStatsResult.Found.class);
+            } finally {
+                openDatabase(sql);
+            }
+        }
+    }
+
+    @Test
+    void everyRequestIsLoggedWithTheCorrelationIdSentItsAttemptsAndOutcome() throws Exception {
+        answer(new RatingStatsResult.Found("c-1", stats(provider, 12), 3));
         ratings.fetch(provider).get(5, TimeUnit.SECONDS);
         clock.advance(Duration.ofMinutes(11));
         answer(new RatingStatsResult.Unavailable("c-2", "CP did not reply after 4 attempts", 4));
         ratings.fetch(provider).get(5, TimeUnit.SECONDS);
 
-        List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT scope, status, attempt, replied_at, last_error, provider_platform FROM rating_request
-                WHERE provider_id = ? ORDER BY sent_at
-                """, provider);
-        assertThat(rows).hasSize(2);
+        ArgumentCaptor<UUID> sent = ArgumentCaptor.forClass(UUID.class);
+        verify(cp, times(2)).fetch(eq(provider), sent.capture());
+        List<Map<String, Object>> rows = await(() -> jdbc.queryForList("""
+                SELECT correlation_id, scope, status, attempt, replied_at, last_error, provider_platform
+                FROM rating_request WHERE provider_id = ? AND status <> 'PENDING' ORDER BY sent_at
+                """, provider), 2);
+        assertThat(rows).extracting(row -> row.get("correlation_id")).containsExactlyElementsOf(sent.getAllValues());
         assertThat(rows.get(0)).containsEntry("scope", "STATS").containsEntry("status", "SUCCEEDED")
                 .containsEntry("attempt", 3).containsEntry("provider_platform", "platform-14");
         assertThat(rows.get(0).get("replied_at")).isNotNull();
@@ -176,18 +281,46 @@ class RatingCacheTest {
     }
 
     @Test
-    void reviewPagesAreLoggedButNeverCached() throws Exception {
+    void reviewPagesAreLoggedWithTheirOutcomeButNeverCached() throws Exception {
         when(cpReviews.fetch(eq(provider), isNull(), anyInt(), any(UUID.class))).thenReturn(
                 CompletableFuture.completedFuture(new ReviewListResult.Found("c-1", new ReviewPage(List.of(), null), 1)));
+        when(cpReviews.fetch(eq(provider), eq("stale"), anyInt(), any(UUID.class))).thenReturn(
+                CompletableFuture.completedFuture(new ReviewListResult.Refused("c-2",
+                        new ReplyError("VALIDATION_ERROR", "cursor is not valid", false), 1)));
+        when(cpReviews.fetch(eq(provider), eq("page-2"), anyInt(), any(UUID.class))).thenReturn(
+                CompletableFuture.completedFuture(new ReviewListResult.Unavailable("c-3", "no reply", 4)));
 
         reviews.fetch(provider, null, 10).get(5, TimeUnit.SECONDS);
         reviews.fetch(provider, null, 10).get(5, TimeUnit.SECONDS);
+        reviews.fetch(provider, "stale", 10).get(5, TimeUnit.SECONDS);
+        reviews.fetch(provider, "page-2", 10).get(5, TimeUnit.SECONDS);
 
         verify(cpReviews, times(2)).fetch(eq(provider), isNull(), eq(10), any(UUID.class));
-        assertThat(jdbc.queryForObject(
-                "SELECT count(*) FROM rating_request WHERE provider_id = ? AND scope = 'REVIEWS' AND status = 'SUCCEEDED'",
-                Integer.class, provider)).isEqualTo(2);
+        List<Map<String, Object>> rows = await(() -> jdbc.queryForList("""
+                SELECT status, last_error, replied_at, attempt FROM rating_request
+                WHERE provider_id = ? AND scope = 'REVIEWS' AND status <> 'PENDING'
+                """, provider), 4);
+        assertThat(rows).extracting(row -> row.get("status"))
+                .containsExactlyInAnyOrder("SUCCEEDED", "SUCCEEDED", "FAILED", "FAILED");
+        assertThat(rows).filteredOn(row -> "VALIDATION_ERROR".equals(row.get("last_error")))
+                .singleElement().satisfies(row -> assertThat(row.get("replied_at")).isNotNull());
+        assertThat(rows).filteredOn(row -> "no reply".equals(row.get("last_error")))
+                .singleElement().satisfies(row -> {
+                    assertThat(row.get("replied_at")).isNull();
+                    assertThat(row.get("attempt")).isEqualTo(4);
+                });
         assertThat(cached()).isZero();
+    }
+
+    @Test
+    void logRowsOlderThanTheRetentionAreDeleted() {
+        insertLogRow(clock.instant().minus(Duration.ofDays(8)));
+        insertLogRow(clock.instant().minus(Duration.ofDays(1)));
+
+        requestLog.deleteOldRows();
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM rating_request WHERE provider_id = ?", Integer.class,
+                provider)).isOne();
     }
 
     // ---- Helpers ----
@@ -201,12 +334,48 @@ class RatingCacheTest {
                 Integer.class, provider);
     }
 
+    private void insertLogRow(Instant sentAt) {
+        jdbc.update("""
+                INSERT INTO rating_request (correlation_id, provider_id, provider_platform, scope, status, attempt,
+                                            next_retry_at, sent_at, replied_at)
+                VALUES (?, ?, 'platform-14', 'STATS', 'SUCCEEDED', 1, NULL, ?, ?)
+                """, UUID.randomUUID(), provider, Timestamp.from(sentAt), Timestamp.from(sentAt));
+    }
+
+    /** The log is written on the rating workers, so wait for the expected rows. */
+    private static List<Map<String, Object>> await(Supplier<List<Map<String, Object>>> query, int count)
+            throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        List<Map<String, Object>> rows = query.get();
+        while (rows.size() < count && System.nanoTime() < deadline) {
+            Thread.sleep(50);
+            rows = query.get();
+        }
+        return rows;
+    }
+
+    private static Connection adminConnection() throws Exception {
+        String url = postgres.getJdbcUrl().replace("/" + postgres.getDatabaseName(), "/postgres");
+        return DriverManager.getConnection(url, postgres.getUsername(), postgres.getPassword());
+    }
+
+    private static void closeDatabase(Statement sql) throws Exception {
+        sql.execute("ALTER DATABASE " + postgres.getDatabaseName() + " ALLOW_CONNECTIONS false");
+        sql.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '"
+                + postgres.getDatabaseName() + "' AND pid <> pg_backend_pid()");
+    }
+
+    private static void openDatabase(Statement sql) throws Exception {
+        sql.execute("ALTER DATABASE " + postgres.getDatabaseName() + " ALLOW_CONNECTIONS true");
+    }
+
     /** The CP contract's CP-02 example: Room has no ratings yet. */
-    private static RatingStatistics stats(UUID provider) {
-        return new RatingStatistics(provider.toString(), new Metric(new BigDecimal("4.25"), 12), Map.of(
-                "SERVICE", new Subcategory(new BigDecimal("4.5"), 12, List.of(
-                        new PresetOption("SERVICE_FAST_CHECKIN", "Fast check-in", "POSITIVE", 4, new BigDecimal("33.3")))),
-                "FRIENDLINESS", new Subcategory(new BigDecimal("4.0"), 12, List.of()),
+    private static RatingStatistics stats(UUID provider, int count) {
+        Metric overall = count == 0 ? new Metric(null, 0) : new Metric(new BigDecimal("4.25"), count);
+        return new RatingStatistics(provider.toString(), overall, Map.of(
+                "SERVICE", new Subcategory(new BigDecimal("4.5"), count, List.of(
+                        new PresetOption("svc-high-1", "Quick service", "4-5", 4, new BigDecimal("33.3")))),
+                "FRIENDLINESS", new Subcategory(new BigDecimal("4.0"), count, List.of()),
                 "ROOM", new Subcategory(null, 0, List.of())));
     }
 

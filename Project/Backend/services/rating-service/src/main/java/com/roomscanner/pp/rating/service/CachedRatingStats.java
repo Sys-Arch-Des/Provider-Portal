@@ -15,8 +15,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.ExecutorService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DataAccessException;
@@ -30,14 +34,18 @@ import org.springframework.stereotype.Component;
  * <ul>
  *   <li>A row that has not expired is the answer: no request is sent.</li>
  *   <li>Otherwise PP asks CP (D1 resends in pp-messaging), logs the request in {@code rating_request}, and keeps CP's
- *       answer for {@code rating.cache.ttl} (10 minutes).</li>
+ *       answer for {@code rating.cache.ttl} (10 minutes). Several misses for one provider at the same time share one
+ *       request.</li>
  *   <li>A refusal or no reply is returned as is and is never cached, so a failure is never shown as "no ratings" and
  *       the next page load asks again. An expired row is not served instead: the provider sees "Try again".</li>
  * </ul>
  *
  * <p>CP's whole reply is kept as JSON in {@code statistics}, so the cached answer is exactly what CP sent (averages,
- * counts, preset percentages); {@code overall_average} and {@code overall_count} are copies for queries. The review
- * list is not cached ({@code comments} stays empty): it is paged by CP and must drop an archived review at once.
+ * counts, preset percentages); {@code overall_average} and {@code overall_count} are copies for queries. A row is
+ * stamped with the time the request was made, so a slow older reply never replaces a newer one. The cache is written
+ * on the rating workers, never on pp-messaging's reply listener thread, and a database that cannot be reached only
+ * costs a cache miss (Hikari gives up after {@code spring.datasource.hikari.connection-timeout}, 2 s). The review list
+ * is not cached ({@code comments} stays empty): it is paged by CP and must drop an archived review at once.
  */
 @Component
 @Primary
@@ -50,15 +58,19 @@ class CachedRatingStats implements RatingStatsSource {
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
     private final Clock clock;
+    private final ExecutorService workers;
     private final Duration ttl;
+    private final ConcurrentMap<UUID, CompletableFuture<RatingStatsResult>> inFlight = new ConcurrentHashMap<>();
 
     CachedRatingStats(RatingStatsClient cp, RatingRequestLog requests, JdbcTemplate jdbc, ObjectMapper json,
-                      Clock clock, @Value("${rating.cache.ttl:10m}") Duration ttl) {
+                      Clock clock, @Qualifier("ratingWorkers") ExecutorService workers,
+                      @Value("${rating.cache.ttl:10m}") Duration ttl) {
         this.cp = cp;
         this.requests = requests;
         this.jdbc = jdbc;
         this.json = json;
         this.clock = clock;
+        this.workers = workers;
         this.ttl = ttl;
     }
 
@@ -68,20 +80,44 @@ class CachedRatingStats implements RatingStatsSource {
         if (cached.isPresent()) {
             return CompletableFuture.completedFuture(new RatingStatsResult.Found(null, cached.get(), 0));
         }
-        UUID correlationId = requests.start(providerId, RatingScope.STATS);
-        return cp.fetch(providerId, correlationId).thenApply(result -> {
+        CompletableFuture<RatingStatsResult> mine = new CompletableFuture<>();
+        CompletableFuture<RatingStatsResult> running = inFlight.putIfAbsent(providerId, mine);
+        if (running != null) {
+            return running;
+        }
+        try {
+            ask(providerId).whenComplete((result, failure) -> {
+                inFlight.remove(providerId, mine);
+                if (failure != null) {
+                    mine.completeExceptionally(failure);
+                } else {
+                    mine.complete(result);
+                }
+            });
+        } catch (RuntimeException failure) {
+            inFlight.remove(providerId, mine);
+            throw failure;
+        }
+        return mine;
+    }
+
+    private CompletableFuture<RatingStatsResult> ask(UUID providerId) {
+        Instant askedAt = clock.instant();
+        RatingRequestLog.Entry entry = requests.start(providerId, RatingScope.STATS);
+        // Everything after the reply runs on the rating workers, not on pp-messaging's reply listener thread.
+        return cp.fetch(providerId, entry.correlationId()).thenApplyAsync(result -> {
             switch (result) {
                 case RatingStatsResult.Found found -> {
-                    requests.succeeded(correlationId, found.attempts());
-                    store(providerId, found.statistics());
+                    requests.succeeded(entry, found.attempts());
+                    store(providerId, found.statistics(), askedAt);
                 }
                 case RatingStatsResult.Refused refused ->
-                        requests.failed(correlationId, refused.attempts(), true, refused.error().code());
+                        requests.failed(entry, refused.attempts(), true, refused.error().code());
                 case RatingStatsResult.Unavailable unavailable ->
-                        requests.failed(correlationId, unavailable.attempts(), false, unavailable.reason());
+                        requests.failed(entry, unavailable.attempts(), false, unavailable.reason());
             }
             return result;
-        });
+        }, workers);
     }
 
     /** The cached statistics if they have not expired. A cache that cannot be read is treated as empty. */
@@ -100,9 +136,11 @@ class CachedRatingStats implements RatingStatsSource {
         }
     }
 
-    /** Keeps CP's answer. A newer row is never replaced by an older one; a failed write only costs a cache miss. */
-    private void store(UUID providerId, RatingStatistics statistics) {
-        Instant now = clock.instant();
+    /**
+     * Keeps CP's answer, stamped with the time the request was made: a reply to an older request never replaces the
+     * answer to a newer one. A failed write only costs a cache miss.
+     */
+    private void store(UUID providerId, RatingStatistics statistics, Instant askedAt) {
         try {
             jdbc.update("""
                     INSERT INTO provider_rating_cache (provider_id, overall_average, overall_count, statistics,
@@ -112,9 +150,9 @@ class CachedRatingStats implements RatingStatsSource {
                         SET overall_average = EXCLUDED.overall_average, overall_count = EXCLUDED.overall_count,
                             statistics = EXCLUDED.statistics, fetched_at = EXCLUDED.fetched_at,
                             expires_at = EXCLUDED.expires_at
-                        WHERE provider_rating_cache.fetched_at <= EXCLUDED.fetched_at
+                        WHERE provider_rating_cache.fetched_at < EXCLUDED.fetched_at
                     """, providerId, statistics.overall().average(), statistics.overall().count(),
-                    json.writeValueAsString(statistics), Timestamp.from(now), Timestamp.from(now.plus(ttl)));
+                    json.writeValueAsString(statistics), Timestamp.from(askedAt), Timestamp.from(askedAt.plus(ttl)));
         } catch (DataAccessException | JsonProcessingException e) {
             log.warn("Rating cache not written for provider {}: {}", providerId, e.getClass().getSimpleName());
         }

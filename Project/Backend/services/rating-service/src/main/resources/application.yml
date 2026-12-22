@@ -5,6 +5,10 @@ spring:
     url: ${RATING_DB_URL:jdbc:postgresql://localhost:5432/rating}
     username: ${RATING_DB_USER:rating}
     password: ${RATING_DB_PASSWORD:}
+    hikari:
+      # Give up on an unreachable database after 2 s (Hikari's default is 30 s): the cache and the request log are
+      # only an optimisation, and CP's answer must not wait for them (M2-38c review).
+      connection-timeout: 2000
   jpa:
     open-in-view: false
     hibernate:
@@ -31,6 +35,9 @@ rating:
   cache:
     # How long CP's statistics are kept before PP asks CP again (M2-38c).
     ttl: ${RATING_CACHE_TTL:10m}
+  request-log:
+    # rating_request rows older than this are deleted once an hour.
+    retention: ${RATING_REQUEST_LOG_RETENTION:7d}
   cp:
     # CP's own platform code (PP contract §2, identifier mapping: wire platformId is the originating platform).
     # CP keeps reviews by (platform_id, provider_id), so PP's code here would find no reviews for anyone.
