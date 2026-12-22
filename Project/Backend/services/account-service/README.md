@@ -1,4 +1,4 @@
-# Account Service databases
+# Account Service
 
 Account Service uses one PostgreSQL directory and two shards. It runs Flyway against the three explicit connections at startup. The directory receives the VN to shard 1 and AU to shard 2 mappings. Shard 1 is the default.
 
@@ -43,6 +43,24 @@ docker compose up --build -d account-service
 ```
 
 Use the configured role's existing password when rerunning the bootstrap. Account Service can also connect to independently hosted databases through the `ACCOUNT_DATABASE_DIRECTORY_*`, `ACCOUNT_DATABASE_SHARD1_*`, and `ACCOUNT_DATABASE_SHARD2_*` variables. Each target takes `URL`, `USERNAME`, and `PASSWORD`.
+
+## Local registration and activation
+
+Set `ACCOUNT_REGISTRATION_KEY` in `Project/Infra/.env` to a stable random key generated with `openssl rand -base64 32`. The service uses it to authenticate retries and encrypt activation tokens awaiting delivery. From `Project/Infra`, run `docker compose up -d --build --wait gateway account-service`. MailHog catches SMTP on port 1025 inside Compose and shows the inbox at `http://localhost:8025`. Activation links use the local Gateway port by default. Set `ACCOUNT_ACTIVATION_BASE_URL` to the public HTTPS Gateway address when using a different environment.
+
+Send requests to the Gateway.
+
+| Request | Body and headers | Result |
+| --- | --- | --- |
+| `POST /api/account/register` | JSON with `companyName`, `address`, `countryOfResidence` (ISO alpha-2), `email`, `phone` (with `+` and calling code), `password`, and `confirmPassword`. Set `Idempotency-Key` to a random UUID v4 and reuse it for retries of the same form. | `202` with `accountId` and `status`. The account initially has status `PENDING_ACTIVATION`. |
+| `POST /api/account/activate` | JSON with `accountId`, `version`, and `token` from the email link. For manual testing, open the link from MailHog and select **Activate account**. | `200` with status `ACTIVE` or `ALREADY_ACTIVE`. An expired link returns `410`. The browser confirmation page offers a resend when the link has expired. |
+| `POST /api/account/resend-activation` | JSON with `accountId` and either the original `registrationKey` or the email's `version` and `token`. Send a new UUID v4 `Idempotency-Key` for each resend and keep it on retries. | `202` with `status` and `sendId`. A still-valid link can be sent again. An expired link is replaced. New resends within one minute return `429`. |
+
+Validation returns `400` with `{ "error": { "code", "message", "retryable", "fieldErrors": [{ "field", "message" }] } }`. An email or phone already claimed in the directory returns `409` with the field in conflict.
+
+The directory commits the identifier reservations and shard placement first. The shard commits the pending account, the registration outcome, and the queued email together. A retry can finish the same placement if a write is interrupted. Every minute a recovery task checks local reservations at least 15 minutes old. A committed shard account completes its directory placement. A cancellation recorded on the shard releases the email and phone and fences delayed creates. If a shard is unreachable, its reservations remain in place for a later run. A retry of a cancelled attempt returns `409 REGISTRATION_ATTEMPT_EXPIRED`. Use a new key to start again.
+
+If SMTP fails, the API returns a retryable `503`. Retrying the same request reuses the queued challenge. The recovery task also processes pending initial emails for placed accounts while the link remains valid, up to three total send attempts. An ambiguous SMTP result can deliver the same link twice. The link requires confirmation, expires after 24 hours, and activates the account once.
 
 ## Local verification
 

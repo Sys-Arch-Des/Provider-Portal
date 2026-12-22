@@ -110,6 +110,12 @@ class QuoteContractTest extends BookingDatabasesTestSupport {
     }
 
     @Test
+    void aStayLongerThanThirtyNightsIsAValidationErrorAndDoesNotConsumeTheKey() {
+        assertFinalError(REQUEST.replace("2027-01-12", "2027-02-10"), "VALIDATION_ERROR");
+        assertFinalError(REQUEST, "ROOM_NOT_FOUND");
+    }
+
+    @Test
     void nonStringIdentityAndArrayDatesCannotClaimTheKey() {
         assertFinalError(REQUEST.replace("\"c-9\"", "9"), "VALIDATION_ERROR");
         assertFinalError(REQUEST.replace("\"2027-01-10\"", "[2027,1,10]"), "VALIDATION_ERROR");

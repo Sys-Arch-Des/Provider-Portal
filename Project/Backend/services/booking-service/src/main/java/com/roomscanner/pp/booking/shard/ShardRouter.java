@@ -22,12 +22,20 @@ public class ShardRouter {
 
     /** PP-08 carries only roomId: room_locator gives the branch, branch_shard_map gives the shard. */
     public ShardId shardForRoom(UUID roomId) {
-        return findShard("""
-                SELECT m.shard_id
+        return routeForRoom(roomId).shard();
+    }
+
+    public record RoomRoute(ShardId shard, long sourceVersion) {}
+
+    /** Read the expected snapshot version in the same directory lookup as the shard. */
+    public RoomRoute routeForRoom(UUID roomId) {
+        return directory().query("""
+                SELECT m.shard_id, r.source_version
                 FROM room_locator r
                 JOIN branch_shard_map m ON m.branch_id = r.branch_id
                 WHERE r.room_id = ?
-                """, roomId)
+                """, (row, index) -> new RoomRoute(configured(new ShardId(row.getShort("shard_id"))),
+                        row.getLong("source_version")), roomId).stream().findFirst()
                 .orElseThrow(() -> new UnknownRoomException(roomId));
     }
 

@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.HexFormat;
 import java.util.UUID;
 
@@ -11,10 +12,14 @@ import java.util.UUID;
 public record QuoteRequest(String quoteRequestId, String customerId, String platformId, String roomId,
                            LocalDate checkIn, LocalDate checkOut, int quantity, int adults, int children) {
 
+    /** Longest stay PP quotes (PP contract D25). A hold locks one inventory row per night in one transaction. */
+    static final int MAX_NIGHTS = 30;
+
     public QuoteRequest {
         if (invalidId(quoteRequestId, 128) || invalidId(customerId, 128) || invalidId(platformId, 64)
                 || roomId == null || roomId.isBlank() || checkIn == null || checkOut == null
-                || !checkOut.isAfter(checkIn) || quantity < 1 || adults < 1 || children < 0) {
+                || !checkOut.isAfter(checkIn) || ChronoUnit.DAYS.between(checkIn, checkOut) > MAX_NIGHTS
+                || quantity < 1 || adults < 1 || children < 0) {
             throw new IllegalArgumentException("Invalid PP-08 identity or stay");
         }
     }
