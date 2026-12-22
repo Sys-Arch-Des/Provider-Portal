@@ -7,6 +7,9 @@ import com.roomscanner.pp.messaging.EnvelopeCodec;
 import com.roomscanner.pp.messaging.MessageEnvelope;
 import java.util.List;
 import java.util.Map;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.Statement;
 import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
@@ -29,6 +32,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -51,7 +55,9 @@ import org.testcontainers.kafka.KafkaContainer;
         "eureka.client.enabled=false",
         "discount.responder.enabled=false",
         "discount.room-events.retry.initial=20ms",
-        "discount.room-events.retry.max=100ms"
+        "discount.room-events.retry.max=100ms",
+        // A refused connection fails after 1 s instead of Hikari's default 30 s, so the outage test stays short.
+        "spring.datasource.hikari.connection-timeout=1000"
 })
 @Testcontainers
 class RoomEventsKafkaTest {
@@ -92,6 +98,7 @@ class RoomEventsKafkaTest {
     @BeforeEach
     void reset() {
         faults.outagesLeft.set(0);
+        faults.killsLeft.set(0);
         faults.brokenRooms.clear();
         faults.attempts.clear();
     }
@@ -111,6 +118,37 @@ class RoomEventsKafkaTest {
 
         awaitOwner(room, owner);
         assertThat(faults.attempts.get(room).get()).isEqualTo(16); // 15 failed, then written
+    }
+
+    @Test
+    void aConnectionLostInTheMiddleOfAnEventIsRetried() throws Exception {
+        UUID room = UUID.randomUUID();
+        UUID owner = UUID.randomUUID();
+        faults.killsLeft.set(3);
+
+        send(room.toString(), roomEvent("room.upserted", room, owner, 1));
+
+        awaitOwner(room, owner);
+        assertThat(faults.attempts.get(room).get()).isEqualTo(4); // 3 connections lost, then written
+    }
+
+    @Test
+    void aDatabaseThatRefusesConnectionsIsRetriedUntilItIsBack() throws Exception {
+        UUID room = UUID.randomUUID();
+        UUID owner = UUID.randomUUID();
+        try (Connection admin = adminConnection(); Statement sql = admin.createStatement()) {
+            sql.execute("ALTER DATABASE " + postgres.getDatabaseName() + " ALLOW_CONNECTIONS false");
+            sql.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '"
+                    + postgres.getDatabaseName() + "' AND pid <> pg_backend_pid()");
+            try {
+                send(room.toString(), roomEvent("room.upserted", room, owner, 1));
+                Thread.sleep(3_000); // the listener keeps failing to open a transaction
+            } finally {
+                sql.execute("ALTER DATABASE " + postgres.getDatabaseName() + " ALLOW_CONNECTIONS true");
+            }
+        }
+
+        awaitOwner(room, owner);
     }
 
     @Test
@@ -148,6 +186,12 @@ class RoomEventsKafkaTest {
 
     // ---- Helpers ----
 
+    /** A superuser connection to the maintenance database, so the test database can be closed and reopened. */
+    private static Connection adminConnection() throws Exception {
+        String url = postgres.getJdbcUrl().replace("/" + postgres.getDatabaseName(), "/postgres");
+        return DriverManager.getConnection(url, postgres.getUsername(), postgres.getPassword());
+    }
+
     private static String roomEvent(String type, UUID room, UUID owner, long version) {
         return new EnvelopeCodec().encode(MessageEnvelope.event(type, Map.of(
                 "roomId", room.toString(), "providerId", owner.toString(), "branchId", UUID.randomUUID().toString(),
@@ -171,8 +215,12 @@ class RoomEventsKafkaTest {
     private void awaitOwner(UUID room, UUID expected) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         while (System.nanoTime() < deadline) {
-            if (ownerOf(room).equals(List.of(expected))) {
-                return;
+            try {
+                if (ownerOf(room).equals(List.of(expected))) {
+                    return;
+                }
+            } catch (DataAccessException e) {
+                // Just after the database reopens, Hikari can still be backing off before its next connection.
             }
             Thread.sleep(100);
         }
@@ -185,15 +233,19 @@ class RoomEventsKafkaTest {
         final AtomicInteger outagesLeft = new AtomicInteger();
         final Set<UUID> brokenRooms = ConcurrentHashMap.newKeySet();
         final Map<UUID, AtomicInteger> attempts = new ConcurrentHashMap<>();
+        /** Real connection losses: the backend serving the event's transaction is terminated inside it. */
+        final AtomicInteger killsLeft = new AtomicInteger();
     }
 
     /** {@link RoomOwners} that fails like a database outage, or like a bug for some rooms, before writing. */
     static class FlakyRoomOwners extends RoomOwners {
 
         private final Faults faults;
+        private final JdbcTemplate jdbc;
 
         FlakyRoomOwners(JdbcTemplate jdbc, RoomPolicyRepository policies, Faults faults) {
             super(jdbc, policies);
+            this.jdbc = jdbc;
             this.faults = faults;
         }
 
@@ -202,6 +254,11 @@ class RoomEventsKafkaTest {
             faults.attempts.computeIfAbsent(roomId, id -> new AtomicInteger()).incrementAndGet();
             if (faults.outagesLeft.getAndUpdate(left -> Math.max(0, left - 1)) > 0) {
                 throw new CannotGetJdbcConnectionException("simulated outage");
+            }
+            if (faults.killsLeft.getAndUpdate(left -> Math.max(0, left - 1)) > 0) {
+                // As in the #189 review: the connection dies mid-transaction, so the rollback fails too and Spring
+                // reports JpaSystemException ("Application exception overridden by rollback exception").
+                jdbc.queryForObject("SELECT pg_terminate_backend(pg_backend_pid())", Boolean.class);
             }
             if (faults.brokenRooms.contains(roomId)) {
                 throw new IllegalStateException("simulated bug");

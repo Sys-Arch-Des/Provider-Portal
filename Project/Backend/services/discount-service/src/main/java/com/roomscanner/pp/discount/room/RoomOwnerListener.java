@@ -14,8 +14,9 @@ import org.springframework.stereotype.Component;
  * Reads {@code room.upserted} events on {@code pp.room.events} and keeps {@link RoomOwners} up to date (#106).
  * Its own consumer group reads from the earliest offset, so rooms published before Discount started are known too.
  * Other event types are skipped. A message that is not a valid envelope or lacks a field is logged and dropped, so
- * one bad message cannot block the partition. A database error propagates to {@link RoomEventErrorHandling}, which
- * retries an outage without a limit and skips anything else.
+ * one bad message cannot block the partition. A failure while applying the event that {@link DatabaseOutage} sees as
+ * an outage is rethrown as {@link RoomEventOutage}, which {@link RoomEventErrorHandling} retries without a limit;
+ * anything else is skipped there.
  */
 @Component
 @ConditionalOnProperty(name = "discount.room-events.enabled", havingValue = "true", matchIfMissing = true)
@@ -45,6 +46,13 @@ class RoomOwnerListener {
             log.warn("Dropped a message on pp.room.events: {}", e.getMessage());
             return;
         }
-        owners.apply(event.roomId(), event.providerId(), event.sourceVersion());
+        try {
+            owners.apply(event.roomId(), event.providerId(), event.sourceVersion());
+        } catch (RuntimeException failure) {
+            if (DatabaseOutage.isOutage(failure)) {
+                throw new RoomEventOutage(failure);
+            }
+            throw failure;
+        }
     }
 }
