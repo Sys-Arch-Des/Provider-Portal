@@ -28,6 +28,9 @@ pp:
     reply-topics: rs.cp.rating.response
 
 rating:
+  cache:
+    # How long CP's statistics are kept before PP asks CP again (M2-38c).
+    ttl: ${RATING_CACHE_TTL:10m}
   cp:
     # CP's own platform code (PP contract §2, identifier mapping: wire platformId is the originating platform).
     # CP keeps reviews by (platform_id, provider_id), so PP's code here would find no reviews for anyone.

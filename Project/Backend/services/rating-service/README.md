@@ -25,8 +25,22 @@ metrics (`OVERALL`, `SERVICE`, `FRIENDLINESS`, `ROOM`). The reply comes back on 
 | `Refused` | CP answered with a final error (`retryable: false`). |
 | `Unavailable` (`TEMPORARILY_UNAVAILABLE`) | No reply after the D1 resends (first send plus three, 5 s each, same `correlationId`), a retryable error from CP, or a reply for another provider, without a requested metric or not matching the schema. Never shown as "no ratings": the page offers "Try again". |
 
-`pp-messaging` matches the reply by `correlationId` and reply type and drops late duplicates. Caching the reply
-in `provider_rating_cache` and logging the request in `rating_request` come with M2-38c.
+`pp-messaging` matches the reply by `correlationId` and reply type and drops late duplicates.
+
+## Cache and request log (M2-38c)
+
+The APIs use `CachedRatingStats` and `LoggedReviewList` in front of the two clients:
+
+- **Statistics are cached** in `provider_rating_cache` for `rating.cache.ttl` (`RATING_CACHE_TTL`, default 10 minutes).
+  A row that has not expired is the answer and no request is sent; after `expires_at` PP asks CP again. CP's whole
+  reply is kept as JSON in `statistics`, so a cached answer is exactly what CP sent; `overall_average` and
+  `overall_count` are copies for queries.
+- **Failures are never cached.** A refusal or no reply is returned as is (`502` / `503` from the API) and the next
+  page load asks CP again. An expired row is not served instead.
+- **Review pages are not cached** (`comments` stays `[]`): CP pages them, and an archived review must disappear at once.
+- **Every request is logged** in `rating_request`: `PENDING` before it is sent, then `SUCCEEDED` or `FAILED` with the
+  number of attempts pp-messaging published (1–4, D1), `replied_at` when CP answered, and `last_error`. The log is for
+  tracing; if the database refuses a row the request still goes to CP.
 
 ## Review list from CP (CP-03, M2-38b)
 
@@ -103,6 +117,7 @@ It works when the health check returns `{"status":"UP"}`.
 | `RATING_DB_URL` | `jdbc:postgresql://localhost:5432/rating` | |
 | `RATING_DB_USER` | `rating` | |
 | `RATING_DB_PASSWORD` | (empty) | yes |
+| `RATING_CACHE_TTL` | `10m` | |
 | `EUREKA_ENABLED` / `EUREKA_URL` | `true` / `http://localhost:8761/eureka/` | `EUREKA_URL` holds the Eureka login |
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | |
 | `SERVER_PORT` | `8087` | |

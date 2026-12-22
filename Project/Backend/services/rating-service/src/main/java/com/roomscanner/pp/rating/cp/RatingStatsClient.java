@@ -66,7 +66,7 @@ public class RatingStatsClient implements RatingStatsSource {
                         correlation)
                 .handle((outcome, failure) -> failure == null
                         ? resultOf(provider, outcome)
-                        : unusable(correlation, provider, "reply does not match the CP-02 schema: " + failure));
+                        : unusable(correlation, provider, "reply does not match the CP-02 schema: " + failure, 1));
     }
 
     private RatingStatsResult resultOf(String provider, RequestOutcome<RatingStatistics> outcome) {
@@ -77,18 +77,18 @@ public class RatingStatsClient implements RatingStatsSource {
                 log.warn("CP-02 for provider {} answered {} (retryable) (correlationId {})",
                         provider, error.error().code(), error.correlationId());
                 yield new RatingStatsResult.Unavailable(error.correlationId(),
-                        "CP answered " + error.error().code() + ", retryable");
+                        "CP answered " + error.error().code() + ", retryable", error.attemptsSent());
             }
             case RequestOutcome.ErrorReply<RatingStatistics> error -> {
                 log.info("CP-02 for provider {} refused with {} (correlationId {})",
                         provider, error.error().code(), error.correlationId());
-                yield new RatingStatsResult.Refused(error.correlationId(), error.error());
+                yield new RatingStatsResult.Refused(error.correlationId(), error.error(), error.attemptsSent());
             }
             case RequestOutcome.Unknown<RatingStatistics> unknown -> {
                 log.warn("CP-02 for provider {} got no reply after {} attempts (correlationId {})",
                         provider, unknown.attemptsSent(), unknown.correlationId());
                 yield new RatingStatsResult.Unavailable(unknown.correlationId(),
-                        "CP did not reply after " + unknown.attemptsSent() + " attempts");
+                        "CP did not reply after " + unknown.attemptsSent() + " attempts", unknown.attemptsSent());
             }
         };
     }
@@ -96,15 +96,16 @@ public class RatingStatsClient implements RatingStatsSource {
     private RatingStatsResult found(String provider, RequestOutcome.Success<RatingStatistics> success) {
         RatingStatistics statistics = success.data();
         if (statistics == null) {
-            return unusable(success.correlationId(), provider, "reply has no data");
+            return unusable(success.correlationId(), provider, "reply has no data", success.attemptsSent());
         }
         return statistics.problemFor(provider, ALL_METRICS)
-                .<RatingStatsResult>map(problem -> unusable(success.correlationId(), provider, problem))
-                .orElseGet(() -> new RatingStatsResult.Found(success.correlationId(), statistics));
+                .<RatingStatsResult>map(problem -> unusable(success.correlationId(), provider, problem,
+                        success.attemptsSent()))
+                .orElseGet(() -> new RatingStatsResult.Found(success.correlationId(), statistics, success.attemptsSent()));
     }
 
-    private static RatingStatsResult unusable(String correlationId, String provider, String reason) {
+    private static RatingStatsResult unusable(String correlationId, String provider, String reason, int attempts) {
         log.warn("CP-02 reply for provider {} not used: {} (correlationId {})", provider, reason, correlationId);
-        return new RatingStatsResult.Unavailable(correlationId, reason);
+        return new RatingStatsResult.Unavailable(correlationId, reason, attempts);
     }
 }

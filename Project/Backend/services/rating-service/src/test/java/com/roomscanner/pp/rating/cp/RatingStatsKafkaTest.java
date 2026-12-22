@@ -96,6 +96,10 @@ class RatingStatsKafkaTest {
     @Autowired
     ReviewListClient reviews;
 
+    /** What the summary API uses: the M2-38c cache in front of RatingStatsClient. */
+    @Autowired
+    RatingStatsSource cachedRatings;
+
     private final UUID provider = UUID.randomUUID();
 
     @Test
@@ -171,6 +175,24 @@ class RatingStatsKafkaTest {
         assertThat(result).isInstanceOf(ReviewListResult.Unavailable.class);
         assertThat(cp.requestsFor(correlationId.toString(), 2))
                 .extracting(attempt -> cp.codec.decode(attempt.value()).attempt()).containsExactly(1, 2);
+    }
+
+    @Test
+    void aCachedAnswerSendsNothingOverKafka() throws Exception {
+        cp.answer = request -> RatingStatsClientTest.statistics(provider);
+
+        RatingStatsResult first = cachedRatings.fetch(provider).get(20, TimeUnit.SECONDS);
+        RatingStatsResult second = cachedRatings.fetch(provider).get(20, TimeUnit.SECONDS);
+
+        assertThat(first).isInstanceOf(RatingStatsResult.Found.class);
+        assertThat(first.attempts()).isOne();
+        cp.requestsFor(first.correlationId(), 1);
+        assertThat(second).isInstanceOfSatisfying(RatingStatsResult.Found.class, found -> {
+            assertThat(found.attempts()).isZero();
+            assertThat(found.statistics()).isEqualTo(((RatingStatsResult.Found) first).statistics());
+        });
+        Thread.sleep(1_000); // anything sent for the second call would have reached CP by now
+        assertThat(cp.received).noneMatch(record -> provider.toString().equals(record.key()));
     }
 
     /** Plays CP: reads every CP-02 and CP-03 request and, if {@link #answer} gives data, replies with it. */

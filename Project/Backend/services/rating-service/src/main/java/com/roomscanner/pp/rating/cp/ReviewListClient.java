@@ -63,7 +63,7 @@ public class ReviewListClient implements ReviewListSource {
         return requests.request(KafkaOperations.CP_03_REVIEW_LIST, provider, request, ReviewPage.class, correlation)
                 .handle((outcome, failure) -> failure == null
                         ? resultOf(provider, outcome)
-                        : unusable(correlation, provider, "reply does not match the CP-03 schema: " + failure));
+                        : unusable(correlation, provider, "reply does not match the CP-03 schema: " + failure, 1));
     }
 
     private ReviewListResult resultOf(String provider, RequestOutcome<ReviewPage> outcome) {
@@ -73,18 +73,18 @@ public class ReviewListClient implements ReviewListSource {
                 log.warn("CP-03 for provider {} answered {} (retryable) (correlationId {})",
                         provider, error.error().code(), error.correlationId());
                 yield new ReviewListResult.Unavailable(error.correlationId(),
-                        "CP answered " + error.error().code() + ", retryable");
+                        "CP answered " + error.error().code() + ", retryable", error.attemptsSent());
             }
             case RequestOutcome.ErrorReply<ReviewPage> error -> {
                 log.info("CP-03 for provider {} refused with {} (correlationId {})",
                         provider, error.error().code(), error.correlationId());
-                yield new ReviewListResult.Refused(error.correlationId(), error.error());
+                yield new ReviewListResult.Refused(error.correlationId(), error.error(), error.attemptsSent());
             }
             case RequestOutcome.Unknown<ReviewPage> unknown -> {
                 log.warn("CP-03 for provider {} got no reply after {} attempts (correlationId {})",
                         provider, unknown.attemptsSent(), unknown.correlationId());
                 yield new ReviewListResult.Unavailable(unknown.correlationId(),
-                        "CP did not reply after " + unknown.attemptsSent() + " attempts");
+                        "CP did not reply after " + unknown.attemptsSent() + " attempts", unknown.attemptsSent());
             }
         };
     }
@@ -92,15 +92,16 @@ public class ReviewListClient implements ReviewListSource {
     private ReviewListResult found(String provider, RequestOutcome.Success<ReviewPage> success) {
         ReviewPage page = success.data();
         if (page == null) {
-            return unusable(success.correlationId(), provider, "reply has no data");
+            return unusable(success.correlationId(), provider, "reply has no data", success.attemptsSent());
         }
         return page.problem()
-                .<ReviewListResult>map(problem -> unusable(success.correlationId(), provider, problem))
-                .orElseGet(() -> new ReviewListResult.Found(success.correlationId(), page));
+                .<ReviewListResult>map(problem -> unusable(success.correlationId(), provider, problem,
+                        success.attemptsSent()))
+                .orElseGet(() -> new ReviewListResult.Found(success.correlationId(), page, success.attemptsSent()));
     }
 
-    private static ReviewListResult unusable(String correlationId, String provider, String reason) {
+    private static ReviewListResult unusable(String correlationId, String provider, String reason, int attempts) {
         log.warn("CP-03 reply for provider {} not used: {} (correlationId {})", provider, reason, correlationId);
-        return new ReviewListResult.Unavailable(correlationId, reason);
+        return new ReviewListResult.Unavailable(correlationId, reason, attempts);
     }
 }
