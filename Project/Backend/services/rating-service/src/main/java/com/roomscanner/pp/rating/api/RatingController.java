@@ -8,6 +8,8 @@ import com.roomscanner.pp.rating.cp.ReviewListResult;
 import com.roomscanner.pp.rating.cp.ReviewListSource;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,6 +31,14 @@ public class RatingController {
 
     static final String PROVIDER_HEADER = "X-Provider-Id";
 
+    /** PP's own words for a CP refusal. CP's message is CP's internal text: it is logged, never sent to the browser. */
+    static final String RATINGS_REFUSED = "The Customer Portal refused the request for ratings";
+    static final String REVIEWS_REFUSED = "The Customer Portal refused the request for reviews";
+    static final String RATINGS_UNAVAILABLE = "Ratings could not be loaded from the Customer Portal; try again";
+    static final String REVIEWS_UNAVAILABLE = "Reviews could not be loaded from the Customer Portal; try again";
+
+    private static final Logger log = LoggerFactory.getLogger(RatingController.class);
+
     /** CP's cursors are opaque but short; a longer one cannot be CP's and is refused before CP is asked. */
     static final int MAX_CURSOR_LENGTH = 512;
 
@@ -46,7 +56,8 @@ public class RatingController {
      * <ul>
      *   <li>{@code 503 TEMPORARILY_UNAVAILABLE} ({@code retryable: true}): CP did not answer after the D1 resends,
      *       answered with a retryable error, or sent a reply that does not fit the request;</li>
-     *   <li>{@code 502} with CP's own code ({@code retryable: false}): CP refused the request.</li>
+     *   <li>{@code 502} with CP's own code and PP's message ({@code retryable: false}): CP refused the request; CP's
+     *       message is only logged.</li>
      * </ul>
      */
     @GetMapping("/summary")
@@ -63,7 +74,8 @@ public class RatingController {
      *   <li>{@code 400 VALIDATION_ERROR}: a limit outside 1 to 50, a cursor longer than CP's, or CP refusing the cursor
      *       or limit (for example a cursor from an older list);</li>
      *   <li>{@code 503 TEMPORARILY_UNAVAILABLE}: CP did not answer after the D1 resends or sent an unusable page;</li>
-     *   <li>{@code 502} with CP's code: any other refusal (for example {@code REVIEW_TOO_LARGE}).</li>
+     *   <li>{@code 502} with CP's code and PP's message: any other refusal (for example {@code REVIEW_TOO_LARGE});
+     *       CP's message is only logged.</li>
      * </ul>
      * A failure is never shown as an empty list.
      */
@@ -85,12 +97,16 @@ public class RatingController {
         return switch (result) {
             case ReviewListResult.Found found -> ResponseEntity.ok(ReviewListResponse.from(found.page()));
             case ReviewListResult.Unavailable unavailable -> ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                    .body(ErrorResponse.of(unavailable.code().name(),
-                            "Reviews could not be loaded from the Customer Portal; try again", true));
-            case ReviewListResult.Refused refused when ErrorCode.VALIDATION_ERROR.name().equals(refused.error().code()) ->
-                    badRequest("The Customer Portal did not accept this cursor or limit");
-            case ReviewListResult.Refused refused -> ResponseEntity.status(HttpStatus.BAD_GATEWAY)
-                    .body(ErrorResponse.of(refused.error().code(), refused.error().message(), false));
+                    .body(ErrorResponse.of(unavailable.code().name(), REVIEWS_UNAVAILABLE, true));
+            case ReviewListResult.Refused refused when ErrorCode.VALIDATION_ERROR.name().equals(refused.error().code()) -> {
+                logRefusal("CP-03", refused.correlationId(), refused.error().code(), refused.error().message());
+                yield badRequest("The Customer Portal did not accept this cursor or limit");
+            }
+            case ReviewListResult.Refused refused -> {
+                logRefusal("CP-03", refused.correlationId(), refused.error().code(), refused.error().message());
+                yield ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                        .body(ErrorResponse.of(refused.error().code(), REVIEWS_REFUSED, false));
+            }
         };
     }
 
@@ -109,10 +125,16 @@ public class RatingController {
         return switch (result) {
             case RatingStatsResult.Found found -> ResponseEntity.ok(RatingSummaryResponse.from(found.statistics()));
             case RatingStatsResult.Unavailable unavailable -> ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                    .body(ErrorResponse.of(unavailable.code().name(),
-                            "Ratings could not be loaded from the Customer Portal; try again", true));
-            case RatingStatsResult.Refused refused -> ResponseEntity.status(HttpStatus.BAD_GATEWAY)
-                    .body(ErrorResponse.of(refused.error().code(), refused.error().message(), false));
+                    .body(ErrorResponse.of(unavailable.code().name(), RATINGS_UNAVAILABLE, true));
+            case RatingStatsResult.Refused refused -> {
+                logRefusal("CP-02", refused.correlationId(), refused.error().code(), refused.error().message());
+                yield ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                        .body(ErrorResponse.of(refused.error().code(), RATINGS_REFUSED, false));
+            }
         };
+    }
+
+    private static void logRefusal(String operation, String correlationId, String code, String cpMessage) {
+        log.info("{} refused with {}: {} (correlationId {})", operation, code, cpMessage, correlationId);
     }
 }

@@ -3,6 +3,7 @@ package com.roomscanner.pp.rating.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -63,7 +64,10 @@ class ReviewListApiTest {
     @BeforeEach
     void reset() {
         cp.pages.clear();
+        cp.refusals.clear();
         cp.asked.clear();
+        cp.closed = false;
+        cp.never = false;
     }
 
     @Test
@@ -130,23 +134,67 @@ class ReviewListApiTest {
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.error.code").value("TEMPORARILY_UNAVAILABLE"))
                 .andExpect(jsonPath("$.error.retryable").value(true))
+                .andExpect(jsonPath("$.error.message").value(RatingController.REVIEWS_UNAVAILABLE))
                 .andExpect(jsonPath("$.items").doesNotExist());
     }
 
     @Test
-    void cpRefusingTheCursorIsA400AndAnyOtherRefusalA502() throws Exception {
-        cp.refusals.put(providerA + "|stale", new ReplyError("VALIDATION_ERROR", "cursor is not valid", false));
-        cp.refusals.put(providerA + "|null", new ReplyError("REVIEW_TOO_LARGE", "page too large", false));
+    void cpRefusingTheCursorIsA400AndAnyOtherRefusalA502WithPpsOwnMessages() throws Exception {
+        cp.refusals.put(providerA + "|stale", new ReplyError("VALIDATION_ERROR", "shard 3 cursor decode failed", false));
+        cp.refusals.put(providerA + "|null", new ReplyError("REVIEW_TOO_LARGE", "page exceeds 1 MB on shard 3", false));
 
         reviews(get(REVIEWS).param("cursor", "stale").header("X-Provider-Id", providerA))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.error.message").value("The Customer Portal did not accept this cursor or limit"))
                 .andExpect(jsonPath("$.items").doesNotExist());
         reviews(get(REVIEWS).header("X-Provider-Id", providerA))
                 .andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.error.code").value("REVIEW_TOO_LARGE"))
+                .andExpect(jsonPath("$.error.message").value(RatingController.REVIEWS_REFUSED))
                 .andExpect(jsonPath("$.error.retryable").value(false))
-                .andExpect(jsonPath("$.items").doesNotExist());
+                .andExpect(jsonPath("$.items").doesNotExist())
+                // CP's internal text is logged, never sent to the browser.
+                .andExpect(content().string(not(containsString("shard 3"))));
+    }
+
+    @Test
+    void aBlankCursorIsRefusedAndA512CharacterCursorStillGoesToCp() throws Exception {
+        String longest = "c".repeat(RatingController.MAX_CURSOR_LENGTH);
+        cp.pages.put(providerA + "|" + longest, page(List.of(), null));
+
+        mvc.perform(get(REVIEWS).param("cursor", "   ").header("X-Provider-Id", providerA))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"));
+        reviews(get(REVIEWS).param("cursor", longest).header("X-Provider-Id", providerA))
+                .andExpect(status().isOk());
+        assertThat(cp.asked).extracting(Asked::cursor).containsExactly(longest);
+    }
+
+    @Test
+    void aClosedClientIsA503ThatSaysReviews() throws Exception {
+        cp.closed = true;
+
+        mvc.perform(get(REVIEWS).header("X-Provider-Id", providerA))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error.code").value("TEMPORARILY_UNAVAILABLE"))
+                .andExpect(jsonPath("$.error.message").value(RatingController.REVIEWS_UNAVAILABLE))
+                .andExpect(jsonPath("$.error.retryable").value(true));
+    }
+
+    @Test
+    void aRequestThatOutlivesTheAsyncTimeoutIsA503ThatSaysReviews() throws Exception {
+        cp.never = true;
+
+        MvcResult started = mvc.perform(get(REVIEWS).header("X-Provider-Id", providerA))
+                .andExpect(request().asyncStarted()).andReturn();
+        RatingControllerTest.timeOut(started);
+
+        mvc.perform(asyncDispatch(started))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error.code").value("TEMPORARILY_UNAVAILABLE"))
+                .andExpect(jsonPath("$.error.message").value(RatingController.REVIEWS_UNAVAILABLE))
+                .andExpect(jsonPath("$.error.retryable").value(true));
     }
 
     @Test
@@ -188,10 +236,18 @@ class ReviewListApiTest {
         final Map<String, ReviewPage> pages = new ConcurrentHashMap<>();
         final Map<String, ReplyError> refusals = new ConcurrentHashMap<>();
         final List<Asked> asked = new CopyOnWriteArrayList<>();
+        volatile boolean closed;
+        volatile boolean never;
 
         @Override
         public CompletableFuture<ReviewListResult> fetch(UUID providerId, String cursor, int limit) {
+            if (closed) {
+                throw new IllegalStateException("client closed");
+            }
             asked.add(new Asked(providerId, cursor, limit));
+            if (never) {
+                return new CompletableFuture<>(); // CP never answers
+            }
             String key = providerId + "|" + cursor;
             String correlation = UUID.randomUUID().toString();
             if (refusals.containsKey(key)) {

@@ -57,7 +57,7 @@ Gateway sets from the sign-in; a query or body cannot pick another provider. Eac
   "overall": { "average": 4.25, "count": 12 },
   "subcategories": {
     "SERVICE": { "average": 4.5, "count": 12, "presetOptions": [
-      { "optionId": "SERVICE_FAST_CHECKIN", "label": "Fast check-in", "starGroup": "POSITIVE", "count": 4, "percentage": 33.3 } ] },
+      { "optionId": "SERVICE_FAST_CHECKIN", "label": "Fast check-in", "starGroup": "4-5", "count": 4, "percentage": 33.3 } ] },
     "FRIENDLINESS": { "average": 4.0, "count": 12, "presetOptions": [] },
     "ROOM": { "average": 3.75, "count": 12, "presetOptions": [] }
   }
@@ -68,7 +68,7 @@ Gateway sets from the sign-in; a query or body cannot pick another provider. Eac
 |---|---|
 | `200` | CP answered. No ratings yet is still `200`, with `count: 0` and `average: null` (never 0). |
 | `503 TEMPORARILY_UNAVAILABLE` (`retryable: true`) | CP-02 came back `Unavailable`, or the service cannot ask CP right now. The page shows "Couldn't load reviews" with "Try again", never "No reviews yet". |
-| `502` with CP's code (`retryable: false`) | CP refused the request. |
+| `502` with CP's code (`retryable: false`) | CP refused the request. The message is PP's own; CP's text is only logged. |
 | `401 UNAUTHORIZED` / `400 VALIDATION_ERROR` | No or invalid `X-Provider-Id`: the request did not come through the Gateway. |
 
 A call can take up to four 5 s attempts (D1); `spring.mvc.async.request-timeout` is 30 s.
@@ -97,7 +97,7 @@ out statistics from it (those come from the summary API).
 | `200` | CP answered; an empty last page is `items: []`, `nextCursor: null` |
 | `400 VALIDATION_ERROR` | `limit` not 1 to 50, a cursor that cannot be CP's (blank or over 512 characters), or CP refusing the cursor or limit |
 | `503 TEMPORARILY_UNAVAILABLE` (`retryable: true`) | CP did not answer after the D1 resends, or sent an unusable page. Never an empty list |
-| `502` with CP's code | Any other refusal from CP, for example `REVIEW_TOO_LARGE` |
+| `502` with CP's code (`retryable: false`) | Any other refusal from CP, for example `REVIEW_TOO_LARGE`. The message is PP's own; CP's text is only logged |
 | `401 UNAUTHORIZED` | No `X-Provider-Id` |
 
 The star and topic filters in Figma are not offered yet: CP-03 has no filter, and filtering one page would not be
