@@ -25,6 +25,7 @@ import com.roomscanner.pp.rating.cp.ReviewListResult;
 import com.roomscanner.pp.rating.cp.ReviewListSource;
 import com.roomscanner.pp.rating.cp.ReviewPage;
 import java.math.BigDecimal;
+import java.sql.Connection;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
@@ -39,6 +40,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -91,6 +93,9 @@ class RatingCacheTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    DataSource dataSource;
 
     @Autowired
     ObjectMapper json;
@@ -195,6 +200,27 @@ class RatingCacheTest {
 
         assertThat(second.get(5, TimeUnit.SECONDS)).isEqualTo(first.get(5, TimeUnit.SECONDS));
         verify(cp, times(1)).fetch(eq(provider), any(UUID.class));
+    }
+
+    @Test
+    void aFailedAnswerIsNotSharedWithTheNextCaller() throws Exception {
+        // The second caller asks as soon as the first one has CP's "no reply", while the log is still being written.
+        CompletableFuture<RatingStatsResult> reply = new CompletableFuture<>();
+        when(cp.fetch(eq(provider), any(UUID.class))).thenReturn(reply);
+        CompletableFuture<RatingStatsResult> second = ratings.fetch(provider).thenCompose(first -> ratings.fetch(provider));
+
+        reply.complete(new RatingStatsResult.Unavailable("c-1", "CP did not reply after 4 attempts", 4));
+
+        assertThat(second.get(5, TimeUnit.SECONDS)).isInstanceOf(RatingStatsResult.Unavailable.class);
+        verify(cp, times(2)).fetch(eq(provider), any(UUID.class));
+    }
+
+    @Test
+    void aHangingQueryGivesUpAfterFiveSeconds() throws Exception {
+        // socketTimeout must reach the driver as text, in seconds; the driver reports it in milliseconds.
+        try (Connection connection = dataSource.getConnection()) {
+            assertThat(connection.getNetworkTimeout()).isEqualTo(5000);
+        }
     }
 
     @Test
