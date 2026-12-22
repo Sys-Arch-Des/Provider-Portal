@@ -1,5 +1,6 @@
 package com.roomscanner.pp.booking.quote;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.Map;
@@ -7,6 +8,8 @@ import java.util.Objects;
 import java.util.UUID;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.roomscanner.pp.booking.quote.CustomerMembership.Tier;
+import com.roomscanner.pp.booking.quote.DiscountClient.RoomDiscount;
 import com.roomscanner.pp.booking.quote.QuoteDirectory.Bound;
 import com.roomscanner.pp.booking.quote.QuoteDirectory.Rejected;
 import com.roomscanner.pp.booking.quote.QuoteResponse.Money;
@@ -33,7 +36,7 @@ final class QuoteService {
      * It throws {@link QuoteRejected} for a final business answer such as {@code ROOM_NOT_AVAILABLE}.
      */
     interface HoldWriter {
-        void hold(JdbcTemplate shard, QuoteRequest request, Bound route, CustomerMembership membership);
+        void hold(JdbcTemplate shard, QuoteRequest request, Bound route, QuoteDiscount discount);
     }
 
     /** CP-04, see {@link MembershipClient#lookUp}. */
@@ -41,18 +44,27 @@ final class QuoteService {
         CustomerMembership lookUp(String customerId);
     }
 
+    /** PP-DISCOUNT-QUOTE, see {@link DiscountClient#lookUp}. */
+    interface DiscountLookup {
+        RoomDiscount lookUp(UUID roomId, UUID providerId);
+    }
+
     private final QuoteDirectory directory;
     private final BookingDatabases databases;
     private final MembershipLookup memberships;
+    private final DiscountLookup discounts;
     private final HoldWriter writer;
+    private final Clock clock;
     private final Map<ShardId, TransactionTemplate> transactions = new HashMap<>();
 
     QuoteService(QuoteDirectory directory, BookingDatabases databases, MembershipLookup memberships,
-            HoldWriter writer) {
+            DiscountLookup discounts, HoldWriter writer, Clock clock) {
         this.directory = directory;
         this.databases = databases;
         this.memberships = memberships;
+        this.discounts = discounts;
         this.writer = writer;
+        this.clock = clock;
         for (ShardId id : databases.shardIds()) {
             var shard = databases.shard(id);
             var template = new TransactionTemplate(new JdbcTransactionManager(Objects.requireNonNull(shard.getDataSource())));
@@ -102,16 +114,16 @@ final class QuoteService {
                 return Reply.ok(stored);
             }
             checkRoomAndGuests(shard, request); // a final answer must not depend on CP being up
-            // Outside the transaction: CP can take 2 s, and no lock or connection may wait for it.
-            CustomerMembership membership = memberships.lookUp(request.customerId());
+            // Outside the transaction: the lookups can take 3 s together, and no lock or connection may wait for them.
+            QuoteDiscount discount = discountFor(shard, request);
             return tx.execute(status -> {
                 // A hash collision only serializes unrelated keys. The next statement sees the winner's commit.
                 shard.queryForObject("SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))",
                         Object.class, request.platformId(), request.quoteRequestId());
                 QuoteResponse quote = find(shard, request, route);
                 if (quote == null) {
-                    checkRoomAndGuests(shard, request); // the room may have changed while CP was answering
-                    writer.hold(shard, request, route, membership);
+                    checkRoomAndGuests(shard, request); // the room may have changed during the lookups
+                    writer.hold(shard, request, route, discount);
                     quote = find(shard, request, route);
                     if (quote == null) {
                         throw new DataRetrievalFailureException("Missing quote after hold");
@@ -128,7 +140,22 @@ final class QuoteService {
             // Class names only: a database message can carry request values.
             log.warn("PP-08 quote temporarily unavailable ({})", failure.getClass().getSimpleName());
             return unavailable();
+        } catch (ArithmeticException tooLarge) {
+            log.error("PP-08 subtotal of room {} does not fit in 64 bits; check its price", request.roomId());
+            return unavailable();
         }
+    }
+
+    /** Contract §4.3 step 3. A Discount Service outage blocks a quote only for a customer who may have a discount. */
+    private QuoteDiscount discountFor(JdbcTemplate shard, QuoteRequest request) {
+        CustomerMembership membership = memberships.lookUp(request.customerId());
+        if (!membership.isPremiumAt(clock.instant())) {
+            return QuoteDiscount.STANDARD;
+        }
+        UUID provider = shard.queryForObject("SELECT provider_id FROM room_snapshot WHERE room_id = ?", UUID.class,
+                request.locatorId());
+        RoomDiscount found = discounts.lookUp(request.locatorId(), provider);
+        return new QuoteDiscount(Tier.PREMIUM, found.discountPackageId(), found.discountPercent());
     }
 
     /** Contract §4.3 step 2: the room is open for the stay, and the guest rules apply once (capacity is per room). */

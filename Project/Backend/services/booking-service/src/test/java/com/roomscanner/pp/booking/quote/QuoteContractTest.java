@@ -3,6 +3,8 @@ package com.roomscanner.pp.booking.quote;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Clock;
+
 import com.roomscanner.pp.booking.BookingDatabasesTestSupport;
 import com.roomscanner.pp.messaging.EnvelopeCodec;
 import com.roomscanner.pp.messaging.Reply;
@@ -75,9 +77,10 @@ class QuoteContractTest extends BookingDatabasesTestSupport {
     private final EnvelopeCodec codec = new EnvelopeCodec();
     private final QuoteService service = new QuoteService(new QuoteDirectory(DATABASES_UNDER_TEST),
             DATABASES_UNDER_TEST, customer -> { throw new AssertionError("unexpected CP-04"); },
-            (db, request, route, membership) -> {
+            (room, provider) -> { throw new AssertionError("unexpected discount lookup"); },
+            (db, request, route, discount) -> {
                 throw new AssertionError("Rejected requests must never reach inventory");
-            });
+            }, Clock.systemUTC());
 
     @BeforeEach
     void reset() {

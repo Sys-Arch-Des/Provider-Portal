@@ -76,6 +76,8 @@ services:
         create --topic pp.room.events --config cleanup.policy=compact
         create --topic rs.cp.customer.request
         create --topic rs.cp.customer.response
+        create --topic pp.discount.request
+        create --topic pp.discount.response
     restart: "no"
 
   booking-service:
