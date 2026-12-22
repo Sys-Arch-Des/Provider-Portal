@@ -96,7 +96,7 @@ class RatingDatabaseDownTest {
 
     /** Drops the pool's connections (dead after the database closed), so the next borrow opens a new one. */
     private void evictPool() {
-        dataSource.unwrap(HikariDataSource.class).getHikariPoolMXBean().softEvictConnections();
+        ((HikariDataSource) dataSource).getHikariPoolMXBean().softEvictConnections();
     }
 
     private static Connection adminConnection() throws Exception {
