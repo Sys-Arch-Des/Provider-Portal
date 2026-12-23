@@ -158,7 +158,9 @@ export function createMockAccountService(now: () => number = () => Date.now()): 
       const name = identifier.trim().toLowerCase();
       const account = [...accounts.values()].find(({ email, phone }) => email === name || phone === name);
       if (!account?.active || account.password !== password) {
-        throw new AccountError(401, 'The email, phone number or password is not correct.', [], 'SIGN_IN_REJECTED');
+        // The same words as Account Service, so the page looks the same with the mock.
+        throw new AccountError(401, 'We couldn\'t sign you in. Check your details. After several failed attempts, ' +
+          'wait five minutes before trying again.', [], 'SIGN_IN_REJECTED');
       }
       return issueTokens();
     },

@@ -55,14 +55,36 @@ describe('sign-in page', () => {
     expect(router.state.location.pathname).toBe('/');
   });
 
-  it('accepts a phone number written with spaces', async () => {
+  it.each([' +84 905 123 456 ', '+84 90-512-3456', '+84 (905) 123456'])('accepts the phone number %s', async (typed) => {
     const service = stubService();
     service.signIn.mockResolvedValue(TOKENS);
     renderAt('/sign-in', service);
 
-    await signIn(' +84 905 123 456 ');
+    await signIn(typed);
 
     expect(service.signIn.mock.calls[0][0].identifier).toBe('+84905123456');
+  });
+
+  it('asks for the country code instead of sending a local phone number', async () => {
+    const service = stubService();
+    renderAt('/sign-in', service);
+
+    await signIn('0905 123 456');
+
+    expect(screen.getByText('Enter an email address, or a phone number with its country code, for example +84 905 123 456.'))
+      .toBeTruthy();
+    expect(document.activeElement).toBe(identifier());
+    expect(service.signIn).not.toHaveBeenCalled();
+  });
+
+  it('keeps a dash in an email address', async () => {
+    const service = stubService();
+    service.signIn.mockResolvedValue(TOKENS);
+    renderAt('/sign-in', service);
+
+    await signIn('front-desk@example.com');
+
+    expect(service.signIn.mock.calls[0][0].identifier).toBe('front-desk@example.com');
   });
 
   it('asks for missing details without calling the service, and focuses the first one', async () => {

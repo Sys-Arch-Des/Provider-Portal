@@ -1,10 +1,14 @@
 import { useRef, useState } from 'react';
-import { normalizePhone } from '../registration';
 import { useAccountService } from '../services/AccountServiceContext';
 import { useProviderSession } from '../services/ProviderSessionContext';
 import { AccountError, type Credentials } from '../services/accountService';
 
 type CredentialErrors = Partial<Record<keyof Credentials, string>>;
+
+/** An email as typed, or a phone number without the spaces, dashes and brackets people write in it. */
+function readIdentifier(typed: string): string {
+  return typed.includes('@') ? typed.trim() : typed.replace(/[\s()-]/g, '');
+}
 
 export function useSignInForm() {
   const session = useProviderSession();
@@ -31,18 +35,21 @@ export function useSignInForm() {
 
   async function submit() {
     if (inFlight.current) return;
-    const typed = values.identifier.trim();
-    const missing: CredentialErrors = {};
-    if (!typed) missing.identifier = 'Enter your email address or phone number.';
-    if (!values.password) missing.password = 'Enter your password.';
-    rejectFields(missing);
+    const identifier = readIdentifier(values.identifier);
+    const invalid: CredentialErrors = {};
+    if (!identifier) invalid.identifier = 'Enter your email address or phone number.';
+    else if (!/@|^\+/.test(identifier)) {
+      // Accounts store the full international number, so a local one would only get the general refusal.
+      invalid.identifier = 'Enter an email address, or a phone number with its country code, for example +84 905 123 456.';
+    }
+    if (!values.password) invalid.password = 'Enter your password.';
+    rejectFields(invalid);
     setError('');
-    if (Object.keys(missing).length) return;
+    if (Object.keys(invalid).length) return;
 
     inFlight.current = true;
     setBusy(true);
     try {
-      const identifier = typed.includes('@') ? typed : normalizePhone(typed);
       await session.signIn({ identifier, password: values.password });
     } catch (failure) {
       setError(failure instanceof AccountError ? failure.message : 'Sign-in could not be completed. Try again.');
