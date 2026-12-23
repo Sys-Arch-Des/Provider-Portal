@@ -108,6 +108,13 @@ class CredentialLookupTest {
     }
 
     @Test
+    void aPhoneTypedWithTheTrunkZeroFindsTheCanonicalNumber() {
+        UUID vn = seed(1, "trunk-zero-login@example.test", "+84901000510", "LOCAL", "ACTIVE", true);
+
+        assertThat(credentials.verify("+840901000510", PASSWORD)).isEqualTo(authenticated(vn, "shard-1"));
+    }
+
+    @Test
     void theSameProviderCanUsePasswordOnlyAfterActivation() {
         UUID pending = seed(2, "pending@example.test", "+12025550503",
                 "LOCAL", "PENDING_ACTIVATION", true);

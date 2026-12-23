@@ -62,6 +62,18 @@ The directory commits the identifier reservations and shard placement first. The
 
 If SMTP fails, the API returns a retryable `503`. Retrying the same request reuses the queued challenge. The recovery task also processes pending initial emails for placed accounts while the link remains valid, up to three total send attempts. An ambiguous SMTP result can deliver the same link twice. The link requires confirmation, expires after 24 hours, and activates the account once.
 
+## Profile and countries (M2-28a, M2-28b)
+
+Send requests to the Gateway. The account comes from the `X-Provider-Id` header that the Gateway sets (from `DEV_PROVIDER_ID` with the `dev` profile, from the JWE later). The service never reads it from the path or body.
+
+| Request | Result |
+| --- | --- |
+| `GET /api/v1/providers/me/profile` | `200` with `accountId`, `version`, `authType`, `ssoProvider`, `email`, `companyName`, `phoneCountryCode`, `phoneNumber`, `countryOfResidence`, `addressLine`, `city`, `category`, `displayName`, `logo` (`{ url, width, height, sizeBytes }`) and `editableFields`, read from the shard the directory names. Registration does not collect `city`, `category` or `logo`, so they are `null` until the provider sets them; `displayName` falls back to `companyName`. No or malformed header: `401 UNAUTHENTICATED`. Unknown, not yet active or moved-away account: `404 PROFILE_NOT_FOUND`. Database down: retryable `503 TEMPORARILY_UNAVAILABLE`. |
+| `PATCH /api/v1/providers/me/profile` | Edits any of `companyName`, `phoneCountryCode` + `phoneNumber` (sent together), `countryOfResidence`, `addressLine`, `city`, `category`. Send `If-Match` with the `version` from GET and an `Idempotency-Key` UUID, and keep the key on retries. `200` with the saved profile and the next `version`. A repeat with the same key and body returns the first response without saving again; a different body under that key is `409 IDEMPOTENCY_CONFLICT`. Other errors: no `If-Match` `428 VERSION_REQUIRED`; stale version `409 VERSION_CONFLICT`; invalid value `400 VALIDATION_ERROR` with `fieldErrors`; a read-only field such as `email` `403 FIELD_NOT_EDITABLE`; a phone held by another account `409 PHONE_ALREADY_USED`; account being moved `423 ACCOUNT_MIGRATING` (retryable); a country on another shard `409 ACCOUNT_MOVE_NOT_AVAILABLE` until M2-28c. |
+| `GET /api/v1/reference/countries` | `200` with `[{ "code", "name", "dialCode" }]` from the directory's country table, sorted by name. No sign-in needed. Cached for one hour. |
+
+A repeated `Idempotency-Key` is answered from the stored response before the directory is touched, so a repeat never reserves, frees or restores a phone number. A new phone number is reserved in the directory before the shard saves it, so two accounts can never claim it. After the shard step, the reservation replaces the old number for phone sign-in only if the shard now holds the reserved number; otherwise it is released. If a request stops in between, a task that runs every minute finishes reservations older than five minutes when the shard holds the number, and releases them when it does not.
+
 ## Local verification
 
 Run the module's tests from `Project/Backend` with Java 21 and Docker. The tests use disposable PostgreSQL 17 databases and exercise the service startup path.
@@ -72,7 +84,7 @@ Run the module's tests from `Project/Backend` with Java 21 and Docker. The tests
 
 ## Local credential lookup
 
-Registration and the internal `CredentialLookup` service share email and phone validation and canonicalization. They strip surrounding whitespace, lowercase email with the root locale, and preserve the full international phone number. Both use the same configured shard registry and Spring Security PBKDF2 encoder. The encoder retains the stored hash format from #120.
+Registration and the internal `CredentialLookup` service share email and phone validation and canonicalization. They strip surrounding whitespace, lowercase email with the root locale, and store the phone as its canonical E.164 number, so `+840914000001` registers and signs in as `+84914000001`. Both use the same configured shard registry and Spring Security PBKDF2 encoder. The encoder retains the stored hash format from #120.
 
 `LoginRouteResolver` accepts a canonical identifier and returns one account ID and configured destination, or an empty result. The directory resolver requires a current identifier and placed account. Redis email routing can wrap the directory lookup through the same interface.
 
