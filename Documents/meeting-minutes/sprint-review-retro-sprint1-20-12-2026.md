@@ -9,7 +9,7 @@
 | Facilitator | Tran Kiem Phuc -- Dang Cuu Dang Khoa |
 | Attendees | Dang Cuu Dang Khoa --  Khuu Thien Quang -- Nguyen Minh Quan -- Tran Kiem Phuc -- Tran Quang Minh |
 | Sprint goal |  |
-| Goal met? | <!-- Yes / Partially / No --> |
+| Goal met? | Partially |
 
 ---
 
@@ -34,7 +34,7 @@ Sprint 1 delivered the monorepo foundation, infrastructure setup, frontend found
 | #56 | M2-06 Account Service directory and shard schemas | Quang | Khoa | Done | 16 Dec | #105 merged | Compose evidence accepted; Machine 4 checks tracked in #150. |
 | #59 | M2-09 Shared httpClient with session refresh | Quang | Phuc | Review (Sprint 2) | 16 Dec | #113 open | Updated from staging; fresh CI passed, review pending. |
 | #65 | M2-14 Rating and Discount service schemas | Quan | Khoa | Deployment | 16 Dec | #81, #89 merged | Rating and Discount moved to Project/Backend/services. |
-| #68 | M2-17 PMS and Event service schemas | Phuc | Khoa | In Progress (Sprint 2) | 16 Dec | #181 open | Schema verification remains; #132 has changes requested. |
+| #68 | M2-17 PMS and Event service schemas | Phuc | Khoa | Aborted | 16 Dec | #181 open | Schema verification remains; #132 has changes requested. |
 | #73 | M2-22 Backend and frontend CI checks, branch protection | Khoa | Minh | Deployment | 16 Dec | – | Deployment verification remains. |
 | #60 | M2-10 Shared Kafka messaging library (pp-messaging) | Khoa | Quan | Staging | 17 Dec | #100 merged, #184 open | Follow-up work remains. |
 | #54 | M2-04 Room Service: schema, CRUD, room events | Minh | Khoa | Done | 18 Dec | #98 merged | Completed. |
@@ -46,7 +46,7 @@ Sprint 1 delivered the monorepo foundation, infrastructure setup, frontend found
 | #62 | M2-12 Sharded Booking schema and ShardRouter | Khoa | Minh | Staging | 19 Dec | #74 merged, #184 open | Follow-up work remains. |
 | #64 | M2-13 Bookings list page with status tabs | Khoa | Minh | Staging | 19 Dec | #87 merged | Completed implementation; staging verification. |
 | #67 | M2-16 Promotions page with the end dialog | Quan | Phuc | Staging | 19 Dec | #117, #123, #125 merged | Staging verification. |
-| #70 | M2-19 Partner sharing page and PMS status card | Phuc | Minh | In Progress | 19 Dec | – | Still in progress. |
+| #70 | M2-19 Partner sharing page and PMS status card | Phuc | Minh | In Progress | 19 Dec | – | Aborted |
 | #71 | M2-20 Receive and store PP-07a event suggestions | Phuc | Khoa | Sprint Backlog (Sprint 2) | 19 Dec | – | PP-07a receiver and Kafka verification carried over. |
 | #72 | M2-21 Sprint 1 stand-ups, review and retrospective | Phuc | Quan | In Progress | 20 Dec | #76 merged, #99 open | Final sprint evidence still needs to be attached. |
 | #61 | M2-11 Align the PP API contract with CP v0.6 | Khoa | – | Done | 19 Dec | Contract #4 merged | Contract merged. |
@@ -59,12 +59,15 @@ Sprint 1 delivered the monorepo foundation, infrastructure setup, frontend found
 
 Status counts:
 
-- Done: 7
-- Staging: 6
-- Deployment: 2
-- In Progress: 3
-- Documentation: 2
-- Sprint 2 carryover: 5 original sprint cards moved to Sprint 2.
+
+- Done: 8 (#51, #52, #53, #75, #56, #54, #55, #61)
+- Staging: 5 (#60, #66, #62, #64, #67)
+- Deployment: 2 (#65, #73)
+- Documentation: 1 (#77)
+- In Progress (including Sprint 2 carryover): 5 (#68, #69, #70, #58, #72)
+- Review (Sprint 2 carryover): 2 (#59, #57)
+- Sprint Backlog (Sprint 2 carryover): 1 (#71)
+- Sprint 2 carryover total: 5 original sprint cards moved to Sprint 2 (#57, #58, #59, #68, #71; #72 remains ongoing).
 - #93: Closed in GitHub and outside the filtered Sprint 1 board.
 
 
@@ -152,11 +155,9 @@ Recorded technical decisions:
 | #59 – Shared httpClient | Updated PR needs fresh approval and staging verification. | Complete review and verify staging. | Quang |
 | #58 – Registration, activation and sign-in pages | Shared controls shipped, but remaining pages and browser verification are incomplete. | Finish pages and browser verification. | Quang |
 | #68 – PMS and Event service schemas | PMS and Event schema verification remains; #132 has changes requested. | Complete schema verification. | Phuc |
-| #71 – PP-07a event receiver | Receiver and Kafka verification not completed. | Implement and verify PP-07a receiver. | Phuc |
+
 
 **Additional ongoing work:**
-
-
 - #72 – Sprint 1 stand-ups, review and retrospective: attach final sprint evidence (Phuc).
 ---
 
@@ -235,10 +236,9 @@ Rate each item from 1 (poor) to 5 (strong). Discuss any item scoring 2 or lower.
 
 
 
-
 ## Part 3: Sign-off
 
-- Review completed by: <!-- name, date -->
-- Retrospective completed by: <!-- name, date -->
-- Board and this record match: [ ] Yes
+- Review completed by: Dang Cuu Dang Khoa (20/12/2026), Nguyen Minh Quan (19/12/2026)
+- Retrospective completed by: Tran Kiem Phuc (23/12/2026)
+- Board and this record match: [x] Yes *(pending final stand-up confirmation)*
 - Link to this record posted on the sprint issue: [ ] Yes
