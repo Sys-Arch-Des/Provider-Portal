@@ -160,17 +160,19 @@ class SessionCheckTest {
         assertThat(response.getBody()).isEqualTo("{\"from\":\"room\"}");
     }
 
-    @Test
-    void theProfileRoutesOfAccountServiceAreCheckedToo() throws Exception {
-        assertInvalidSession(get("/api/v1/providers/me/profile", null));
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/v1/providers/me/profile", "/api/v1/reference/anything-else"})
+    void theOtherRoutesOfAccountServiceAreCheckedToo(String path) throws Exception {
+        assertInvalidSession(get(path, null));
 
         assertThat(account.received).isEmpty();
     }
 
-    /** Without these nobody could register or sign in. The full list of public routes is #162. */
+    /** Needed before anyone is signed in. Account Service documents the country list as open too (#151). */
     @ParameterizedTest
-    @ValueSource(strings = {"/api/account/register", "/api/account/activate", "/api/v1/auth/login", "/api/v1/auth/refresh"})
-    void registrationAndSignInNeedNoTokenAndCarryNoProvider(String path) {
+    @ValueSource(strings = {"/api/account/register", "/api/account/activate", "/api/v1/auth/login", "/api/v1/auth/refresh",
+            "/api/v1/reference/countries"})
+    void publicRoutesNeedNoTokenAndCarryNoProvider(String path) {
         var response = get(path, null, "X-Provider-Id", SPOOFED_ID);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);

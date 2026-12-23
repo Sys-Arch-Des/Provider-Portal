@@ -31,7 +31,7 @@ Through the Gateway. Every request needs `X-Provider-Id` (a UUID, set by the Gat
 | `DELETE /api/v1/rooms/{roomId}/images/{imageId}` | | `200` with the room. The images after it move up |
 | `GET /api/v1/branches/{branchId}/rooms/archived` | | The branch's archived rooms, most recently archived first: `roomId, branchId, name, roomType, pricePerNight, archivedAt` |
 | `GET /api/v1/rooms/archived/{roomId}` | | One archived room, read-only: `{ room, archivedAt, reason }`. `room` is `room_archive.snapshot`: the room as `GET /api/v1/rooms/{roomId}` showed it when it was archived |
-| `GET /api/v1/cities` | | The cities a branch can be in: `cityCode, name, countryCode, currency`, by country and name. No `X-Provider-Id` needed |
+| `GET /api/v1/cities` | | The cities a branch can be in: `cityCode, name, countryCode, currency`, by country and name. The service itself needs no `X-Provider-Id`, but the Gateway asks for a signed-in caller |
 
 | Status | When |
 |---|---|

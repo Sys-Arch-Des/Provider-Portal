@@ -64,7 +64,7 @@ If SMTP fails, the API returns a retryable `503`. Retrying the same request reus
 
 ## Profile and countries (M2-28a)
 
-Send requests to the Gateway. The account comes from the `X-Provider-Id` header that the Gateway sets (from `DEV_PROVIDER_ID` with the `dev` profile, from the JWE later). The service never reads it from the path or body.
+Send requests to the Gateway. The account comes from the `X-Provider-Id` header that the Gateway sets from the access token (or from `DEV_PROVIDER_ID` with the `dev` profile). The service never reads it from the path or body.
 
 | Request | Result |
 | --- | --- |
