@@ -76,6 +76,7 @@ services:
         create --topic pp.room.events --config cleanup.policy=compact
         create --topic rs.pp.booking.request
         create --topic rs.pp.booking.response
+        create --topic rs.pp.booking.outcome
         create --topic rs.cp.customer.request
         create --topic rs.cp.customer.response
         create --topic pp.discount.request

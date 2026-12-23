@@ -126,6 +126,36 @@ The quote freezes the package, percentage, amounts and currency, so later change
 | `QUOTE_EXPIRED` | The hold expired or was released. A hold past its time is expired here and its nights are freed |
 | `QUOTE_ALREADY_USED` | Another order converted the quote |
 
+## Approve a booking (#209)
+
+`POST /api/v1/bookings/{bookingId}/approve`, through the Gateway, without a body. The provider comes from the `X-Provider-Id` header that the Gateway sets. The booking becomes `APPROVED` with the next version, and the history row and the message to CP are stored in the same transaction.
+
+| Answer | When |
+|---|---|
+| `200` `{bookingId, bookingStatus, reservationVersion}` | Approved now |
+| `404 BOOKING_NOT_FOUND` | No such booking, or it belongs to another provider (the same answer on purpose) |
+| `409 BOOKING_NOT_PENDING` | Already approved, cancelled or completed. A repeated approval ends here |
+| `409 PAYMENT_NOT_RECEIVED` | Escrow: CP still holds the money (`CAPTURED_HELD`). Approving then also needs `RELEASE` (PP-09), which is not built |
+| `400 VALIDATION_ERROR` / `401 UNAUTHORIZED` | The booking ID is not a UUID / no `X-Provider-Id` |
+| `503 TEMPORARILY_UNAVAILABLE` | A database did not answer. After a timeout the approval may have been saved, so a retry can get `409` |
+
+- **Two approvals at once** wait for each other on the booking row; the second one gets `409`.
+- **Reviews open** at midnight of the check-in day in the property's time zone (`review_eligible_from`).
+
+Tests: `ApproveBookingTest` (every answer, two instances, rollback).
+
+## Booking outcomes for CP (CP-01, #145)
+
+After a booking changes, `BookingOutcomes.enqueue` stores its whole current state in the shard's `outbox_event`, in the transaction of the change. A relay per shard (`OutboxConfiguration`) publishes it to `rs.pp.booking.outcome` as `booking.outcome.changed`, with the booking as the key.
+
+- **The change and its message commit together.** A rolled-back change sends nothing, and a change made while Kafka is down is sent later.
+- **The caller raises `booking.version` first.** CP ignores a snapshot whose `reservationVersion` is not higher than the one it has.
+- **CP can get a message twice** (a stop between sending and marking it sent), with the same `messageId`. Versions of one booking arrive in order.
+- **PP-04 sends no CP-01.** Its reply already carries version 1.
+- **While Kafka is down and messages wait, each relay keeps one of its shard's 5 connections almost all the time.** The other four still serve quotes, orders and approvals.
+
+Tests: `BookingOutcomesTest` (contract fields, rollback) and `BookingOutcomeKafkaTest` (real Kafka, both shards, order, an approval over HTTP).
+
 ## Run and test
 
 ```bash

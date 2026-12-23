@@ -16,10 +16,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.roomscanner.pp.booking.BookingDatabasesTestSupport;
-import com.roomscanner.pp.booking.BookingServiceApplication;
 import com.roomscanner.pp.booking.room.RoomSnapshotProjector;
 import com.roomscanner.pp.booking.room.RoomUpserted;
-import com.roomscanner.pp.booking.shard.BookingDatabaseProperties;
 import com.roomscanner.pp.booking.shard.ShardRouter;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
@@ -35,7 +33,6 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.kafka.KafkaContainer;
@@ -114,19 +111,7 @@ class QuoteKafkaTest extends BookingDatabasesTestSupport {
 
     /** Returns once Booking answers a request, so no test measures the start-up. */
     private static ConfigurableApplicationContext startBooking() {
-        BookingDatabaseProperties databases = properties();
-        var args = new ArrayList<>(List.of("--server.port=0", "--eureka.client.enabled=false",
-                "--spring.kafka.bootstrap-servers=" + KAFKA.getBootstrapServers(),
-                "--booking.databases.directory.url=" + databases.directory().url(),
-                "--booking.databases.directory.username=" + databases.directory().username(),
-                "--booking.databases.directory.password=" + databases.directory().password()));
-        for (int i = 0; i < databases.shards().size(); i++) {
-            var shard = databases.shards().get(i);
-            String name = "--booking.databases.shards[" + i + "].";
-            args.addAll(List.of(name + "id=" + shard.id(), name + "url=" + shard.url(),
-                    name + "username=" + shard.username(), name + "password=" + shard.password()));
-        }
-        var started = new SpringApplicationBuilder(BookingServiceApplication.class).run(args.toArray(String[]::new));
+        var started = startService(KAFKA.getBootstrapServers());
         String probe = "probe-" + UUID.randomUUID();
         send(probe, 1, "c-standard", UUID.randomUUID().toString());
         answer(probe, 1, Duration.ofSeconds(30));
