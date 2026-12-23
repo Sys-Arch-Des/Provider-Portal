@@ -103,7 +103,9 @@ describe('ReviewsOverviewPage', () => {
 
     const alert = await screen.findByRole('alert');
     expect(within(alert).getByRole('heading', { name: 'We couldn’t get your scores' })).toBeTruthy();
-    expect(alert.textContent).toContain('We asked again automatically 3 times');
+    // Worded so it is true for rating-service's 503 and for the Gateway's own 503 (same status and code).
+    expect(alert.textContent).toContain('the Customer Portal or our ratings service isn’t answering right now');
+    expect(alert.textContent).not.toContain('asked again');
     expect(screen.queryByText('No reviews yet')).toBeNull();
 
     fail = false;
@@ -126,7 +128,7 @@ describe('ReviewsOverviewPage', () => {
     expect(alert.textContent).not.toContain('Customer Portal');
   });
 
-  it('shows one block per topic with every star group CP sent, and no 0% rows for a group nobody gave', async () => {
+  it('shows one block per topic with every star group CP sent, and no 0% rows for a group where nobody ticked anything', async () => {
     renderPage({}, { getSummary: () => Promise.resolve(fullSummary()) });
     await screen.findByText('4.6');
 
@@ -139,11 +141,32 @@ describe('ReviewsOverviewPage', () => {
       ]);
     }
     const friendliness = screen.getByRole('region', { name: 'What guests ticked about friendliness' });
-    expect(within(friendliness).getByText('No guests gave 1–2 stars yet.')).toBeTruthy();
+    expect(within(friendliness).getByText('No guests ticked these answers yet.')).toBeTruthy();
     expect(friendliness.textContent).not.toContain('· 0%');
     expect(friendliness.textContent).not.toContain('Staff were unfriendly');
     const room = screen.getByRole('region', { name: 'What guests ticked about room' });
     expect(room.textContent).toContain('“Noisy at night” · 41.7% · 5 guests');
+  });
+
+  it('does not claim nobody gave those stars when a rated topic has no ticked answers', async () => {
+    // One guest gives Service 2 stars and ticks nothing (SRS 2.7 allows zero answers).
+    const summary = mockSummary();
+    summary.overall = { average: 2, count: 1 };
+    summary.subcategories.SERVICE = {
+      average: 2,
+      count: 1,
+      presetOptions: [
+        { optionId: 'SERVICE_IGNORED', label: 'Requests were ignored', starGroup: '1-2', count: 0, percentage: 0 },
+        { optionId: 'SERVICE_RUDE', label: 'Staff were rude', starGroup: '1-2', count: 0, percentage: 0 },
+      ],
+    };
+    renderPage({}, { getSummary: () => Promise.resolve(summary) });
+
+    const service = await screen.findByRole('region', { name: 'What guests ticked about service' });
+    expect(within(service).getByRole('heading', { level: 3, name: 'Guests who gave 1–2 stars' })).toBeTruthy();
+    expect(within(service).getByText('No guests ticked these answers yet.')).toBeTruthy();
+    expect(service.textContent).not.toMatch(/No guests gave/);
+    expect(service.textContent).not.toContain('· 0%');
   });
 
   it('still shows the answers when CP sends one without a star group', async () => {

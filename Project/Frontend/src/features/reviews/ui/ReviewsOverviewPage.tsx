@@ -23,20 +23,19 @@ import {
   presetTopics,
   reviewCountText,
   starGroupHeading,
-  starGroupText,
 } from './reviewText';
 import '../../../components/common/ui.css';
 import './reviews.css';
 
 /** What went wrong, by who failed: only a Customer Portal timeout or refusal is put on the Customer Portal. */
 const FAILURE_TEXT: Record<FailureReason, string> = {
-  unavailable: 'The Customer Portal didn’t answer in time. We asked again automatically 3 times. Try again in a minute; nothing is lost.',
+  unavailable: 'Your scores didn’t arrive in time: the Customer Portal or our ratings service isn’t answering right now. Try again in a minute; nothing is lost.',
   refused: 'The Customer Portal turned the request down. Try again; if it keeps happening, tell the RoomScanner team.',
   other: 'Something went wrong on our side. Try again.',
 };
 
 const LATEST_FAILURE_TEXT: Record<FailureReason, string> = {
-  unavailable: 'The Customer Portal didn’t answer in time.',
+  unavailable: 'They didn’t arrive in time.',
   refused: 'The Customer Portal turned the request down.',
   other: 'Something went wrong on our side.',
 };
@@ -139,10 +138,8 @@ function Feedback({ summary, latest, onRetryLatest }: FeedbackProps) {
             {groups.map((group) => (
               <div key={group.starGroup} className="rv-ticks__group">
                 <h3 className="rv-ticks__group-title">{starGroupHeading(group.starGroup)}</h3>
-                {group.nobody ? (
-                  <p className="rv-ticks__none">
-                    {group.starGroup ? `No guests gave ${starGroupText(group.starGroup)} yet.` : 'No guests ticked these yet.'}
-                  </p>
+                {group.noneTicked ? (
+                  <p className="rv-ticks__none">No guests ticked these answers yet.</p>
                 ) : (
                   <ul className="rv-ticks__list">
                     {group.options.map((option) => (

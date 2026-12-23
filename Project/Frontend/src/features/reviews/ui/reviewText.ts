@@ -54,8 +54,11 @@ export interface PresetGroup {
   /** CP's star group, or '' when CP sent none. */
   starGroup: string;
   options: PresetOption[];
-  /** Every answer has 0 guests: nobody gave these stars yet, so the 0% rows are not shown. */
-  nobody: boolean;
+  /**
+   * Every answer has 0 guests. That only says nobody ticked these answers: guests may rate without ticking any
+   * (SRS 2.7), and CP-02 does not say how many guests gave these stars.
+   */
+  noneTicked: boolean;
 }
 
 export interface TopicPresets {
@@ -72,9 +75,9 @@ export function presetTopics(summary: RatingSummary): TopicPresets[] {
       const starGroup = typeof option.starGroup === 'string' ? option.starGroup : '';
       const group = groups.find((g) => g.starGroup === starGroup);
       if (group) group.options.push(option);
-      else groups.push({ starGroup, options: [option], nobody: false });
+      else groups.push({ starGroup, options: [option], noneTicked: false });
     }
-    for (const group of groups) group.nobody = group.options.every((o) => o.count === 0);
+    for (const group of groups) group.noneTicked = group.options.every((o) => o.count === 0);
     if (groups.length > 0) topics.push({ topic, groups });
   }
   return topics;
