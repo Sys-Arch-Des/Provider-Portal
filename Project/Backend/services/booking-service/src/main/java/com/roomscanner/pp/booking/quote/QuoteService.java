@@ -111,12 +111,12 @@ final class QuoteService {
             // Replay fast path: a resend of a stored quote never asks CP again.
             QuoteResponse stored = find(shard, request, route);
             if (stored != null) {
-                return Reply.ok(stored);
+                return answer(stored, route);
             }
             checkRoomAndGuests(shard, request); // a final answer must not depend on CP being up
             // Outside the transaction: the lookups can take 3 s together, and no lock or connection may wait for them.
             QuoteDiscount discount = discountFor(shard, request);
-            return tx.execute(status -> {
+            QuoteResponse held = tx.execute(status -> {
                 // A hash collision only serializes unrelated keys. The next statement sees the winner's commit.
                 shard.queryForObject("SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))",
                         Object.class, request.platformId(), request.quoteRequestId());
@@ -129,8 +129,9 @@ final class QuoteService {
                         throw new DataRetrievalFailureException("Missing quote after hold");
                     }
                 }
-                return Reply.ok(quote);
+                return quote;
             });
+            return answer(held, route);
         } catch (QuoteRejected rejected) {
             return Reply.failed(rejected.code(), rejected.getMessage(), false);
         } catch (QuoteUnavailable missing) {
@@ -146,6 +147,15 @@ final class QuoteService {
         }
     }
 
+    /**
+     * CP must never get a quote that PP-04 cannot find: it would reject a paid order as {@code QUOTE_NOT_FOUND}.
+     * If the directory fails here, the hold stays and CP's resend comes back through the stored quote to this step.
+     */
+    private Reply<QuoteResponse> answer(QuoteResponse quote, Bound route) {
+        directory.recordQuote(UUID.fromString(quote.quoteId()), route);
+        return Reply.ok(quote);
+    }
+
     /** Contract §4.3 step 3. A Discount Service outage blocks a quote only for a customer who may have a discount. */
     private QuoteDiscount discountFor(JdbcTemplate shard, QuoteRequest request) {
         CustomerMembership membership = memberships.lookUp(request.customerId());
@@ -155,11 +165,15 @@ final class QuoteService {
         UUID provider = shard.queryForObject("SELECT provider_id FROM room_snapshot WHERE room_id = ?", UUID.class,
                 request.locatorId());
         RoomDiscount found = discounts.lookUp(request.locatorId(), provider);
-        return new QuoteDiscount(Tier.PREMIUM, found.discountPackageId(), found.discountPercent());
+        return new QuoteDiscount(Tier.PREMIUM, provider, found.discountPackageId(), found.discountPercent());
     }
 
     /** Contract §4.3 step 2: the room is open for the stay, and the guest rules apply once (capacity is per room). */
     private static void checkRoomAndGuests(JdbcTemplate shard, QuoteRequest request) {
+        int guests = request.adults() + request.children();
+        if (request.quantity() > guests) {
+            throw new QuoteRejected("QUANTITY_EXCEEDS_GUESTS", "More rooms than guests");
+        }
         Integer capacity = shard.query("SELECT capacity,\n" + HoldInventory.OPEN_FOR_STAY
                 + "FROM room_snapshot WHERE room_id = ?", rs -> {
             if (!rs.next()) {
@@ -171,10 +185,6 @@ final class QuoteService {
             }
             return rs.getInt("capacity");
         }, request.checkIn(), request.checkOut().minusDays(1), request.locatorId());
-        int guests = request.adults() + request.children();
-        if (request.quantity() > guests) {
-            throw new QuoteRejected("QUANTITY_EXCEEDS_GUESTS", "More rooms than guests");
-        }
         if ((long) request.quantity() * capacity < guests) {
             throw new QuoteRejected("GUESTS_EXCEED_CAPACITY", "The guests do not fit in the requested rooms");
         }

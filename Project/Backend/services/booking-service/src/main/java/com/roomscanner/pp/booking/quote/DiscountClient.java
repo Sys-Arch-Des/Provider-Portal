@@ -43,7 +43,7 @@ class DiscountClient {
     }
 
     /**
-     * Blocks for at most 1 s. Do not call it inside a database transaction.
+     * Blocks for about 1 s at most. Do not call it inside a database transaction.
      *
      * @throws QuoteUnavailable no usable answer. Never quote the full price instead: the customer may have a discount
      */

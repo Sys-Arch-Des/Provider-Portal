@@ -42,8 +42,7 @@ final class RegistrationService {
     private final Map<String, UUID> deliveryCursors = new HashMap<>();
 
     RegistrationService(@Qualifier("directoryDataSource") DataSource directory,
-                        @Qualifier("shard1DataSource") DataSource shard1,
-                        @Qualifier("shard2DataSource") DataSource shard2,
+                        AccountShardDataSources accountShards,
                         RegistrationSecrets secrets, JavaMailSender smtp,
                         @Value("${account.registration.activation-base-url}") URI activationBaseUrl,
                         @Value("${account.registration.mail-from}") String mailFrom) {
@@ -54,9 +53,10 @@ final class RegistrationService {
         }
         this.directory = new JdbcTemplate(directory);
         directoryTx = new TransactionTemplate(new JdbcTransactionManager(directory));
-        shards = Map.of(
-                "shard-1", new AccountShard(shard1, secrets, smtp, activationBaseUrl, mailFrom),
-                "shard-2", new AccountShard(shard2, secrets, smtp, activationBaseUrl, mailFrom));
+        var stores = new HashMap<String, AccountShard>();
+        accountShards.byDestination().forEach((destination, source) ->
+                stores.put(destination, new AccountShard(source, secrets, smtp, activationBaseUrl, mailFrom)));
+        shards = Map.copyOf(stores);
         this.secrets = secrets;
     }
 

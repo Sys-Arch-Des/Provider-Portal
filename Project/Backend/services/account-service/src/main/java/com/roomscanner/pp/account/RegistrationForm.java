@@ -17,8 +17,6 @@ record RegistrationForm(String companyName, String address, String countryOfResi
                         String email, String phone, String password) {
     private static final Set<String> FIELDS = Set.of(
             "companyName", "address", "countryOfResidence", "email", "phone", "password", "confirmPassword");
-    private static final Pattern EMAIL = Pattern.compile("[a-z0-9_-]+@[a-z0-9_-]+(?:\\.[a-z0-9_-]+)+");
-    private static final Pattern PHONE = Pattern.compile("\\+[1-9][0-9]{1,14}");
     private static final Pattern UPPERCASE = Pattern.compile("\\p{Lu}");
     private static final Pattern DIGIT = Pattern.compile("\\p{Nd}");
     private static final Pattern SPECIAL = Pattern.compile("[\\p{P}\\p{S}]");
@@ -45,7 +43,7 @@ record RegistrationForm(String companyName, String address, String countryOfResi
         if (!country.isEmpty() && !country.matches("[A-Z]{2}")) {
             errors.add(new FieldError("countryOfResidence", "Choose a country of residence from the list."));
         }
-        if (!email.isEmpty() && !EMAIL.matcher(email).matches()) {
+        if (!email.isEmpty() && !AccountIdentifiers.validEmail(email)) {
             errors.add(new FieldError("email", "Enter an email with a valid local part and dotted domain."));
         }
         if (!phone.isEmpty() && (normalisedPhone == null || !validPhone(phone))) {

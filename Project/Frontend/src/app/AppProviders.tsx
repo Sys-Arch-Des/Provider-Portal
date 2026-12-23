@@ -10,6 +10,7 @@ import {
 import { BookingServiceProvider, createHttpBookingService, createMockBookingService } from '../features/bookings';
 import { RoomServiceProvider, createHttpRoomService, createMockRoomService } from '../features/rooms';
 import { DiscountServiceProvider, createHttpDiscountService, createMockDiscountService } from '../features/promotions';
+import { RatingServiceProvider, createHttpRatingService, createMockRatingService } from '../features/reviews';
 import { HttpClient } from '../services/http/httpClient';
 import { sessionStore } from '../services/http/sessionStore';
 import { ToastProvider } from '../components/common/Toast';
@@ -44,13 +45,19 @@ const discountService = env.useMockApi
   ? createMockDiscountService()
   : createHttpDiscountService(httpClient);
 
+const ratingService = env.useMockApi
+  ? createMockRatingService()
+  : createHttpRatingService(httpClient);
+
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <ProfileApiProvider api={profileApi}>
       <RoomServiceProvider service={roomService}>
         <BookingServiceProvider service={bookingService}>
           <DiscountServiceProvider service={discountService}>
-            <ToastProvider>{children}</ToastProvider>
+            <RatingServiceProvider service={ratingService}>
+              <ToastProvider>{children}</ToastProvider>
+            </RatingServiceProvider>
           </DiscountServiceProvider>
         </BookingServiceProvider>
       </RoomServiceProvider>

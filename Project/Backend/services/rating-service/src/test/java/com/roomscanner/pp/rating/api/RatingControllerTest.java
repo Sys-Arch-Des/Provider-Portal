@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.roomscanner.pp.messaging.ReplyError;
+import com.roomscanner.pp.messaging.RetryPolicy;
 import com.roomscanner.pp.rating.cp.RatingStatistics;
 import com.roomscanner.pp.rating.cp.RatingStatistics.Metric;
 import com.roomscanner.pp.rating.cp.RatingStatistics.PresetOption;
@@ -24,6 +25,7 @@ import com.roomscanner.pp.rating.cp.ReviewListSource;
 import jakarta.servlet.AsyncEvent;
 import jakarta.servlet.AsyncListener;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -33,6 +35,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.web.servlet.WebMvcProperties;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -56,6 +59,9 @@ class RatingControllerTest {
 
     @Autowired
     FakeRatings cp;
+
+    @Autowired
+    WebMvcProperties mvcSettings;
 
     private final UUID providerA = UUID.randomUUID();
     private final UUID providerB = UUID.randomUUID();
@@ -153,6 +159,13 @@ class RatingControllerTest {
                 .andExpect(jsonPath("$.error.code").value("TEMPORARILY_UNAVAILABLE"))
                 .andExpect(jsonPath("$.error.message").value(RatingController.RATINGS_UNAVAILABLE))
                 .andExpect(jsonPath("$.error.retryable").value(true));
+    }
+
+    @Test
+    void theAsyncTimeoutOutlastsD1sFourAttempts() {
+        // A shorter timeout would answer 503 while CP's reply to the last resend is still on its way.
+        Duration d1 = RetryPolicy.DEFAULT.replyTimeout().multipliedBy(RetryPolicy.DEFAULT.maxAttempts());
+        assertThat(mvcSettings.getAsync().getRequestTimeout()).isGreaterThan(d1);
     }
 
     @Test

@@ -1,0 +1,367 @@
+package com.roomscanner.pp.booking.quote;
+
+import static java.util.concurrent.TimeUnit.MILLISECONDS;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.roomscanner.pp.booking.BookingDatabasesTestSupport;
+import com.roomscanner.pp.booking.BookingServiceApplication;
+import com.roomscanner.pp.booking.room.RoomSnapshotProjector;
+import com.roomscanner.pp.booking.room.RoomUpserted;
+import com.roomscanner.pp.booking.shard.BookingDatabaseProperties;
+import com.roomscanner.pp.booking.shard.ShardRouter;
+import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
+import org.awaitility.Awaitility;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.testcontainers.kafka.KafkaContainer;
+
+/**
+ * PP-08 over a real Kafka: the whole Booking service, asked only through its request topic. The test plays CP and the
+ * Discount Service and writes the contract's JSON by hand, so a wrong topic, type or field on our side is not mirrored.
+ * It starts the service itself because one test stops it in the middle of a quote.
+ */
+class QuoteKafkaTest extends BookingDatabasesTestSupport {
+
+    private record Answer(String topic, String key, JsonNode envelope, long arrivedAt) {
+        String error() {
+            return envelope.at("/payload/error/code").asText();
+        }
+    }
+
+    private static final Duration CP_LIMIT = Duration.ofSeconds(5); // D1
+    private static final int PARTITIONS = 3;
+    private static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.1.1");
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final UUID PACKAGE = UUID.randomUUID();
+    private static final LocalDate ARRIVAL = LocalDate.of(2027, 1, 10);
+
+    /** What Booking answered, by {@code correlationId/attempt}. */
+    private static final Map<String, List<Answer>> ANSWERS = new ConcurrentHashMap<>();
+    private static final List<String> MEMBERSHIP_REQUESTS = new CopyOnWriteArrayList<>();
+    private static final List<String> ROOMS_WITH_A_PACKAGE = new CopyOnWriteArrayList<>();
+
+    private static KafkaProducer<String, String> producer;
+    private static Thread partners;
+    private static volatile boolean running = true;
+    private static ConfigurableApplicationContext booking;
+
+    private final JdbcTemplate shard = DATABASES_UNDER_TEST.shard(SHARD_1);
+    private final UUID room = UUID.randomUUID();
+
+    @BeforeAll
+    static void start() throws Exception {
+        KAFKA.start();
+        try (Admin admin = Admin.create(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()))) {
+            admin.createTopics(List.of(topic("rs.pp.booking.request"), topic("rs.pp.booking.response"),
+                    topic("rs.cp.customer.request"), topic("rs.cp.customer.response"),
+                    topic("pp.discount.request"), topic("pp.discount.response"), topic("pp.room.events"))).all().get();
+        }
+        producer = new KafkaProducer<>(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()),
+                new StringSerializer(), new StringSerializer());
+        partners = Thread.ofPlatform().daemon().name("fake-partners").start(QuoteKafkaTest::playPartners);
+        booking = startBooking();
+    }
+
+    @AfterAll
+    static void stop() throws InterruptedException {
+        booking.close();
+        running = false;
+        partners.join(5_000);
+        producer.close();
+        KAFKA.stop();
+    }
+
+    @BeforeEach
+    void aRoomForTwoGuests() {
+        emptyAllTables();
+        addRoom(room); // the first branch goes to shard 1
+    }
+
+    private static void addRoom(UUID id) {
+        new RoomSnapshotProjector(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST))
+                .apply(new RoomUpserted(id, UUID.randomUUID(), UUID.randomUUID(), "Double", "ACTIVE", true,
+                        null, null, 50, 2, new RoomUpserted.Money(6667L, "USD"), "America/New_York", 1L));
+    }
+
+    private static NewTopic topic(String name) {
+        return new NewTopic(name, PARTITIONS, (short) 1);
+    }
+
+    /** Returns once Booking answers a request, so no test measures the start-up. */
+    private static ConfigurableApplicationContext startBooking() {
+        BookingDatabaseProperties databases = properties();
+        var args = new ArrayList<>(List.of("--server.port=0", "--eureka.client.enabled=false",
+                "--spring.kafka.bootstrap-servers=" + KAFKA.getBootstrapServers(),
+                "--booking.databases.directory.url=" + databases.directory().url(),
+                "--booking.databases.directory.username=" + databases.directory().username(),
+                "--booking.databases.directory.password=" + databases.directory().password()));
+        for (int i = 0; i < databases.shards().size(); i++) {
+            var shard = databases.shards().get(i);
+            String name = "--booking.databases.shards[" + i + "].";
+            args.addAll(List.of(name + "id=" + shard.id(), name + "url=" + shard.url(),
+                    name + "username=" + shard.username(), name + "password=" + shard.password()));
+        }
+        var started = new SpringApplicationBuilder(BookingServiceApplication.class).run(args.toArray(String[]::new));
+        String probe = "probe-" + UUID.randomUUID();
+        send(probe, 1, "c-standard", UUID.randomUUID().toString());
+        answer(probe, 1, Duration.ofSeconds(30));
+        return started;
+    }
+
+    // ---- CP, the asker
+
+    /** Returns the time of sending. */
+    private static long send(String quoteRequestId, int attempt, String customer, String roomId) {
+        long now = System.nanoTime();
+        producer.send(new ProducerRecord<>("rs.pp.booking.request", quoteRequestId, """
+                {"messageId": "%s", "correlationId": "quote-%s", "type": "booking.quote.request",
+                 "timestamp": "2026-12-22T02:00:00Z", "attempt": %d, "payload": {
+                 "quoteRequestId": "%s", "customerId": "%s", "platformId": "platform-14", "roomId": "%s",
+                 "checkIn": "%s", "checkOut": "%s", "quantity": 1, "adults": 2, "children": 0}}
+                """.formatted(UUID.randomUUID(), quoteRequestId, attempt, quoteRequestId, customer, roomId,
+                ARRIVAL, ARRIVAL.plusDays(2))));
+        producer.flush();
+        return now;
+    }
+
+    private static Answer answer(String quoteRequestId, int attempt) {
+        return answer(quoteRequestId, attempt, Duration.ofSeconds(10));
+    }
+
+    private static Answer answer(String quoteRequestId, int attempt, Duration limit) {
+        String id = "quote-" + quoteRequestId + "/" + attempt;
+        return Awaitility.await(id).atMost(limit).pollInterval(20, MILLISECONDS)
+                .until(() -> ANSWERS.getOrDefault(id, List.of()), found -> !found.isEmpty()).getFirst();
+    }
+
+    private static Duration time(long sentAt, Answer answer) {
+        return Duration.ofNanos(answer.arrivedAt() - sentAt);
+    }
+
+    // ---- CP-04, the Discount Service and CP's reply consumer
+
+    private static void playPartners() {
+        try (var consumer = new KafkaConsumer<>(Map.<String, Object>of(
+                "bootstrap.servers", KAFKA.getBootstrapServers(), "auto.offset.reset", "earliest"),
+                new StringDeserializer(), new StringDeserializer())) {
+            // Assigned by hand: no group join, so nothing is missed.
+            var partitions = new ArrayList<TopicPartition>();
+            for (String topic : List.of("rs.pp.booking.response", "rs.cp.customer.request", "pp.discount.request")) {
+                for (int n = 0; n < PARTITIONS; n++) {
+                    partitions.add(new TopicPartition(topic, n));
+                }
+            }
+            consumer.assign(partitions);
+            while (running) {
+                for (var record : consumer.poll(Duration.ofMillis(50))) {
+                    JsonNode envelope = JSON.readTree(record.value());
+                    switch (record.topic()) {
+                        case "rs.cp.customer.request" -> answerMembership(record, envelope);
+                        case "pp.discount.request" -> answerDiscount(record, envelope);
+                        default -> ANSWERS.computeIfAbsent(envelope.path("correlationId").asText() + "/"
+                                + envelope.path("attempt").asInt(), id -> new CopyOnWriteArrayList<>())
+                                .add(new Answer(record.topic(), record.key(), envelope, System.nanoTime()));
+                    }
+                }
+            }
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    private static void answerMembership(ConsumerRecord<String, String> record, JsonNode request) {
+        String customer = request.at("/payload/customerId").asText();
+        MEMBERSHIP_REQUESTS.add(customer);
+        if (customer.startsWith("c-silent")) {
+            return;
+        }
+        boolean premium = customer.startsWith("c-premium");
+        Runnable reply = () -> reply("rs.cp.customer.response", "membership.get.response", record, request, """
+                {"customerId": "%s", "membership": "%s", "premiumUntil": %s}
+                """.formatted(customer, premium ? "PREMIUM" : "STANDARD", premium ? "\"2099-11-27T02:00:00Z\"" : "null"));
+        if (customer.startsWith("c-slow")) {
+            CompletableFuture.delayedExecutor(1, java.util.concurrent.TimeUnit.SECONDS).execute(reply);
+        } else {
+            reply.run();
+        }
+    }
+
+    private static void answerDiscount(ConsumerRecord<String, String> record, JsonNode request) {
+        boolean hasPackage = ROOMS_WITH_A_PACKAGE.contains(request.at("/payload/roomId").asText());
+        reply("pp.discount.response", "discount.quote.response", record, request, """
+                {"roomId": %s, "providerId": %s, "discountPackageId": %s, "discountPercent": %s}
+                """.formatted(request.at("/payload/roomId"), request.at("/payload/providerId"),
+                hasPackage ? "\"" + PACKAGE + "\"" : "null", hasPackage ? "10.00" : "0"));
+    }
+
+    private static void reply(String topic, String type, ConsumerRecord<String, String> record, JsonNode request, String data) {
+        producer.send(new ProducerRecord<>(topic, record.key(), """
+                {"messageId": "%s", "correlationId": "%s", "type": "%s", "timestamp": "2026-12-22T02:00:00Z",
+                 "attempt": %d, "payload": {"data": %s}}
+                """.formatted(UUID.randomUUID(), request.path("correlationId").asText(), type,
+                request.path("attempt").asInt(), data)));
+    }
+
+    private int count(String table) {
+        return shard.queryForObject("SELECT count(*) FROM " + table, Integer.class);
+    }
+
+    private void assertOneHoldOfTwoNights() {
+        assertThat(count("booking_quote")).isOne();
+        assertThat(count("quote_hold_night")).isEqualTo(2);
+        assertThat(shard.queryForList("SELECT held_quantity FROM room_inventory_day", Integer.class)).containsExactly(1, 1);
+    }
+
+    @Test
+    void anEligiblePremiumGetsTheContractExample() {
+        ROOMS_WITH_A_PACKAGE.add(room.toString());
+        send("qr-premium", 1, "c-premium", room.toString());
+
+        Answer answer = answer("qr-premium", 1);
+
+        assertThat(answer.topic()).isEqualTo("rs.pp.booking.response");
+        assertThat(answer.key()).isEqualTo("qr-premium");
+        assertThat(answer.envelope().path("correlationId").asText()).isEqualTo("quote-qr-premium");
+        assertThat(answer.envelope().path("type").asText()).isEqualTo("booking.quote.response");
+        JsonNode quote = answer.envelope().at("/payload/data");
+        assertThat(quote.path("quoteRequestId").asText()).isEqualTo("qr-premium");
+        assertThat(quote.path("membership").asText()).isEqualTo("PREMIUM");
+        assertThat(quote.path("discountPackageId").asText()).isEqualTo(PACKAGE.toString());
+        assertThat(quote.at("/subtotalAmount/amount").asLong()).isEqualTo(13334);
+        assertThat(quote.at("/discountAmount/amount").asLong()).isEqualTo(1334);
+        assertThat(quote.at("/totalAmount/amount").asLong()).isEqualTo(12000);
+        assertThat(quote.path("inventoryHoldStatus").asText()).isEqualTo("HELD");
+        assertOneHoldOfTwoNights();
+    }
+
+    @Test
+    void aRoomWithNoPackageIsQuotedAtFullPrice() {
+        send("qr-no-package", 1, "c-premium", room.toString());
+
+        JsonNode quote = answer("qr-no-package", 1).envelope().at("/payload/data");
+
+        assertThat(quote.path("membership").asText()).isEqualTo("PREMIUM");
+        assertThat(quote.path("discountPackageId").isNull()).isTrue();
+        assertThat(quote.at("/discountAmount/amount").asLong(-1)).isZero();
+        assertThat(quote.at("/totalAmount/amount").asLong()).isEqualTo(13334);
+    }
+
+    @Test
+    void whileCpIsSilentTenQuotesAndAnotherRequestAreAllAnsweredInTime() {
+        long[] sentAt = new long[10];
+        for (int i = 0; i < 10; i++) {
+            sentAt[i] = send("qr-silent-" + i, 1, "c-silent-" + i, room.toString());
+        }
+        long otherSentAt = send("qr-other", 1, "c-standard", UUID.randomUUID().toString()); // no such room: CP is not asked
+
+        Answer other = answer("qr-other", 1);
+        assertThat(other.error()).isEqualTo("ROOM_NOT_FOUND");
+        assertThat(time(otherSentAt, other)).isLessThan(CP_LIMIT);
+        for (int i = 0; i < 10; i++) {
+            Answer quote = answer("qr-silent-" + i, 1);
+            assertThat(quote.error()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+            assertThat(quote.envelope().at("/payload/error/retryable").asBoolean()).isTrue();
+            assertThat(time(sentAt[i], quote)).isLessThan(CP_LIMIT);
+            assertThat(other.arrivedAt()).as("the other request does not wait for a quote").isLessThan(quote.arrivedAt());
+        }
+        assertThat(count("booking_quote")).isZero();
+        assertThat(count("room_inventory_day")).isZero();
+    }
+
+    @Test
+    void aBurstIsQuotedWhenCpAnswers() {
+        for (int i = 0; i < 40; i++) {
+            send("qr-burst-" + i, 1, "c-standard-" + i, room.toString());
+        }
+        for (int i = 0; i < 40; i++) {
+            assertThat(answer("qr-burst-" + i, 1).error()).isEmpty();
+        }
+        assertThat(count("booking_quote")).isEqualTo(40);
+    }
+
+    @Test
+    void aStuckShardIsReportedInTimeAndTheOtherShardGoesOn() throws Exception {
+        UUID onShard2 = UUID.randomUUID();
+        addRoom(onShard2);
+        assertThat(DATABASES_UNDER_TEST.shard(SHARD_2).queryForObject("SELECT count(*) FROM room_snapshot", Integer.class)).isOne();
+        long[] sentAt = new long[16];
+        try (var stuck = shard.getDataSource().getConnection()) {
+            stuck.setAutoCommit(false);
+            stuck.createStatement().execute("LOCK TABLE room_snapshot IN ACCESS EXCLUSIVE MODE");
+            for (int i = 0; i < 16; i++) {
+                sentAt[i] = send("qr-stuck-" + i, 1, "c-standard-" + i, room.toString());
+            }
+            long healthySentAt = send("qr-healthy", 1, "c-standard", onShard2.toString());
+
+            Answer healthy = answer("qr-healthy", 1);
+            assertThat(healthy.error()).isEmpty();
+            assertThat(time(healthySentAt, healthy)).isLessThan(Duration.ofSeconds(1));
+            for (int i = 0; i < 16; i++) {
+                Answer quote = answer("qr-stuck-" + i, 1);
+                assertThat(quote.error()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+                assertThat(time(sentAt[i], quote)).isLessThan(CP_LIMIT);
+            }
+            stuck.rollback();
+        }
+    }
+
+    @Test
+    void aResendDuringTheFirstAttemptMakesOneHoldAndGetsTheSameQuote() {
+        send("qr-resend", 1, "c-slow-resend", room.toString());
+        send("qr-resend", 2, "c-slow-resend", room.toString());
+
+        Answer first = answer("qr-resend", 1);
+        Answer second = answer("qr-resend", 2);
+
+        // Both asked CP, so the second attempt began before the first had stored its quote.
+        assertThat(MEMBERSHIP_REQUESTS.stream().filter("c-slow-resend"::equals)).hasSize(2);
+        assertThat(first.envelope().at("/payload/data/quoteId").asText()).isNotEmpty();
+        assertThat(second.envelope().path("payload")).isEqualTo(first.envelope().path("payload"));
+        assertOneHoldOfTwoNights();
+    }
+
+    @Test
+    void aQuoteRunningWhenTheServiceStopsIsAnsweredAndTheResendLeavesOneHold() {
+        send("qr-stop", 1, "c-slow-stop", room.toString());
+        Awaitility.await().atMost(Duration.ofSeconds(5)).pollInterval(10, MILLISECONDS)
+                .until(() -> MEMBERSHIP_REQUESTS.contains("c-slow-stop"));
+
+        booking.close();
+        try {
+            // The quote, or TEMPORARILY_UNAVAILABLE when the reply listener stopped before CP answered.
+            Answer first = answer("qr-stop", 1);
+            assertThat(first.envelope().at("/payload/data").isObject()
+                    || first.error().equals("TEMPORARILY_UNAVAILABLE")).as("%s", first).isTrue();
+        } finally {
+            booking = startBooking();
+        }
+        send("qr-stop", 2, "c-slow-stop", room.toString());
+        assertThat(answer("qr-stop", 2).envelope().at("/payload/data/quoteId").asText()).isNotEmpty();
+        assertOneHoldOfTwoNights();
+    }
+}

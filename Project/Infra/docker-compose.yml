@@ -216,6 +216,8 @@ services:
       RATING_DB_URL: jdbc:postgresql://postgres:5432/rating
       RATING_DB_USER: ${POSTGRES_USER}
       RATING_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      RATING_CACHE_TTL: ${RATING_CACHE_TTL:-10m}
+      RATING_REQUEST_LOG_RETENTION: ${RATING_REQUEST_LOG_RETENTION:-7d}
     depends_on:
       discovery:
         condition: service_healthy
