@@ -74,7 +74,7 @@ describe('sign-in against a mocked backend', () => {
   }
 
   async function signIn(password: string) {
-    await userEvent.type(screen.getByLabelText('Email address or phone number'), 'frontdesk@example.com');
+    await userEvent.type(screen.getByLabelText('Email or phone'), 'frontdesk@example.com');
     await userEvent.clear(screen.getByLabelText('Password'));
     await userEvent.type(screen.getByLabelText('Password'), password);
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));

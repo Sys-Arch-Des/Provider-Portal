@@ -63,16 +63,17 @@ export function useRegisterForm() {
       if (failure instanceof AccountError) {
         const fields: RegistrationErrors = {};
         for (const { field, message } of failure.fieldErrors) {
-          if (isRegistrationField(field)) fields[field] ??= message;
+          if (!isRegistrationField(field)) continue;
+          fields[field] ??= failure.code === 'IDENTIFIER_IN_USE' ? 'Already registered. Sign in instead.' : message;
         }
         rejectFields(fields);
         if (failure.code === 'REGISTRATION_ATTEMPT_EXPIRED') {
           // The server cancelled this attempt for good; only a new key can register these details.
           key.current = null;
           setError('This took too long to finish. Try again.');
-        } else {
-          // Each field already says what is wrong with it.
-          setError(Object.keys(fields).length ? 'Check the highlighted fields.' : failure.message);
+        } else if (!Object.keys(fields).length) {
+          // Otherwise each field says what is wrong with it.
+          setError(failure.message);
         }
       } else {
         setError('Registration could not be completed. Try again.');

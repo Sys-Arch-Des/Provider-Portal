@@ -1,36 +1,43 @@
-/* Signed-out pages (Figma 2.1 Register, Turn on your account, Account is on, Activation link expired, 2.1–2.2 Sign in).
- * Values come from src/styles/tokens.css.
- *   >= 1024px   form | photo
+/* Signed-out pages (Figma 2.1 Register, fix these fields, Turn on your account, Account is on, Activation link expired,
+ * 2.1–2.2 Sign in, and their "M ·" frames). Values come from src/styles/tokens.css.
+ *   >= 1024px   form | photo, 800 : 640 as in the 1440 frame
  *   <= 1023px   photo band, then the form
- *   <= 767px    phone: one field per row
+ *   <= 767px    phone: one field per row, buttons full width
  */
 .account-shell {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 5fr) minmax(0, 4fr);
   min-height: 100dvh;
-  background: var(--pp-surface);
 }
 
 .account-side {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  padding: 40px clamp(32px, 2.5vw, 36px) var(--pp-space-lg) clamp(32px, 8.6vw, 124px);
 }
 
-.account-header {
-  display: flex;
-  align-items: center;
-  min-height: var(--pp-topbar-height);
-  padding-inline: var(--pp-account-gutter);
+.account-brand {
+  font-family: var(--pp-font-ui);
+  font-size: var(--e-type-brand-size);
+  line-height: var(--e-type-brand-line);
+  font-weight: 600;
   color: var(--pp-ink);
+  text-decoration: none;
+}
+
+.account-brand span {
+  font-family: var(--pp-font-text);
+  font-size: 17px;
+  font-weight: 400;
+  color: var(--pp-ink-soft);
 }
 
 .account-main {
   display: grid;
   flex: 1;
   align-content: center;
-  justify-items: center;
-  padding: var(--pp-space-lg) var(--pp-account-gutter);
+  padding-block: var(--pp-space-lg);
 }
 
 /* Stays in view while a long form scrolls. */
@@ -38,12 +45,16 @@
   position: sticky;
   top: 0;
   height: 100dvh;
-  background: linear-gradient(var(--pp-media-placeholder) 55%, var(--pp-media-placeholder-2) 55% 72%, var(--pp-media-placeholder-3) 72%);
+  background: var(--pp-media-placeholder-3);
+}
+
+.account-screen,
+.account-form {
+  display: grid;
+  gap: var(--pp-space-md);
 }
 
 .account-screen {
-  display: grid;
-  gap: var(--pp-edit-section-gap);
   width: min(100%, var(--pp-account-column));
 }
 
@@ -51,52 +62,86 @@
   width: min(100%, var(--pp-account-column-wide));
 }
 
-.account-intro p {
-  margin: var(--pp-space-sm) 0 0;
-  color: var(--pp-ink-soft);
+.account-title {
+  margin: 0;
+  font-family: var(--pp-font-display);
+  font-size: var(--e-type-title-size);
+  line-height: var(--e-type-title-line);
+  letter-spacing: var(--e-type-title-tracking);
+  font-weight: 500;
+  color: var(--pp-ink);
+}
+
+/* The title gets focus from code only, so it needs no ring. */
+.account-title:focus {
+  outline: none;
+}
+
+.account-text,
+.account-note,
+.account-error,
+.account-or {
+  margin: 0;
   overflow-wrap: anywhere;
 }
 
-.account-form,
-.account-actions {
-  display: grid;
-  gap: var(--pp-edit-field-gap);
+.account-note,
+.account-error,
+.account-or {
+  font-size: var(--e-type-body-sm-size);
+  line-height: var(--e-type-body-sm-line);
+  color: var(--pp-ink-soft);
 }
 
-.account-actions {
-  gap: var(--pp-space-sm);
+.account-error {
+  color: var(--pp-danger);
 }
 
-.account-actions .ui-btn {
-  text-align: center;
-}
-
+/* Figma "Style E/Field": label 6 above a 46 high box. */
 .account-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
-  gap: var(--pp-edit-field-gap) var(--pp-space-md);
+  gap: 14px var(--pp-space-md);
 }
 
-.account-grid__wide {
-  grid-column: 1 / -1;
+.account-form .ui-field {
+  gap: 6px;
 }
 
-.account-footer,
-.account-feedback {
-  margin: 0;
-  color: var(--pp-ink-soft);
-  font-size: var(--e-type-body-sm-size);
-  line-height: var(--e-type-body-sm-line);
+.account-form .ui-field__input {
+  height: 46px;
+  padding-block: 0;
+  padding-left: 12px;
 }
 
-.account-feedback--error {
-  color: var(--pp-danger);
+.account-form .ui-field--error .ui-field__input {
+  border-width: 1.5px;
 }
 
-.account-screen a:not(.ui-btn) {
-  color: var(--pp-accent-ink);
-  text-underline-offset: 0.15em;
+.account-actions {
+  display: grid;
+  gap: var(--pp-space-md);
+}
+
+.account-actions .ui-btn {
+  box-sizing: border-box;
+  height: 44px;
+  padding: 11px 20px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.account-screen a:not(.ui-btn),
+.account-screen .ui-btn--link {
+  justify-self: start;
+  font-family: var(--pp-font-text);
+  font-size: var(--e-type-body-size);
+  line-height: 1.4;
+  font-weight: 600;
+  color: var(--pp-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .account-shell a:focus-visible {
@@ -104,15 +149,42 @@
   outline-offset: 3px;
 }
 
-/* The title gets focus from code only, so it needs no ring. */
-.account-intro h1:focus {
-  outline: none;
+.account-or {
+  display: flex;
+  align-items: center;
+  gap: var(--pp-space-sm);
+}
+
+.account-or::before,
+.account-or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--pp-border-subtle);
+}
+
+@media (min-width: 768px) {
+  .account-actions--row {
+    display: flex;
+    gap: var(--pp-tight-gap);
+  }
+
+  .account-screen .account-forgot {
+    justify-self: end;
+    font-family: var(--pp-font-ui);
+    font-size: var(--e-type-button-size);
+    line-height: var(--e-type-button-line);
+  }
 }
 
 @media (max-width: 1023px) {
   .account-shell {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr;
+  }
+
+  .account-side {
+    padding: 20px var(--pp-gutter) 32px;
   }
 
   .account-photo {
@@ -123,12 +195,43 @@
 
   .account-main {
     align-content: start;
-    padding-top: var(--pp-space-md);
+    padding-block: var(--pp-space-md) 0;
   }
 }
 
 @media (max-width: 767px) {
+  .account-title {
+    font-size: var(--e-type-dialog-title-size);
+    line-height: var(--e-type-dialog-title-line);
+    letter-spacing: var(--e-type-dialog-title-tracking);
+  }
+
+  .account-brand span {
+    font-family: var(--pp-font-ui);
+    font-size: var(--e-type-nav-size);
+  }
+
   .account-grid {
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--pp-space-md);
+  }
+
+  .account-wide-only {
+    display: none;
+  }
+
+  /* The phone frame has a plain "or" and puts the note above the sign-in line. */
+  .account-or::before,
+  .account-or::after {
+    content: none;
+  }
+
+  .account-note:not([role]) {
+    order: 1;
+  }
+
+  .account-note:not([role]) ~ *,
+  .account-screen--wide > .account-text:not(.account-title + *) {
+    order: 2;
   }
 }

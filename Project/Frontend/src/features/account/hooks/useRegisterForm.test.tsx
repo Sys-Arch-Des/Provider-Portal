@@ -59,16 +59,16 @@ describe('useRegisterForm', () => {
     register
       .mockRejectedValueOnce(new Error('Connection interrupted'))
       .mockRejectedValueOnce(new AccountError(409, 'Email is already registered.', [
-        { field: 'email', message: 'Use a different email.' },
-      ]))
+        { field: 'email', message: 'This email is already registered.' },
+      ], 'IDENTIFIER_IN_USE'))
       .mockResolvedValueOnce(pending);
     fill();
 
     await submit();
     await submit();
     expect(register.mock.calls[1][1]).toBe(register.mock.calls[0][1]);
-    expect(result.current.errors.email).toBe('Use a different email.');
-    expect(result.current.error).toBe('Check the highlighted fields.');
+    expect(result.current.errors.email).toBe('Already registered. Sign in instead.');
+    expect(result.current.error).toBe('');
     expect(result.current.rejections).toBe(1);
 
     act(() => result.current.change('email', 'office@example.com'));

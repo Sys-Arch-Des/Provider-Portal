@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { vi } from 'vitest';
 import { SessionStore } from '../../services/http/sessionStore';
 import { createProviderSession } from './providerSession';
+import { ToastProvider } from '../../components/common/Toast';
 import { AccountServiceProvider } from './services/AccountServiceContext';
 import type { AccountService } from './services/accountService';
 import { ProviderSessionProvider } from './services/ProviderSessionContext';
@@ -33,7 +34,9 @@ export function withService(service: AccountService) {
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
       <AccountServiceProvider service={service}>
-        <ProviderSessionProvider session={session}>{children}</ProviderSessionProvider>
+        <ProviderSessionProvider session={session}>
+          <ToastProvider>{children}</ToastProvider>
+        </ProviderSessionProvider>
       </AccountServiceProvider>
     );
   };

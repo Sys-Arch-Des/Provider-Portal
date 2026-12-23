@@ -87,12 +87,12 @@ export function createMockAccountService(now: () => number = () => Date.now()): 
         if (account.email === email) {
           throw new AccountError(409, 'This email is already registered.', [
             { field: 'email', message: 'This email is already registered.' },
-          ]);
+          ], 'IDENTIFIER_IN_USE');
         }
         if (account.phone === phone) {
           throw new AccountError(409, 'This phone number is already registered.', [
             { field: 'phone', message: 'This phone number is already registered.' },
-          ]);
+          ], 'IDENTIFIER_IN_USE');
         }
       }
 

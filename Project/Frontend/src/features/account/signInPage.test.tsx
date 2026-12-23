@@ -18,7 +18,7 @@ function renderAt(path: string, service: AccountService) {
   return router;
 }
 
-const identifier = () => screen.getByLabelText<HTMLInputElement>('Email address or phone number');
+const identifier = () => screen.getByLabelText<HTMLInputElement>('Email or phone');
 const password = () => screen.getByLabelText<HTMLInputElement>('Password');
 const submit = () => userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 

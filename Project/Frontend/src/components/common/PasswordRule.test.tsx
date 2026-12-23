@@ -13,15 +13,15 @@ describe('PasswordRule', () => {
     const rules = within(list).getAllByRole('listitem');
     expect(document.getElementById(input.getAttribute('aria-describedby')!)?.contains(list)).toBe(true);
     expect(rules.map((rule) => rule.textContent)).toEqual([
-      expect.stringContaining('At least 8 characters (not met)'),
-      expect.stringContaining('An uppercase letter (met)'),
-      expect.stringContaining('A digit (met)'),
-      expect.stringContaining('A special character (met)'),
+      expect.stringContaining('8 characters or more (not met)'),
+      expect.stringContaining('One capital letter (met)'),
+      expect.stringContaining('One number (met)'),
+      expect.stringContaining('One symbol, like ! or # (met)'),
     ]);
 
     rerender(<TextField label="Password" type="password" description={<PasswordRule password="Signal12 " />} />);
-    expect(rules[0].textContent).toContain('At least 8 characters (met)');
-    expect(rules[3].textContent).toContain('A special character (not met)');
+    expect(rules[0].textContent).toContain('8 characters or more (met)');
+    expect(rules[3].textContent).toContain('One symbol, like ! or # (not met)');
 
     rerender(<TextField label="Password" type="password" description={<PasswordRule password="Signal12!" />} />);
     expect(rules.every((rule) => rule.textContent?.endsWith(' (met)'))).toBe(true);
