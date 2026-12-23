@@ -10,7 +10,13 @@ import {
 import { BookingServiceProvider, createHttpBookingService, createMockBookingService } from '../features/bookings';
 import { RoomServiceProvider, createHttpRoomService, createMockRoomService } from '../features/rooms';
 import { DiscountServiceProvider, createHttpDiscountService, createMockDiscountService } from '../features/promotions';
-import { AccountServiceProvider, createHttpAccountService, createMockAccountService } from '../features/account';
+import {
+  AccountServiceProvider,
+  ProviderSessionProvider,
+  createHttpAccountService,
+  createMockAccountService,
+  createProviderSession,
+} from '../features/account';
 import { RatingServiceProvider, createHttpRatingService, createMockRatingService } from '../features/reviews';
 import { HttpClient } from '../services/http/httpClient';
 import { sessionStore } from '../services/http/sessionStore';
@@ -24,7 +30,12 @@ declare global {
   }
 }
 
-const httpClient = new HttpClient({ baseUrl: env.apiBaseUrl, sessionStore });
+const httpClient = new HttpClient({
+  baseUrl: env.apiBaseUrl,
+  sessionStore,
+  // When this fails, the store marks the session as expired and RequireSession opens the sign-in page.
+  refreshAccessToken: () => providerSession.refreshAccessToken(),
+});
 
 function createProfileApi(): ProfileApi {
   if (!env.useMockApi) return createHttpProfileApi(httpClient);
@@ -50,6 +61,8 @@ const accountService = env.useMockApi
   ? createMockAccountService()
   : createHttpAccountService(httpClient);
 
+const providerSession = createProviderSession(sessionStore, accountService);
+
 const ratingService = env.useMockApi
   ? createMockRatingService()
   : createHttpRatingService(httpClient);
@@ -62,7 +75,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
           <DiscountServiceProvider service={discountService}>
             <RatingServiceProvider service={ratingService}>
               <AccountServiceProvider service={accountService}>
-                <ToastProvider>{children}</ToastProvider>
+                <ProviderSessionProvider session={providerSession}>
+                  <ToastProvider>{children}</ToastProvider>
+                </ProviderSessionProvider>
               </AccountServiceProvider>
             </RatingServiceProvider>
           </DiscountServiceProvider>

@@ -1,8 +1,9 @@
-import { AccountError, type AccountService, type ActivationLink, type ResendResult } from './accountService';
+import { AccountError, type AccountService, type ActivationLink, type Credentials, type ResendResult } from './accountService';
 import { normalizePhone, validateRegistration } from '../registration';
 
 const ACTIVATION_LIFETIME = 24 * 60 * 60 * 1000;
 const RESEND_DELAY = 60 * 1000;
+const DEMO_ACCOUNT: Credentials = { identifier: 'demo@example.com', password: 'Room2026!' };
 
 interface MockChallenge {
   token: string;
@@ -14,6 +15,7 @@ interface MockAccount {
   registrationKey: string;
   email: string;
   phone: string;
+  password: string;
   version: number;
   active: boolean;
   nextResendAt: number;
@@ -24,6 +26,25 @@ interface MockAccount {
 export function createMockAccountService(now: () => number = () => Date.now()): AccountService {
   const accounts = new Map<string, MockAccount>();
   const attempts = new Map<string, MockAccount>();
+  const refreshTokens = new Set<string>();
+  accounts.set('demo', {
+    accountId: 'demo',
+    registrationKey: 'demo',
+    email: DEMO_ACCOUNT.identifier,
+    phone: '+84900000000',
+    password: DEMO_ACCOUNT.password,
+    version: 0,
+    active: true,
+    nextResendAt: 0,
+    challenges: new Map(),
+    resendResults: new Map(),
+  });
+
+  function issueTokens() {
+    const refreshToken = crypto.randomUUID();
+    refreshTokens.add(refreshToken);
+    return { accessToken: crypto.randomUUID(), refreshToken };
+  }
 
   function issueChallenge(account: MockAccount, issuedAt: number) {
     account.version += 1;
@@ -81,6 +102,7 @@ export function createMockAccountService(now: () => number = () => Date.now()): 
         registrationKey,
         email,
         phone,
+        password: form.password,
         version: 0,
         active: false,
         nextResendAt: registeredAt + RESEND_DELAY,
@@ -131,6 +153,24 @@ export function createMockAccountService(now: () => number = () => Date.now()): 
       account.resendResults.set(idempotencyKey, result);
       return result;
     },
+
+    async signIn({ identifier, password }) {
+      const name = identifier.trim().toLowerCase();
+      const account = [...accounts.values()].find(({ email, phone }) => email === name || phone === name);
+      if (!account?.active || account.password !== password) {
+        throw new AccountError(401, 'The email, phone number or password is not correct.', [], 'SIGN_IN_REJECTED');
+      }
+      return issueTokens();
+    },
+
+    async refreshSession(refreshToken) {
+      if (!refreshTokens.delete(refreshToken)) {
+        throw new AccountError(401, 'Sign in again.', [], 'INVALID_SESSION');
+      }
+      return issueTokens();
+    },
+
+    demoAccount: DEMO_ACCOUNT,
 
     previewActivation(accountId) {
       const account = accounts.get(accountId);
