@@ -216,8 +216,9 @@ class RatingCacheTest {
     }
 
     @Test
-    void aHangingQueryGivesUpAfterFiveSeconds() throws Exception {
-        // socketTimeout must reach the driver as text, in seconds; the driver reports it in milliseconds.
+    void applicationConnectionHasFiveSecondSocketTimeout() throws Exception {
+        // The pool's connections: a hanging query gives up after 5 s. socketTimeout must reach the driver as text, in
+        // seconds; the driver reports it in milliseconds. Flyway's own connection is checked in FlywayConnectionConfigTest.
         try (Connection connection = dataSource.getConnection()) {
             assertThat(connection.getNetworkTimeout()).isEqualTo(5000);
         }
