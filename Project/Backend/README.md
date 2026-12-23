@@ -23,6 +23,18 @@ Maven multi-module project: Spring Boot 3.5, Spring Cloud 2025.0, Java 21.
 
 Every service and infrastructure app exposes `/actuator/health` (plus `/health/liveness` and `/health/readiness`) and has its own `Dockerfile`. Java packages are `com.roomscanner.pp.<module>`.
 
+## Access through the gateway
+
+Every route needs `Authorization: Bearer <access token>`, except `/api/account/**` and `/api/v1/auth/**` (registration, activation and sign-in). The gateway asks Account Service (`GET /api/v1/auth/session`) on each request, so it holds no token key, and a logout applies to the next request.
+
+| Session check | What the caller gets |
+|---|---|
+| Usable token | The request goes to the service with `X-Provider-Id` set to the account ID. A value sent by the client is always removed. |
+| No token, or an expired, altered or revoked one | `401 INVALID_SESSION`. The request does not reach the service. |
+| Account Service or one of its stores cannot answer within 2 seconds (`GATEWAY_SESSION_CHECK_TIMEOUT`) | `503 TEMPORARILY_UNAVAILABLE` with `Retry-After`. The request does not reach the service, so it is safe to send again. |
+
+A new route is protected by default. To open one, set `metadata: { public: true }` on it in the gateway's `application.yml`. With the `dev` profile no token is checked and every request comes from `DEV_PROVIDER_ID`.
+
 ## Build and test
 
 You need a JDK 21 or newer. Maven is not needed; use the wrapper.

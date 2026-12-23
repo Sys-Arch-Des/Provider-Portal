@@ -1,5 +1,5 @@
 # gateway: the web app's single entry point. Routes /api/v1/** to the services registered in discovery.
-# JWE checks and rate limits (BE-U04..U07) come later.
+# Every route needs a usable access token (BE-U04) unless its metadata says public: true. Rate limits come later.
 server:
   port: ${PORT:8080}
 
@@ -11,10 +11,17 @@ spring:
       server:
         webflux:
           routes:
+            # Registration, activation and sign-in. /api/v1/auth/session checks the token itself.
+            - id: account-public
+              uri: lb://account-service
+              predicates:
+                - Path=/api/account/**,/api/v1/auth/**
+              metadata:
+                public: true
             - id: account-service
               uri: lb://account-service
               predicates:
-                - Path=/api/account/**,/api/v1/auth/**,/api/v1/providers/**,/api/v1/reference/**
+                - Path=/api/v1/providers/**,/api/v1/reference/**
             - id: room-service
               uri: lb://room-service
               predicates:
@@ -47,6 +54,7 @@ spring:
 pp:
   gateway:
     retry-after-seconds: ${GATEWAY_RETRY_AFTER_SECONDS:5}  # Retry-After on a 503 when a service cannot be reached (BE-U07)
+    session-check-timeout: ${GATEWAY_SESSION_CHECK_TIMEOUT:2s}  # how long Account Service may take to check a token
     # Only read when the dev profile is active: the test provider every request is treated as coming from.
     dev-provider-id: ${DEV_PROVIDER_ID:}
 
