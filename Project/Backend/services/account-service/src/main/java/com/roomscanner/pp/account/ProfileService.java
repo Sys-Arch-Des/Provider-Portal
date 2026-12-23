@@ -82,9 +82,13 @@ final class ProfileService {
      * PATCH /api/v1/providers/me/profile (M2-28b). Applies the edit only if {@code expectedVersion} is current, and
      * at most once per {@code idempotencyKey}: a repeat with the same body returns the first response.
      *
+     * <p>A repeated key is answered from {@code profile_edit} before the directory is touched, so a repeat never
+     * reserves, frees or restores a phone number.
+     *
      * <p>A new phone number is reserved in the directory before the shard commits, so it can never be claimed by
-     * two accounts. After the shard commits, the reservation replaces the old number. If the request stops
-     * between the two, {@link #recoverPhoneChanges()} finishes or releases the reservation.
+     * two accounts. After the shard step the reservation is settled against the shard: it replaces the old number
+     * only if the shard now holds it, and is released otherwise. If the request stops between the two,
+     * {@link #recoverPhoneChanges()} settles it the same way.
      */
     ProfileView update(UUID accountId, long expectedVersion, UUID idempotencyKey, ProfileEdit edit) {
         String destination = destination(accountId);
@@ -93,25 +97,54 @@ final class ProfileService {
         String ssoProvider = ssoProviderOf(accountId);
         UUID changeId = UUID.nameUUIDFromBytes((accountId + ":" + idempotencyKey).getBytes(StandardCharsets.US_ASCII));
 
-        boolean reserved = edit.phone() != null && directoryTx.execute(status -> reservePhone(accountId, edit.phone(), changeId));
-        ProfileView result;
+        // A repeat is answered before the phone is reserved: it must not change the directory or fail on a number
+        // that has since moved to another account.
+        ProfileView repeat = previousResponse(shard(destination), accountId, idempotencyKey, edit.fingerprint());
+        if (repeat != null) return repeat;
+
+        String phone = edit.phone();
+        boolean reserved = phone != null && directoryTx.execute(status -> reservePhone(accountId, phone, changeId));
         try {
-            result = shardTx.get(destination).execute(status -> apply(destination, accountId, expectedVersion,
+            return shardTx.get(destination).execute(status -> apply(destination, accountId, expectedVersion,
                     idempotencyKey, edit, targetDestination, ssoProvider));
-        } catch (ProfileFailure failure) {
-            // The same key with another body belongs to the first request, which may still need its reservation.
-            if (reserved && !"IDEMPOTENCY_CONFLICT".equals(failure.code)) releasePhone(accountId, changeId);
-            throw failure;
+        } finally {
+            // Also after a failure: the shard row was locked, so whatever it holds now is final for this request.
+            if (reserved) settlePhoneOrLeaveForRecovery(destination, accountId, changeId, phone);
         }
-        if (reserved) {
-            try {
-                directoryTx.executeWithoutResult(status -> finishPhone(accountId, changeId));
-            } catch (DataAccessException | TransactionException e) {
-                // The edit is saved; the recovery job moves the sign-in phone over later.
-                log.warn("Phone change {} is saved on the shard; the directory switch is pending", changeId);
-            }
+    }
+
+    /** The stored response of an earlier request with this key, or null; 409 if that request had another body. */
+    private ProfileView previousResponse(JdbcTemplate shard, UUID accountId, UUID idempotencyKey, String fingerprint) {
+        var previous = shard.query("""
+                SELECT request_hash, response::text AS response FROM profile_edit
+                 WHERE account_id = ? AND idempotency_key = ?
+                """, (rs, row) -> new String[] {rs.getString("request_hash"), rs.getString("response")},
+                accountId, idempotencyKey).stream().findFirst();
+        if (previous.isEmpty()) return null;
+        if (!previous.get()[0].equals(fingerprint)) throw ProfileFailure.idempotencyConflict();
+        return read(previous.get()[1], ProfileView.class);
+    }
+
+    private void settlePhoneOrLeaveForRecovery(String destination, UUID accountId, UUID changeId, String phone) {
+        try {
+            settlePhone(destination, accountId, changeId, phone);
+        } catch (DataAccessException | TransactionException e) {
+            log.warn("Phone change {} is left for the recovery job", changeId);
         }
-        return result;
+    }
+
+    /**
+     * Finishes the reservation if the shard holds the reserved number, and releases it otherwise. The number a
+     * replayed or refused request reserved is never made current, so an old number cannot come back.
+     */
+    private void settlePhone(String destination, UUID accountId, UUID changeId, String phone) {
+        String saved = shard(destination).query("SELECT phone FROM provider_account WHERE account_id = ?",
+                (rs, row) -> rs.getString("phone"), accountId).stream().findFirst().orElse(null);
+        if (phone.equals(saved)) {
+            directoryTx.executeWithoutResult(status -> finishPhone(accountId, changeId, phone));
+        } else {
+            releasePhone(accountId, changeId, phone);
+        }
     }
 
     private ProfileView apply(String destination, UUID accountId, long expectedVersion, UUID idempotencyKey,
@@ -131,17 +164,11 @@ final class ProfileService {
                         rs.getString("logo")), rs.getString("mode")),
                 accountId).stream().findFirst().orElseThrow(ProfileFailure::notFound);
 
-        // A repeat is answered before any other check, so a retry after success never fails on the new version.
+        // Checked again under the row lock, for a repeat that raced the first request. A repeat is answered
+        // before any other check, so a retry after success never fails on the new version.
         String fingerprint = edit.fingerprint();
-        var previous = shard.query("""
-                SELECT request_hash, response::text AS response FROM profile_edit
-                 WHERE account_id = ? AND idempotency_key = ?
-                """, (rs, row) -> new String[] {rs.getString("request_hash"), rs.getString("response")},
-                accountId, idempotencyKey).stream().findFirst();
-        if (previous.isPresent()) {
-            if (!previous.get()[0].equals(fingerprint)) throw ProfileFailure.idempotencyConflict();
-            return read(previous.get()[1], ProfileView.class);
-        }
+        ProfileView repeat = previousResponse(shard, accountId, idempotencyKey, fingerprint);
+        if (repeat != null) return repeat;
 
         switch (locked.mode()) {
             case "SERVING" -> { }
@@ -196,24 +223,27 @@ final class ProfileService {
         throw ProfileFailure.editInProgress();
     }
 
-    private void releasePhone(UUID accountId, UUID changeId) {
+    /** Frees only this number: a request reusing a key shares its change ID with the first request. */
+    private void releasePhone(UUID accountId, UUID changeId, String phone) {
         try {
             directory.update("""
                     DELETE FROM login_directory_entry
-                     WHERE identifier_type = 'PHONE' AND account_id = ? AND change_id = ? AND state = 'RESERVED'
-                    """, accountId, changeId);
+                     WHERE identifier_type = 'PHONE' AND identifier_value = ? AND account_id = ? AND change_id = ?
+                       AND state = 'RESERVED'
+                    """, phone, accountId, changeId);
         } catch (DataAccessException e) {
             log.warn("Phone reservation {} is left for the recovery job", changeId);
         }
     }
 
     /** Makes the reserved number the account's sign-in phone and frees the old one. Safe to run twice. */
-    private void finishPhone(UUID accountId, UUID changeId) {
-        String phone = directory.query("""
-                SELECT identifier_value FROM login_directory_entry
-                 WHERE identifier_type = 'PHONE' AND account_id = ? AND change_id = ? AND state = 'RESERVED' FOR UPDATE
-                """, (rs, row) -> rs.getString("identifier_value"), accountId, changeId).stream().findFirst().orElse(null);
-        if (phone == null) return;
+    private void finishPhone(UUID accountId, UUID changeId, String phone) {
+        boolean open = !directory.query("""
+                SELECT 1 FROM login_directory_entry
+                 WHERE identifier_type = 'PHONE' AND identifier_value = ? AND account_id = ? AND change_id = ?
+                   AND state = 'RESERVED' FOR UPDATE
+                """, (rs, row) -> 1, phone, accountId, changeId).isEmpty();
+        if (!open) return;
         directory.update("""
                 DELETE FROM login_directory_entry
                  WHERE identifier_type = 'PHONE' AND account_id = ? AND state = 'CURRENT' AND identifier_value <> ?
@@ -249,14 +279,7 @@ final class ProfileService {
         }
         for (OpenChange change : open) {
             try {
-                JdbcTemplate shard = shard(change.destination());
-                String saved = shard.query("SELECT phone FROM provider_account WHERE account_id = ?",
-                        (rs, row) -> rs.getString("phone"), change.accountId()).stream().findFirst().orElse(null);
-                if (change.phone().equals(saved)) {
-                    directoryTx.executeWithoutResult(status -> finishPhone(change.accountId(), change.changeId()));
-                } else {
-                    releasePhone(change.accountId(), change.changeId());
-                }
+                settlePhone(change.destination(), change.accountId(), change.changeId(), change.phone());
             } catch (DataAccessException | TransactionException | ProfileFailure e) {
                 log.warn("Phone change {} is still pending", change.changeId());
             }

@@ -129,6 +129,61 @@ class ProfileEditTest {
     }
 
     @Test
+    void aLateRepeatOfAPhoneChangeDoesNotBringTheOldNumberBack() {
+        UUID id = seed("SERVING", "+84901000320");
+        UUID first = UUID.randomUUID();
+        String toB = phoneEdit("901000321");
+
+        var original = patch(id, "1", first, toB);
+        assertThat(patch(id, "2", UUID.randomUUID(), phoneEdit("901000322")).getStatusCode()).isEqualTo(HttpStatus.OK);
+        var lateRepeat = patch(id, "1", first, toB);
+
+        assertThat(lateRepeat.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(lateRepeat.getBody()).isEqualTo(original.getBody());
+        assertThat(phones(id)).containsExactly("+84901000322:CURRENT");
+        assertThat(new JdbcTemplate(shard1).queryForObject("SELECT phone FROM provider_account WHERE account_id = ?",
+                String.class, id)).isEqualTo("+84901000322");
+        // The current number stays taken.
+        UUID other = seed("SERVING", "+84901000323");
+        assertThat(code(patch(other, "1", UUID.randomUUID(), phoneEdit("901000322")))).isEqualTo("PHONE_ALREADY_USED");
+    }
+
+    @Test
+    void aRepeatReturnsTheFirstResponseAfterItsNumberMovedToAnotherAccount() {
+        UUID id = seed("SERVING", "+84901000324");
+        UUID first = UUID.randomUUID();
+        String toB = phoneEdit("901000325");
+
+        var original = patch(id, "1", first, toB);
+        assertThat(patch(id, "2", UUID.randomUUID(), phoneEdit("901000326")).getStatusCode()).isEqualTo(HttpStatus.OK);
+        UUID other = seed("SERVING", "+84901000327");
+        assertThat(patch(other, "1", UUID.randomUUID(), toB).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        var repeat = patch(id, "1", first, toB);
+
+        assertThat(repeat.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(repeat.getBody()).isEqualTo(original.getBody());
+        assertThat(owner("+84901000325")).isEqualTo(other);
+        assertThat(phones(id)).containsExactly("+84901000326:CURRENT");
+    }
+
+    @Test
+    void reusingAKeyWithAnotherPhoneLeavesThatNumberFree() {
+        UUID id = seed("SERVING", "+84901000328");
+        UUID key = UUID.randomUUID();
+        assertThat(patch(id, "1", key, phoneEdit("901000329")).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        var reused = patch(id, "1", key, phoneEdit("901000330"));
+
+        assertThat(reused.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(code(reused)).isEqualTo("IDEMPOTENCY_CONFLICT");
+        assertThat(owner("+84901000330")).isNull();
+        assertThat(phones(id)).containsExactly("+84901000329:CURRENT");
+        UUID other = seed("SERVING", "+84901000331");
+        assertThat(patch(other, "1", UUID.randomUUID(), phoneEdit("901000330")).getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
     void concurrentRepeatsOfOneKeySaveOnce() throws Exception {
         UUID id = seed("SERVING", "+84901000304");
         UUID key = UUID.randomUUID();
@@ -303,6 +358,10 @@ class ProfileEditTest {
         var fields = new java.util.ArrayList<String>();
         response.getBody().path("error").path("fieldErrors").forEach(error -> fields.add(error.path("field").asText()));
         return fields;
+    }
+
+    private static String phoneEdit(String number) {
+        return "{\"phoneCountryCode\": \"+84\", \"phoneNumber\": \"" + number + "\"}";
     }
 
     private int edits(UUID id) {
