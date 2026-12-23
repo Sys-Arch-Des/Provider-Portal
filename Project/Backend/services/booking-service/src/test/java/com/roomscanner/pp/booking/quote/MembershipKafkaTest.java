@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -34,8 +35,9 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.kafka.KafkaContainer;
 
 /**
- * CP-04 over a real Kafka with the service's own configuration. The fake CP writes the contract's JSON by hand and
- * uses nothing from pp-messaging, so a wrong topic, type or field on our side is not mirrored by the test.
+ * CP-04 and PP-DISCOUNT-QUOTE over a real Kafka with the service's own configuration, so one reply listener reads both
+ * reply topics. The fake CP and Discount Service write the contract's JSON by hand and use nothing from pp-messaging,
+ * so a wrong topic, type or field on our side is not mirrored by the test.
  */
 @SpringBootTest(properties = "eureka.client.enabled=false")
 class MembershipKafkaTest extends BookingDatabasesTestSupport {
@@ -43,6 +45,7 @@ class MembershipKafkaTest extends BookingDatabasesTestSupport {
     private static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.1.1");
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final List<JsonNode> REQUESTS = new CopyOnWriteArrayList<>();
+    private static final UUID PACKAGE = UUID.randomUUID();
     private static volatile boolean running = true;
     private static Thread cp;
 
@@ -53,6 +56,8 @@ class MembershipKafkaTest extends BookingDatabasesTestSupport {
 
     @Autowired
     private MembershipClient memberships;
+    @Autowired
+    private DiscountClient discounts;
 
     @DynamicPropertySource
     static void environment(DynamicPropertyRegistry registry) {
@@ -73,9 +78,11 @@ class MembershipKafkaTest extends BookingDatabasesTestSupport {
     private static void createTopics() {
         try (Admin admin = Admin.create(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()))) {
             admin.createTopics(List.of(new NewTopic("rs.cp.customer.request", 3, (short) 1),
-                    new NewTopic("rs.cp.customer.response", 3, (short) 1))).all().get();
+                    new NewTopic("rs.cp.customer.response", 3, (short) 1),
+                    new NewTopic("pp.discount.request", 1, (short) 1),
+                    new NewTopic("pp.discount.response", 1, (short) 1))).all().get();
         } catch (Exception e) {
-            throw new IllegalStateException("Could not create the CP-04 topics", e);
+            throw new IllegalStateException("Could not create the topics", e);
         }
     }
 
@@ -97,11 +104,23 @@ class MembershipKafkaTest extends BookingDatabasesTestSupport {
              var producer = new KafkaProducer<>(Map.<String, Object>of("bootstrap.servers",
                      KAFKA.getBootstrapServers()), new StringSerializer(), new StringSerializer())) {
             // Assigned by hand: no group join, so CP answers from the first request on.
-            consumer.assign(IntStream.range(0, 3).mapToObj(n -> new TopicPartition("rs.cp.customer.request", n)).toList());
+            var partitions = new ArrayList<TopicPartition>();
+            IntStream.range(0, 3).forEach(n -> partitions.add(new TopicPartition("rs.cp.customer.request", n)));
+            partitions.add(new TopicPartition("pp.discount.request", 0));
+            consumer.assign(partitions);
             while (running) {
                 for (var record : consumer.poll(Duration.ofMillis(100))) {
                     JsonNode request = JSON.readTree(record.value());
                     REQUESTS.add(request);
+                    if (record.topic().equals("pp.discount.request")) {
+                        producer.send(new ProducerRecord<>("pp.discount.response", record.key(), """
+                                {"messageId": "%s", "correlationId": "%s", "type": "discount.quote.response",
+                                 "timestamp": "2026-12-22T02:00:00Z", "attempt": 1, "payload": {"data": {
+                                 "roomId": %s, "providerId": %s, "discountPackageId": "%s", "discountPercent": 10.00}}}
+                                """.formatted(UUID.randomUUID(), request.path("correlationId").asText(),
+                                request.at("/payload/roomId"), request.at("/payload/providerId"), PACKAGE)));
+                        continue;
+                    }
                     String payload = payloadFor(request.at("/payload/customerId").asText());
                     if (payload != null) {
                         producer.send(new ProducerRecord<>("rs.cp.customer.response", record.key(), """
@@ -139,6 +158,15 @@ class MembershipKafkaTest extends BookingDatabasesTestSupport {
             assertThat(request.path("type").asText()).isEqualTo("membership.get.request");
             assertThat(request.path("attempt").asInt()).isEqualTo(1);
         });
+    }
+
+    @Test
+    void discountAnswersWithThePackage() {
+        UUID room = UUID.randomUUID();
+        UUID provider = UUID.randomUUID();
+        var found = discounts.lookUp(room, provider);
+        assertThat(found.discountPackageId()).isEqualTo(PACKAGE);
+        assertThat(found.discountPercent()).isEqualByComparingTo("10");
     }
 
     @Test

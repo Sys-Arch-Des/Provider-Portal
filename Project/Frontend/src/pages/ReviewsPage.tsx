@@ -1,5 +1,5 @@
-import { PagePlaceholder } from '../components/common/PageHeading';
+import { ReviewsOverviewPage } from '../features/reviews';
 
 export function ReviewsPage() {
-  return <PagePlaceholder title="Reviews" feature="2.7 Ratings" />;
+  return <ReviewsOverviewPage />;
 }

@@ -19,7 +19,7 @@ Flyway migrates the directory and every shard at startup. Shards are listed unde
 
 A directory row that names a shard this instance has no database for gives `ShardUnavailableException` (to be answered as the retryable `TEMPORARILY_UNAVAILABLE`), not an internal error.
 
-Pools: `booking.databases.pool.max-size` (5) and `connection-timeout` (5 s, below the 5 s reply timeout of decision D1). `/actuator/health` checks the directory and each shard with a 2 s test; details show only to authorised callers.
+Pools: `booking.databases.pool.max-size` (5), `connection-timeout` (1 s, the wait for a free connection) and `socket-timeout` (2 s, the wait for the database's answer to a statement). Both are short, so a stuck database is reported within CP's 5 s (D1). Migrations run without the socket timeout. `/actuator/health` checks the directory and each shard with a 2 s test; details show only to authorised callers.
 
 ## Room events (`pp.room.events`)
 
@@ -56,11 +56,63 @@ The router returns the locator version alongside the shard. Unknown rooms raise 
 
 | CP-04 result | PP-08 reply |
 |---|---|
-| Membership for this customer | Goes on; the hold writer receives it for pricing (#149) |
+| Membership for this customer | Goes on to the price below |
 | `CUSTOMER_NOT_FOUND` | `CUSTOMER_NOT_FOUND`, final |
 | No reply, another error, or a reply outside the contract | `TEMPORARILY_UNAVAILABLE`, nothing stored; an identical resend runs the quote again |
 
-`MembershipKafkaTest` runs this over a real Kafka with a fake CP. PP-08 is not connected to its request topic yet, and the live check waits for CP's side (Customer-Portal #59).
+`MembershipKafkaTest` runs this over a real Kafka with a fake CP. The live check waits for CP's side (Customer-Portal #59).
+
+## Price of a quote (PP-DISCOUNT-S01, #149)
+
+- **Subtotal** = `pricePerNight` × nights × quantity, in minor units. It is read from the room snapshot after the inventory is locked, so the price and the rooms belong to the same room version.
+- **Eligible Premium** (contract §4.3): `PREMIUM` and `premiumUntil` later than PP's clock once CP answered. Everyone else is priced and stored as `STANDARD`, and the Discount Service is not asked.
+- **Discount:** `DiscountClient` sends `discount.quote.request` on `pp.discount.request` (key `roomId`), one attempt of 1 s, before the shard transaction. No package gives `PREMIUM` with a discount of 0 (D22).
+- **Rounding:** up once, on the full subtotal: 13334 at 10 % is 1334 off, total 12000.
+- **No usable answer** (no reply, an error, another room or provider, more than 90 % (D23) or more than two decimals): `TEMPORARILY_UNAVAILABLE`, nothing stored, never the full price.
+
+The quote freezes the package, percentage, amounts and currency, so later changes do not move them. If the room changes provider during the discount lookup, PP-08 answers `TEMPORARILY_UNAVAILABLE` instead of using another provider's package. Before PP-08 goes live, check that `pp` can read `pp.discount.response` on Machine 4: one listener reads both reply topics, so a refused topic also stops CP-04 replies. The local `compose.yaml` creates the topics but runs no Discount Service.
+
+## PP-08 over Kafka (#199)
+
+`QuoteResponder` answers `booking.quote.request` from `rs.pp.booking.request` on `rs.pp.booking.response`, with the request's `correlationId`, `attempt` and key.
+
+- **Own threads.** A quote can wait about 3 s for CP-04 and the Discount Service, so it runs on a pool of at most 64 threads (`QuoteConfiguration`) and not on the Kafka listener thread. Other requests on the topic go on, and slow quotes cannot make the consumer miss its poll limit.
+- **No queue.** A queued quote could answer after CP's 5 s. When all 64 threads are busy, CP gets `TEMPORARILY_UNAVAILABLE` at once.
+- **A resend during the first attempt** can also ask CP. An advisory lock lets one of them write; the other returns the same quote.
+- **On stop,** new quotes are refused with `TEMPORARILY_UNAVAILABLE`. Running quotes finish before the databases close (at most 30 s, Spring's shutdown phase limit). A quote still waiting for CP or Discount can end as `TEMPORARILY_UNAVAILABLE`. A request read but not answered, for example after a crash, comes back when CP resends it (D1). A quote that was stored is returned again and never holds twice.
+
+- **A stuck shard** gives `TEMPORARILY_UNAVAILABLE` for its own rooms; the other shard goes on. One case can pass 5 s: a shard that gets stuck after slow lookups. CP's resend then gets the answer.
+
+| Shown by | What |
+|---|---|
+| `QuoteKafkaTest` (real Kafka) | Ten quotes with CP silent and another request in between, a burst of 40, a stuck shard, a resend during the first attempt, a stop in the middle of a quote |
+| `QuoteConfigurationTest` | The limit, and that a stop waits for a running quote |
+| `QuoteServiceTest.simultaneousInstancesReturnOneCommittedQuote` | The advisory lock |
+
+**First start on a broker:** the group `rs.pp.booking` is new and reads from the beginning, so Booking answers every old request still on `rs.pp.booking.request`. Check that the topic is empty before the first start on Machine 4.
+
+## Paid orders (PP-04, #143)
+
+`OrderService` decides each `(platformId, orderId)` once. It is not on Kafka yet: turning the hold into a booking (`BookingWriter`) comes with #144.
+
+- **Order of the checks (contract §4.5):** stored decision, stay against the quote, payment against the quote, payment not used before, hold still valid. The hold is checked under the quote's lock.
+- **A rejection is a decision.** It is stored and sent as `data`, because CP returns the money for it. A resend gets the same answer, also after the quote expired.
+- **A technical failure is never a rejection.** It is `TEMPORARILY_UNAVAILABLE` and nothing is stored. This includes a shard that does not have the quote yet.
+- **`VALIDATION_ERROR` only for a message PP cannot read** (a missing field, a wrong type). It does not use up the order, and it is logged as an error because CP cannot settle the order alone.
+- **A wrong order leaves the hold alone,** so its owner can still pay.
+- **PP-08 stores the quote's locator before it answers.** PP-04 finds the shard by `quoteId`, and an unknown quote is a final `QUOTE_NOT_FOUND`.
+- **A blank or too long customer name or email never blocks an order.** It is shortened or left empty.
+- **The directory must not lose a committed locator.** A standby that takes over without the newest `QUOTE` rows would make PP reject paid orders, so its replication must be synchronous.
+- **A resend may not change the order,** except the customer's name and email (`OrderRequest.requestHash`).
+
+| Code | When |
+|---|---|
+| `QUOTE_NOT_FOUND` | PP never issued this `quoteId` |
+| `QUOTE_MISMATCH` | Another customer, platform, quote request, room, branch, provider, date, guest count, quantity or membership |
+| `PAYMENT_MISMATCH` | `totalAmount` or `baseAmount` is not the quote's total, or the status is not `SUCCEEDED` or `CAPTURED_HELD`, or the payment provider is unknown, or the gateway amount or rate cannot be stored |
+| `CAPTURE_ALREADY_USED` | `cpPaymentId` or `captureReference` already pays for another booking on this shard |
+| `QUOTE_EXPIRED` | The hold expired or was released. A hold past its time is expired here and its nights are freed |
+| `QUOTE_ALREADY_USED` | Another order converted the quote |
 
 ## Run and test
 

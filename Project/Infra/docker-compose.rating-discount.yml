@@ -67,6 +67,8 @@ services:
       RATING_DB_URL: jdbc:postgresql://rating-db:5432/rating
       RATING_DB_USER: rating
       RATING_DB_PASSWORD: ${RATING_DB_PASSWORD}
+      RATING_CACHE_TTL: ${RATING_CACHE_TTL:-10m}
+      RATING_REQUEST_LOG_RETENTION: ${RATING_REQUEST_LOG_RETENTION:-7d}
       EUREKA_ENABLED: ${EUREKA_ENABLED:-false}
       EUREKA_URL: ${EUREKA_URL:-http://discovery:8761/eureka/}
     ports:

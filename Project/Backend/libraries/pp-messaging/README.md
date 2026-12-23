@@ -79,6 +79,8 @@ class SearchAnswers {
 
 The reply goes to the operation's reply topic with the request's `correlationId`, `attempt` and key. Return `Reply.failed(ErrorCode.FORBIDDEN, "…")` for a business refusal. An exception becomes a retryable `TEMPORARILY_UNAVAILABLE` reply. A request of an unknown type is logged and dropped (the contract allows `UNSUPPORTED_MESSAGE_TYPE` only when a reply can be routed). Delivery is at least once, so **handlers must be idempotent**.
 
+A service answers its requests one at a time. A handler that waits for another system would hold up all the others, so give it an executor with a limit: `responder.on(operation, handler, executor)`. The listener then goes on, and a request the executor refuses is answered with `TEMPORARILY_UNAVAILABLE` at once. Those requests can run at the same time and in any order, and one that is lost when the service stops comes back only with the asker's resend, so don't use it where the order matters.
+
 ## Publish an event (outbox)
 
 An event must exist if and only if the change committed. Write it in the **same transaction and the same database** as the change; the relay publishes it afterwards.

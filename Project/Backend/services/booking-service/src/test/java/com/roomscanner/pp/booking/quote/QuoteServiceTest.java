@@ -2,8 +2,11 @@ package com.roomscanner.pp.booking.quote;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -13,14 +16,18 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import com.roomscanner.pp.booking.BookingDatabasesTestSupport;
 import com.roomscanner.pp.booking.quote.CustomerMembership.Tier;
+import com.roomscanner.pp.booking.quote.DiscountClient.RoomDiscount;
 import com.roomscanner.pp.booking.quote.QuoteDirectory.Bound;
+import com.roomscanner.pp.booking.quote.QuoteResponse.Money;
 import com.roomscanner.pp.booking.room.RoomSnapshotProjector;
 import com.roomscanner.pp.booking.room.RoomUpserted;
 import com.roomscanner.pp.booking.shard.ShardId;
 import com.roomscanner.pp.booking.shard.ShardRouter;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -38,6 +45,11 @@ class QuoteServiceTest extends BookingDatabasesTestSupport {
     };
     /** What CP-04 answers; a test replaces it. */
     private QuoteService.MembershipLookup cp = standard;
+    /** What the Discount Service answers; a test that expects a lookup replaces it. */
+    private QuoteService.DiscountLookup discounts = (roomId, provider) -> {
+        throw new AssertionError("unexpected discount lookup");
+    };
+    private final Clock clock = Clock.fixed(Instant.parse("2026-12-22T03:00:00Z"), ZoneOffset.UTC);
     private final JdbcTemplate shard = DATABASES_UNDER_TEST.shard(SHARD_1);
     private final QuoteRequest request = request("c-9", 0);
 
@@ -55,10 +67,10 @@ class QuoteServiceTest extends BookingDatabasesTestSupport {
     }
 
     private QuoteService service(QuoteService.HoldWriter writer) {
-        return new QuoteService(new QuoteDirectory(DATABASES_UNDER_TEST), DATABASES_UNDER_TEST, cp, writer);
+        return new QuoteService(new QuoteDirectory(DATABASES_UNDER_TEST), DATABASES_UNDER_TEST, cp, discounts, writer, clock);
     }
 
-    private void hold(JdbcTemplate db, QuoteRequest command, Bound route, CustomerMembership membership) {
+    private void hold(JdbcTemplate db, QuoteRequest command, Bound route, QuoteDiscount discount) {
         calls.incrementAndGet();
         UUID id = UUID.randomUUID();
         db.update("""
@@ -100,9 +112,28 @@ class QuoteServiceTest extends BookingDatabasesTestSupport {
     }
 
     @Test
+    void aQuoteIsAnsweredOnlyOncePp04CanFindIt() {
+        var directory = DATABASES_UNDER_TEST.directory();
+        directory.execute("ALTER TABLE booking_locator RENAME TO booking_locator_away");
+        try {
+            var failed = service(this::hold).handle(request);
+            assertThat(failed.error().code()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+        } finally {
+            directory.execute("ALTER TABLE booking_locator_away RENAME TO booking_locator");
+        }
+        // The hold was committed. The resend returns it, and stores the missing locator first.
+        var reply = service(this::hold).handle(request);
+        assertThat(calls.get()).isOne();
+        assertThat(new ShardRouter(DATABASES_UNDER_TEST).shardForQuote(UUID.fromString(reply.data().quoteId())))
+                .isEqualTo(SHARD_1);
+        assertThat(service(this::hold).handle(request)).isEqualTo(reply);
+        assertThat(directory.queryForObject("SELECT count(*) FROM booking_locator", Integer.class)).isOne();
+    }
+
+    @Test
     void pastExpiryIsNeverExtended() {
-        var original = service((db, command, route, membership) -> {
-            hold(db, command, route, membership);
+        var original = service((db, command, route, discount) -> {
+            hold(db, command, route, discount);
             db.update("UPDATE booking_quote SET expires_at = now() - interval '1 day'");
         }).handle(request);
         assertThat(original.data().expiresAt()).isBefore(java.time.Instant.now());
@@ -126,8 +157,8 @@ class QuoteServiceTest extends BookingDatabasesTestSupport {
 
     @Test
     void inconsistentHoldCannotCommitEvenIfWriterCopiesTheRequestHash() {
-        var result = service((db, command, route, membership) -> {
-            hold(db, command, route, membership);
+        var result = service((db, command, route, discount) -> {
+            hold(db, command, route, discount);
             db.update("UPDATE booking_quote SET check_out = check_out + 1");
         }).handle(request);
         assertThat(result.error().code()).isEqualTo("TEMPORARILY_UNAVAILABLE");
@@ -137,8 +168,8 @@ class QuoteServiceTest extends BookingDatabasesTestSupport {
 
     @Test
     void failedWriteRollsBackButBindingSurvivesUntilRetry() {
-        var failed = service((db, command, route, membership) -> {
-            hold(db, command, route, membership);
+        var failed = service((db, command, route, discount) -> {
+            hold(db, command, route, discount);
             throw new TransientDataAccessResourceException("outage");
         }).handle(request);
         assertThat(failed.error().code()).isEqualTo("TEMPORARILY_UNAVAILABLE");
@@ -184,16 +215,16 @@ class QuoteServiceTest extends BookingDatabasesTestSupport {
     void guestsThatExactlyFillTheRoomsReachTheWriter() {
         // The room sleeps 2: one room for 2 guests, and two rooms for 4 guests, are exactly full.
         // The writer only counts: the stored row would not match these guest numbers, which is not under test here.
-        service((db, command, route, membership) -> calls.incrementAndGet()).handle(guests(1, 1, 1));
-        service((db, command, route, membership) -> calls.incrementAndGet()).handle(new QuoteRequest("qr-002", "c-9", "platform-14",
+        service((db, command, route, discount) -> calls.incrementAndGet()).handle(guests(1, 1, 1));
+        service((db, command, route, discount) -> calls.incrementAndGet()).handle(new QuoteRequest("qr-002", "c-9", "platform-14",
                 room.toString(), arrival, arrival.plusDays(1), 2, 2, 2));
         assertThat(calls.get()).isEqualTo(2);
     }
 
     @Test
     void aRejectionFromTheWriterIsFinalAndRollsTheHoldBack() {
-        var reply = service((db, command, route, membership) -> {
-            hold(db, command, route, membership);
+        var reply = service((db, command, route, discount) -> {
+            hold(db, command, route, discount);
             throw new QuoteRejected("ROOM_NOT_AVAILABLE", "Not enough free rooms");
         }).handle(request);
         assertThat(reply.error().code()).isEqualTo("ROOM_NOT_AVAILABLE");
@@ -221,7 +252,7 @@ class QuoteServiceTest extends BookingDatabasesTestSupport {
                 throw new TransientDataAccessResourceException("directory outage");
             }
         };
-        var reply = new QuoteService(down, DATABASES_UNDER_TEST, cp, this::hold).handle(request);
+        var reply = new QuoteService(down, DATABASES_UNDER_TEST, cp, discounts, this::hold, clock).handle(request);
         assertThat(reply.error().code()).isEqualTo("TEMPORARILY_UNAVAILABLE");
         assertThat(reply.error().retryable()).isTrue();
         assertNothingStoredAndNoWrite();
@@ -235,38 +266,187 @@ class QuoteServiceTest extends BookingDatabasesTestSupport {
                 return new Bound(branch, ShardId.of(99), command.stayHash());
             }
         };
-        var reply = new QuoteService(misrouted, DATABASES_UNDER_TEST, cp, this::hold).handle(request);
+        var reply = new QuoteService(misrouted, DATABASES_UNDER_TEST, cp, discounts, this::hold, clock).handle(request);
+        assertThat(reply.error().code()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+        assertThat(reply.error().retryable()).isTrue();
+        assertNothingStoredAndNoWrite();
+    }
+
+    private void premiumUntil(String until) {
+        cp = customer -> {
+            lookups.incrementAndGet();
+            return new CustomerMembership(customer, Tier.PREMIUM, until == null ? null : Instant.parse(until));
+        };
+    }
+
+    /** The real pricing and hold, as PP-08 will run them. */
+    private QuoteResponse quote(QuoteRequest command) {
+        var reply = service((db, r, route, discount) -> {
+            calls.incrementAndGet();
+            new QuoteHoldWriter(db).hold(route.branchId(), r, discount);
+        }).handle(command);
+        assertThat(reply.data()).as("%s", reply.error()).isNotNull();
+        return reply.data();
+    }
+
+    private static Money usd(long amount) {
+        return new Money(amount, "USD");
+    }
+
+    @Test
+    void anEligiblePremiumGetsTheContractExampleFrozenAndAResendAsksNobody() {
+        shard.update("UPDATE room_snapshot SET price_amount = 6667");
+        UUID provider = shard.queryForObject("SELECT provider_id FROM room_snapshot", UUID.class);
+        UUID packageId = UUID.randomUUID();
+        var discountLookups = new AtomicInteger();
+        premiumUntil("2026-12-22T03:00:00.001Z"); // 1 ms after the quote time
+        discounts = (roomId, providerId) -> {
+            assertThat(roomId).isEqualTo(room);
+            assertThat(providerId).isEqualTo(provider);
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            discountLookups.incrementAndGet();
+            return new RoomDiscount(roomId, providerId, packageId, new BigDecimal("10.00"));
+        };
+        var twoNights = new QuoteRequest("qr-001", "c-9", "platform-14", room.toString(),
+                arrival, arrival.plusDays(2), 1, 2, 0);
+
+        var first = quote(twoNights);
+
+        assertThat(first.membership()).isEqualTo("PREMIUM");
+        assertThat(first.discountPackageId()).isEqualTo(packageId.toString());
+        assertThat(first.subtotalAmount()).isEqualTo(usd(13334));
+        assertThat(first.discountAmount()).isEqualTo(usd(1334));
+        assertThat(first.totalAmount()).isEqualTo(usd(12000));
+        assertThat(shard.queryForObject("SELECT discount_percent FROM booking_quote", BigDecimal.class))
+                .isEqualByComparingTo("10");
+
+        shard.update("UPDATE room_snapshot SET price_amount = 99999");
+        assertThat(quote(twoNights)).isEqualTo(first);
+        assertThat(lookups.get()).isOne();
+        assertThat(discountLookups.get()).isOne();
+        assertThat(calls.get()).isOne();
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"2026-12-22T03:00:00Z", "2026-12-22T02:59:59Z"})
+    void aPremiumWithNoDateOrEndingAtOrBeforeTheQuoteTimePaysAsStandardAndDiscountIsNotAsked(String until) {
+        premiumUntil(until);
+
+        var quote = quote(request);
+
+        assertThat(quote.membership()).isEqualTo("STANDARD");
+        assertThat(quote.discountPackageId()).isNull();
+        assertThat(quote.discountAmount()).isEqualTo(usd(0));
+        assertThat(quote.totalAmount()).isEqualTo(quote.subtotalAmount()).isEqualTo(usd(12000));
+    }
+
+    @Test
+    void theQuoteTimeIsTakenAfterCpAnswered() {
+        var now = new AtomicReference<>(Instant.parse("2026-12-22T03:00:00Z"));
+        cp = customer -> {
+            var membership = new CustomerMembership(customer, Tier.PREMIUM, now.get().plusSeconds(1));
+            now.set(now.get().plusSeconds(2)); // the reply took 2 s, and Premium ended meanwhile
+            return membership;
+        };
+        var ticking = new Clock() {
+            @Override public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(java.time.ZoneId zone) { return this; }
+            @Override public Instant instant() { return now.get(); }
+        };
+        var seen = new AtomicReference<QuoteDiscount>();
+        new QuoteService(new QuoteDirectory(DATABASES_UNDER_TEST), DATABASES_UNDER_TEST, cp, discounts,
+                (db, command, route, discount) -> {
+                    seen.set(discount);
+                    hold(db, command, route, discount);
+                }, ticking).handle(request);
+        assertThat(seen.get()).isEqualTo(QuoteDiscount.STANDARD);
+    }
+
+    @Test
+    void aPremiumOnARoomWithNoPackageStaysPremiumAtFullPrice() {
+        premiumUntil("2027-11-27T02:00:00Z");
+        discounts = (roomId, provider) -> new RoomDiscount(roomId, provider, null, BigDecimal.ZERO);
+
+        // 2 rooms for 3 nights at 12000
+        var quote = quote(new QuoteRequest("qr-001", "c-9", "platform-14", room.toString(),
+                arrival, arrival.plusDays(3), 2, 2, 0));
+
+        assertThat(quote.membership()).isEqualTo("PREMIUM");
+        assertThat(quote.discountPackageId()).isNull();
+        assertThat(quote.discountAmount()).isEqualTo(usd(0));
+        assertThat(quote.totalAmount()).isEqualTo(quote.subtotalAmount()).isEqualTo(usd(72000));
+    }
+
+    @Test
+    void noDiscountAnswerIsRetryableNeverFullPriceAndTheResendRunsTheQuoteAgain() {
+        premiumUntil("2027-11-27T02:00:00Z");
+        discounts = (roomId, provider) -> {
+            throw new QuoteUnavailable("PP-DISCOUNT-QUOTE got no reply in time");
+        };
+        var reply = service(this::hold).handle(request);
+        assertThat(reply.error().code()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+        assertThat(reply.error().retryable()).isTrue();
+        assertNothingStoredAndNoWrite();
+        assertThat(service(this::hold).handle(request("c-9", 1)).error().code()).isEqualTo("IDEMPOTENCY_CONFLICT");
+
+        discounts = (roomId, provider) -> new RoomDiscount(roomId, provider, UUID.randomUUID(), BigDecimal.TEN);
+        assertThat(quote(request).totalAmount()).isEqualTo(usd(10800));
+    }
+
+    @Test
+    void aPriceChangedWhileTheHoldWaitsForTheRoomIsTheOneQuoted() throws Exception {
+        // The connection closes before the pool, so a failure releases the lock instead of hanging.
+        try (var pool = Executors.newSingleThreadExecutor(); var update = shard.getDataSource().getConnection()) {
+            update.setAutoCommit(false);
+            update.createStatement().executeUpdate("UPDATE room_snapshot SET price_amount = 20000");
+            var quote = pool.submit(() -> quote(request));
+            Awaitility.await().pollInSameThread().atMost(5, TimeUnit.SECONDS).until(() -> shard.queryForObject("""
+                    SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0)
+                    """, Boolean.class));
+            update.commit();
+            assertThat(quote.get(5, TimeUnit.SECONDS).totalAmount()).isEqualTo(usd(20000));
+        }
+    }
+
+    @Test
+    void aSubtotalThatDoesNotFitIsAnErrorReplyAndHoldsNothing() {
+        shard.update("UPDATE room_snapshot SET price_amount = ?", Long.MAX_VALUE);
+        var reply = service((db, r, route, discount) -> new QuoteHoldWriter(db).hold(route.branchId(), r, discount))
+                .handle(new QuoteRequest("qr-001", "c-9", "platform-14", room.toString(),
+                        arrival, arrival.plusDays(2), 1, 1, 0));
+        assertThat(reply.error().code()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+        assertNothingStoredAndNoWrite();
+    }
+
+    @Test
+    void aPriceChangedDuringTheLookupsIsTheOneQuoted() {
+        premiumUntil("2027-11-27T02:00:00Z");
+        discounts = (roomId, provider) -> {
+            shard.update("UPDATE room_snapshot SET price_amount = 20000, currency = 'EUR'");
+            return new RoomDiscount(roomId, provider, UUID.randomUUID(), BigDecimal.TEN);
+        };
+        assertThat(quote(request).totalAmount()).isEqualTo(new Money(18000, "EUR"));
+    }
+
+    @Test
+    void aProviderChangedDuringTheDiscountLookupIsRetryableAndHoldsNothing() {
+        premiumUntil("2027-11-27T02:00:00Z");
+        discounts = (roomId, provider) -> {
+            shard.update("UPDATE room_snapshot SET provider_id = ?", UUID.randomUUID());
+            return new RoomDiscount(roomId, provider, UUID.randomUUID(), BigDecimal.TEN);
+        };
+        var reply = service((db, r, route, discount) -> new QuoteHoldWriter(db).hold(route.branchId(), r, discount))
+                .handle(request);
         assertThat(reply.error().code()).isEqualTo("TEMPORARILY_UNAVAILABLE");
         assertThat(reply.error().retryable()).isTrue();
         assertNothingStoredAndNoWrite();
     }
 
     @Test
-    void theWriterGetsTheMembershipCpReturnedAndAResendDoesNotAskAgain() {
-        var premium = new CustomerMembership("c-9", Tier.PREMIUM, Instant.parse("2027-11-27T02:00:00Z"));
-        cp = customer -> {
-            assertThat(customer).isEqualTo("c-9");
-            lookups.incrementAndGet();
-            return premium;
-        };
-        var seen = new AtomicReference<CustomerMembership>();
-        QuoteService.HoldWriter writer = (db, command, route, membership) -> {
-            seen.set(membership);
-            hold(db, command, route, membership);
-        };
-
-        var first = service(writer).handle(request);
-
-        assertThat(first.data()).isNotNull();
-        assertThat(seen.get()).isEqualTo(premium);
-        assertThat(service(writer).handle(request)).isEqualTo(first);
-        assertThat(lookups.get()).isOne();
-    }
-
-    @Test
     void eachNewQuoteOfTheSameCustomerAsksCpAgain() {
         service(this::hold).handle(request);
-        service((db, command, route, membership) -> calls.incrementAndGet()).handle(new QuoteRequest("qr-002", "c-9",
+        service((db, command, route, discount) -> calls.incrementAndGet()).handle(new QuoteRequest("qr-002", "c-9",
                 "platform-14", room.toString(), arrival, arrival.plusDays(1), 1, 1, 0));
         assertThat(lookups.get()).isEqualTo(2);
     }
@@ -324,6 +504,24 @@ class QuoteServiceTest extends BookingDatabasesTestSupport {
         assertThat(reply.error().code()).isEqualTo("ROOM_NOT_AVAILABLE");
         assertThat(reply.error().retryable()).isFalse();
         assertNothingStoredAndNoWrite();
+    }
+
+    @Test
+    void aRoomClosedWhileCpAnswersIsNotHeld() {
+        cp = customer -> {
+            shard.update("UPDATE room_snapshot SET bookable = false");
+            return standard.lookUp(customer);
+        };
+        var reply = service(this::hold).handle(request);
+        assertThat(reply.error().code()).isEqualTo("ROOM_NOT_AVAILABLE");
+        assertThat(reply.error().retryable()).isFalse();
+        assertNothingStoredAndNoWrite();
+    }
+
+    @Test
+    void moreRoomsThanGuestsNeedsNoRoomSnapshot() {
+        shard.update("DELETE FROM room_snapshot");
+        assertThat(service(this::hold).handle(guests(3, 1, 1)).error().code()).isEqualTo("QUANTITY_EXCEEDS_GUESTS");
     }
 
     @Test

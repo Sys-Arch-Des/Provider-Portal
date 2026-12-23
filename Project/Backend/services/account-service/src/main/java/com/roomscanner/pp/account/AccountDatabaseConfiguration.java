@@ -29,6 +29,12 @@ class AccountDatabaseConfiguration {
         return dataSource("account-shard-2", properties.shard2());
     }
 
+    @Bean
+    AccountShardDataSources accountShardDataSources(@Qualifier("shard1DataSource") DataSource shard1,
+                                                    @Qualifier("shard2DataSource") DataSource shard2) {
+        return new AccountShardDataSources(shard1, shard2);
+    }
+
     @Bean(initMethod = "migrate")
     AccountDatabaseMigrator accountDatabaseMigrator(
             @Qualifier("directoryDataSource") DataSource directory,

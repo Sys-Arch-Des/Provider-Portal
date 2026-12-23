@@ -74,8 +74,12 @@ services:
       - |
         create() { /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --partitions 3 "$$@"; }
         create --topic pp.room.events --config cleanup.policy=compact
+        create --topic rs.pp.booking.request
+        create --topic rs.pp.booking.response
         create --topic rs.cp.customer.request
         create --topic rs.cp.customer.response
+        create --topic pp.discount.request
+        create --topic pp.discount.response
     restart: "no"
 
   booking-service:

@@ -1,6 +1,5 @@
 package com.roomscanner.pp.booking.quote;
 
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -12,15 +11,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** PP-08 local writes after request replay, guest validation and pricing. No partner calls under lock. */
+/** PP-08 local writes after request replay, guest validation and the lookups. No partner calls under lock. */
 final class QuoteHoldWriter {
-    record Price(String membership, UUID packageId, BigDecimal percent, long subtotal, long discount, String currency) {
-        Price {
-            if (discount < 0 || discount > subtotal) {
-                throw new IllegalArgumentException("Invalid quote amounts");
-            }
-        }
-    }
+    private record Subtotal(long amount, String currency) {}
 
     record Hold(UUID quoteId, Instant expiresAt) {}
 
@@ -32,7 +25,7 @@ final class QuoteHoldWriter {
         transaction = new TransactionTemplate(new JdbcTransactionManager(Objects.requireNonNull(shard.getDataSource())));
     }
 
-    Hold hold(UUID branch, QuoteRequest request, Price price) {
+    Hold hold(UUID branch, QuoteRequest request, QuoteDiscount discount) {
         UUID room = Objects.requireNonNull(request.locatorId(), "resolved room");
         return transaction.execute(status -> {
             // Different request IDs can target the same stay before either has inserted a quote.
@@ -41,7 +34,7 @@ final class QuoteHoldWriter {
                             + "/" + request.checkIn() + "/" + request.checkOut());
             releasePrevious(room, request);
             HoldInventory.reserve(shard, branch, room, request.checkIn(), request.checkOut(), request.quantity());
-            Hold hold = insertQuote(branch, room, request, price);
+            Hold hold = insertQuote(branch, room, request, subtotal(room, request, discount), discount);
             int recorded = shard.update("""
                     INSERT INTO quote_hold_night (quote_id, room_id, stay_date, quantity)
                     SELECT ?, room_id, stay_date, ? FROM room_inventory_day
@@ -54,7 +47,19 @@ final class QuoteHoldWriter {
         });
     }
 
-    private Hold insertQuote(UUID branch, UUID room, QuoteRequest r, Price price) {
+    /** The price of every room for every night. The reservation locked the snapshot, so it is the version just sold. */
+    private Subtotal subtotal(UUID room, QuoteRequest r, QuoteDiscount discount) {
+        long roomNights = ChronoUnit.DAYS.between(r.checkIn(), r.checkOut()) * r.quantity();
+        return shard.queryForObject("SELECT price_amount, currency, provider_id FROM room_snapshot WHERE room_id = ?", (rs, i) -> {
+            if (discount.providerId() != null && !discount.providerId().equals(rs.getObject("provider_id", UUID.class))) {
+                throw new QuoteUnavailable("the room changed provider during the discount lookup");
+            }
+            return new Subtotal(Math.multiplyExact(rs.getLong("price_amount"), roomNights), rs.getString("currency"));
+        }, room);
+    }
+
+    private Hold insertQuote(UUID branch, UUID room, QuoteRequest r, Subtotal subtotal, QuoteDiscount discount) {
+        long amountOff = discount.amountOff(subtotal.amount());
         // Use one database timestamp after the inventory locks, even in a long-running caller transaction.
         return shard.queryForObject("""
                 INSERT INTO booking_quote (quote_id, platform_code, quote_request_id, request_hash, customer_id,
@@ -67,9 +72,9 @@ final class QuoteHoldWriter {
                 RETURNING quote_id, expires_at
                 """, (rs, i) -> new Hold(rs.getObject("quote_id", UUID.class), rs.getTimestamp("expires_at").toInstant()),
                 UUID.randomUUID(), r.platformId(), r.quoteRequestId(), r.stayHash(), r.customerId(),
-                r.checkIn(), r.checkOut(), r.quantity(), r.adults(), r.children(), price.membership(),
-                price.packageId(), price.percent(), price.subtotal(), price.discount(), price.subtotal() - price.discount(),
-                price.currency(), room, branch);
+                r.checkIn(), r.checkOut(), r.quantity(), r.adults(), r.children(), discount.membership().name(),
+                discount.packageId(), discount.percent(), subtotal.amount(), amountOff, subtotal.amount() - amountOff,
+                subtotal.currency(), room, branch);
     }
 
     private void releasePrevious(UUID room, QuoteRequest r) {

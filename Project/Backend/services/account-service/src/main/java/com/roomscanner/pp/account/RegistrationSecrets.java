@@ -16,18 +16,19 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 @Component
 final class RegistrationSecrets {
     private static final int NONCE_BYTES = 12;
     private final SecureRandom random = new SecureRandom();
-    private final Pbkdf2PasswordEncoder passwords = Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8();
+    private final PasswordEncoder passwords;
     private final byte[] requestKey;
     private final SecretKeySpec mailKey;
 
-    RegistrationSecrets(@Value("${account.registration.key:}") String encodedKey) {
+    RegistrationSecrets(@Value("${account.registration.key:}") String encodedKey, PasswordEncoder passwords) {
+        this.passwords = passwords;
         if (encodedKey.isBlank()) {
             requestKey = null;
             mailKey = null;
