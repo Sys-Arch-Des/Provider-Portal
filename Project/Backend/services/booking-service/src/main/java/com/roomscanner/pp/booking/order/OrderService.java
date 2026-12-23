@@ -16,6 +16,7 @@ import com.roomscanner.pp.booking.order.OrderDirectory.Bound;
 import com.roomscanner.pp.booking.order.OrderDirectory.Conflict;
 import com.roomscanner.pp.booking.order.OrderDirectory.Rejected;
 import com.roomscanner.pp.booking.quote.HoldExpiry;
+import com.roomscanner.pp.booking.reservation.BookingPayment;
 import com.roomscanner.pp.booking.shard.BookingDatabases;
 import com.roomscanner.pp.booking.shard.ShardId;
 import com.roomscanner.pp.common.error.ErrorCode;
@@ -205,13 +206,8 @@ final class OrderService {
 
     /** The stored decision, or null. An accepted order comes with its booking as it is now, so status and version fit. */
     private static OrderReply find(JdbcTemplate shard, OrderRequest order, Bound route) {
-        return shard.query("""
-                SELECT d.customer_id AS decided_customer, d.request_hash, d.decision, d.error_code, b.*,
-                    p.payment_provider, p.cp_payment_id, p.status AS payment_status, p.capture_reference,
-                    p.release_reference, p.refund_reference, p.return_payout_reference, p.payout_reference,
-                    COALESCE((SELECT o.status FROM payment_operation o
-                        WHERE o.payment_id = p.payment_id AND o.type = 'RETURN_PAYOUT'
-                        ORDER BY o.created_at DESC LIMIT 1), 'NOT_REQUIRED') AS return_payout_status
+        return shard.query("SELECT d.customer_id AS decided_customer, d.request_hash, d.decision, d.error_code, b.*, "
+                + BookingPayment.COLUMNS + """
                 FROM order_decision d
                 LEFT JOIN booking b ON b.booking_id = d.booking_id
                 LEFT JOIN payment p ON p.booking_id = d.booking_id
@@ -239,13 +235,7 @@ final class OrderService {
                 row.getString("provider_id"), row.getString("branch_id"), status, row.getInt("version"),
                 row.getObject("check_in", LocalDate.class), row.getObject("check_out", LocalDate.class),
                 reviewFrom == null ? null : reviewFrom.toInstant(),
-                Set.of("APPROVED", "COMPLETED").contains(status) ? "ELIGIBLE" : "NOT_ELIGIBLE",
-                row.getString("property_timezone"),
-                new OrderReply.Payment(row.getString("payment_provider"), row.getString("cp_payment_id"),
-                        row.getString("payment_status"), row.getString("capture_reference"),
-                        row.getString("release_reference"), row.getString("refund_reference"),
-                        row.getString("return_payout_reference"), row.getString("return_payout_status"),
-                        row.getString("payout_reference")),
+                BookingPayment.reviewEligibility(status), row.getString("property_timezone"), BookingPayment.from(row),
                 null);
     }
 
