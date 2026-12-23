@@ -4,7 +4,7 @@ import static com.roomscanner.pp.booking.order.OrderFixture.CODEC;
 import static com.roomscanner.pp.booking.order.OrderFixture.payload;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.sql.Timestamp;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -20,6 +20,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.roomscanner.pp.booking.BookingDatabasesTestSupport;
 import com.roomscanner.pp.booking.order.OrderDirectory.Bound;
 import com.roomscanner.pp.booking.quote.HoldExpiry;
+import com.roomscanner.pp.booking.shard.ShardRouter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -27,15 +28,15 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** The contract §4.5 example order against a held quote on shard 2. The booking writer of #144 is played by the test. */
+/** The contract §4.5 example order against a held quote on shard 2. */
 class OrderServiceTest extends BookingDatabasesTestSupport {
     private static final LocalDate ARRIVAL = LocalDate.of(2027, 1, 10);
+    private static final UUID DISCOUNT_PACKAGE = UUID.randomUUID();
     private final JdbcTemplate shard = DATABASES_UNDER_TEST.shard(SHARD_2);
     private final UUID quote = UUID.randomUUID();
     private final UUID room = UUID.randomUUID();
     private final UUID branch = UUID.randomUUID();
     private final UUID provider = UUID.randomUUID();
-    private final UUID booking = UUID.randomUUID();
     private final AtomicInteger accepted = new AtomicInteger();
     private final OrderService service = service(this::accept);
 
@@ -80,33 +81,9 @@ class OrderServiceTest extends BookingDatabasesTestSupport {
                 new HoldExpiry(DATABASES_UNDER_TEST), writer);
     }
 
-    /** What #144 must write, without the inventory. */
     private void accept(JdbcTemplate db, OrderRequest order, Bound route) {
         accepted.incrementAndGet();
-        UUID id = accepted.get() == 1 ? booking : UUID.randomUUID();
-        db.update("""
-                INSERT INTO booking (booking_id, platform_code, order_id, quote_id, provider_id, branch_id, room_id,
-                    room_name, customer_id, membership, check_in, check_out, quantity, adults, children, total_amount,
-                    currency, status, property_timezone)
-                SELECT ?, platform_code, ?, quote_id, provider_id, branch_id, room_id, 'Double', customer_id, membership,
-                    check_in, check_out, quantity, adults, children, total_amount, currency, 'PENDING', 'Asia/Ho_Chi_Minh'
-                FROM booking_quote WHERE quote_id = ?
-                """, id, order.orderId(), order.locatorId());
-        db.update("""
-                INSERT INTO order_decision (platform_code, order_id, customer_id, requested_quote_id, quote_id, branch_id,
-                    request_hash, decision, booking_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'ACCEPTED', ?)
-                """, order.platformId(), order.orderId(), order.customerId(), order.quoteId(), order.locatorId(),
-                route.branchId(), route.requestHash(), id);
-        db.update("""
-                INSERT INTO payment (payment_id, platform_code, order_id, booking_id, cp_payment_id, payment_provider,
-                    status, base_amount, base_currency, gateway_amount, gateway_currency, capture_reference, paid_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, UUID.randomUUID(), order.platformId(), order.orderId(), id, order.cpPaymentId(),
-                order.paymentProvider(), order.paymentStatus(), order.baseAmount().amount(), order.baseAmount().currency(),
-                order.gatewayAmount().amount(), order.gatewayAmount().currency(), order.captureReference(),
-                Timestamp.from(order.paidAt()));
-        db.update("UPDATE booking_quote SET hold_status = 'CONVERTED', used_by_order_id = ? WHERE quote_id = ?",
-                order.orderId(), order.locatorId());
+        new ReservationWriter().accept(db, order, route);
     }
 
     private ObjectNode order() {
@@ -126,7 +103,9 @@ class OrderServiceTest extends BookingDatabasesTestSupport {
 
     @Test
     void anAcceptedOrderIsAnsweredAsInTheContract() throws Exception {
-        assertThat(send(order())).isEqualTo(new ObjectMapper().readTree("""
+        var reply = send(order());
+        UUID booking = shard.queryForObject("SELECT booking_id FROM booking", UUID.class);
+        assertThat(reply).isEqualTo(new ObjectMapper().readTree("""
                 { "data": {
                   "orderId": "o-1", "orderDecision": "ACCEPTED", "bookingId": "%s",
                   "platformId": "platform-14", "providerId": "%s", "branchId": "%s",
@@ -281,6 +260,11 @@ class OrderServiceTest extends BookingDatabasesTestSupport {
         assertThat(failed.at("/error/retryable").asBoolean()).isTrue();
         assertThat(decisions()).isZero();
         assertThat(holdStatus()).isEqualTo("HELD");
+        assertThat(heldPerNight()).containsExactly(1, 1);
+        assertThat(reservedPerNight()).containsExactly(0, 0);
+        for (String table : List.of("booking", "payment", "booking_status_history")) {
+            assertThat(count(table)).as(table).isZero();
+        }
         assertThat(send(order()).at("/data/orderDecision").asText()).isEqualTo("ACCEPTED");
     }
 
@@ -325,6 +309,112 @@ class OrderServiceTest extends BookingDatabasesTestSupport {
         assertThat(accepted.get()).isOne();
     }
 
+    @Test
+    void onePaymentForTwoQuotesAtTheSameTimeMakesOneBooking() throws Exception {
+        UUID second = UUID.randomUUID();
+        addQuote(second, "qr-002", "c-10");
+        var other = order().put("orderId", "o-2").put("quoteId", second.toString()).put("quoteRequestId", "qr-002")
+                .put("customerId", "c-10");
+        var replies = together(() -> send(order()), () -> send(service(this::accept), other));
+        assertThat(replies).filteredOn(reply -> reply.at("/data/orderDecision").asText().equals("ACCEPTED")).hasSize(1);
+        // The loser is told either at once or after the unique columns stopped it and CP asked again.
+        var loser = replies.get(0).at("/data/orderDecision").asText().equals("ACCEPTED") ? other : order();
+        assertThat(send(loser).at("/data/error/code").asText()).isEqualTo("CAPTURE_ALREADY_USED");
+        assertThat(count("booking")).isOne();
+        assertThat(heldPerNight()).containsExactly(1, 1);
+        assertThat(reservedPerNight()).containsExactly(1, 1);
+    }
+
+    @Test
+    void anAcceptedOrderWritesTheBookingThePaymentAndTheHistory() {
+        var order = order().put("paymentProvider", "VNPAY").put("fxQuoteId", "fx-1").put("fxRate", 25000.5);
+        order.putObject("gatewayAmount").put("amount", 3000060).put("currency", "VND");
+        send(order);
+
+        assertThat(shard.queryForMap("SELECT * FROM booking"))
+                .containsEntry("order_id", "o-1").containsEntry("quote_id", quote).containsEntry("status", "PENDING")
+                .containsEntry("version", 1).containsEntry("room_name", "Double")
+                .containsEntry("customer_name", "Example Customer").containsEntry("customer_email", "customer@example.com")
+                .containsEntry("total_amount", 12000L).containsEntry("currency", "USD")
+                .containsEntry("property_timezone", "Asia/Ho_Chi_Minh").containsEntry("review_eligible_from", null);
+        assertThat(shard.queryForMap("SELECT *, paid_at = '2026-12-01T15:03:00Z' AS paid_at_matches FROM payment"))
+                .containsEntry("cp_payment_id", "pay-1").containsEntry("status", "SUCCEEDED")
+                .containsEntry("capture_reference", "PAYPAL-CAPTURE-ID-1")
+                .containsEntry("base_amount", 12000L).containsEntry("base_currency", "USD")
+                .containsEntry("gateway_amount", 3000060L).containsEntry("gateway_currency", "VND")
+                .containsEntry("fx_rate", new BigDecimal("25000.5000000000")).containsEntry("paid_at_matches", true);
+        assertThat(shard.queryForMap("SELECT * FROM booking_status_history"))
+                .containsEntry("version", 1).containsEntry("change_kind", "STATUS").containsEntry("from_status", null)
+                .containsEntry("to_status", "PENDING").containsEntry("actor", "CUSTOMER");
+        assertThat(shard.queryForMap("SELECT hold_status, used_by_order_id FROM booking_quote"))
+                .containsEntry("hold_status", "CONVERTED").containsEntry("used_by_order_id", "o-1");
+    }
+
+    @Test
+    void theNightsMoveFromHeldToReservedAndOtherHoldsStay() {
+        addQuote(UUID.randomUUID(), "qr-002", "c-10");
+        send(order());
+        assertThat(heldPerNight()).containsExactly(1, 1);
+        assertThat(reservedPerNight()).containsExactly(1, 1);
+    }
+
+    @Test
+    void anOrderForTwoRoomsWithAPackageReservesBothAndKeepsThePackage() {
+        shard.update("UPDATE booking_quote SET quantity = 2, discount_package_id = ?", DISCOUNT_PACKAGE);
+        shard.update("UPDATE quote_hold_night SET quantity = 2");
+        shard.update("UPDATE room_inventory_day SET held_quantity = 2");
+        assertThat(send(order().put("quantity", 2)).at("/data/orderDecision").asText()).isEqualTo("ACCEPTED");
+        assertThat(heldPerNight()).containsExactly(0, 0);
+        assertThat(reservedPerNight()).containsExactly(2, 2);
+        assertThat(shard.queryForMap("SELECT quantity, discount_package_id FROM booking"))
+                .containsEntry("quantity", 2).containsEntry("discount_package_id", DISCOUNT_PACKAGE);
+    }
+
+    @Test
+    void aPendingBookingSurvivesTheHoldDeadline() {
+        var first = send(order());
+        shard.update("UPDATE booking_quote SET expires_at = now() - interval '1 day'");
+        new HoldExpiry(DATABASES_UNDER_TEST).sweep();
+        assertThat(holdStatus()).isEqualTo("CONVERTED");
+        assertThat(reservedPerNight()).containsExactly(1, 1);
+        assertThat(shard.queryForObject("SELECT status FROM booking", String.class)).isEqualTo("PENDING");
+        assertThat(send(order())).isEqualTo(first);
+    }
+
+    @Test
+    void aPaidHoldIsHonouredWhenTheRoomIsNoLongerForSale() {
+        shard.update("UPDATE room_snapshot SET status = 'ARCHIVED', bookable = false, quantity = 0, price_amount = 99999");
+        assertThat(send(order()).at("/data/orderDecision").asText()).isEqualTo("ACCEPTED");
+        assertThat(shard.queryForObject("SELECT total_amount FROM booking", Long.class)).isEqualTo(12000);
+    }
+
+    @Test
+    void aHoldWithAMissingNightIsNotAccepted() {
+        shard.update("DELETE FROM quote_hold_night WHERE stay_date = ?", ARRIVAL);
+        assertThat(send(order()).at("/error/code").asText()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+        assertThat(count("booking")).isZero();
+        assertThat(heldPerNight()).containsExactly(1, 1);
+    }
+
+    @Test
+    void aBookingNeverExistsWithoutItsLocator() {
+        var directory = DATABASES_UNDER_TEST.directory();
+        directory.execute("ALTER TABLE booking_locator ADD CONSTRAINT no_booking CHECK (ref_type <> 'BOOKING')");
+        try {
+            assertThat(send(order()).at("/error/code").asText()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+        } finally {
+            directory.execute("ALTER TABLE booking_locator DROP CONSTRAINT no_booking");
+        }
+        // CP may ask for the decision with PP-06b and never resend, so nothing may be committed here.
+        assertThat(count("booking")).isZero();
+        assertThat(decisions()).isZero();
+        assertThat(heldPerNight()).containsExactly(1, 1);
+
+        var reply = send(order());
+        assertThat(new ShardRouter(DATABASES_UNDER_TEST)
+                .shardForBooking(UUID.fromString(reply.at("/data/bookingId").asText()))).isEqualTo(SHARD_2);
+    }
+
     private static List<JsonNode> together(Callable<JsonNode> one, Callable<JsonNode> two) throws Exception {
         var start = new CyclicBarrier(2);
         try (var pool = Executors.newFixedThreadPool(2)) {
@@ -358,7 +448,11 @@ class OrderServiceTest extends BookingDatabasesTestSupport {
     }
 
     private int decisions() {
-        return shard.queryForObject("SELECT count(*) FROM order_decision", Integer.class);
+        return count("order_decision");
+    }
+
+    private int count(String table) {
+        return shard.queryForObject("SELECT count(*) FROM " + table, Integer.class);
     }
 
     private String holdStatus() {
@@ -367,5 +461,9 @@ class OrderServiceTest extends BookingDatabasesTestSupport {
 
     private List<Integer> heldPerNight() {
         return shard.queryForList("SELECT held_quantity FROM room_inventory_day ORDER BY stay_date", Integer.class);
+    }
+
+    private List<Integer> reservedPerNight() {
+        return shard.queryForList("SELECT reserved_quantity FROM room_inventory_day ORDER BY stay_date", Integer.class);
     }
 }

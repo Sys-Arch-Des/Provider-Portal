@@ -91,9 +91,9 @@ The quote freezes the package, percentage, amounts and currency, so later change
 
 **First start on a broker:** the group `rs.pp.booking` is new and reads from the beginning, so Booking answers every old request still on `rs.pp.booking.request`. Check that the topic is empty before the first start on Machine 4.
 
-## Paid orders (PP-04, #143)
+## Paid orders (PP-04, #143, #144)
 
-`OrderService` decides each `(platformId, orderId)` once. It is not on Kafka yet: turning the hold into a booking (`BookingWriter`) comes with #144.
+`OrderResponder` answers `booking.create.request` from `rs.pp.booking.request` on `rs.pp.booking.response`. `OrderService` decides each `(platformId, orderId)` once.
 
 - **Order of the checks (contract §4.5):** stored decision, stay against the quote, payment against the quote, payment not used before, hold still valid. The hold is checked under the quote's lock.
 - **A rejection is a decision.** It is stored and sent as `data`, because CP returns the money for it. A resend gets the same answer, also after the quote expired.
@@ -104,6 +104,18 @@ The quote freezes the package, percentage, amounts and currency, so later change
 - **A blank or too long customer name or email never blocks an order.** It is shortened or left empty.
 - **The directory must not lose a committed locator.** A standby that takes over without the newest `QUOTE` rows would make PP reject paid orders, so its replication must be synchronous.
 - **A resend may not change the order,** except the customer's name and email (`OrderRequest.requestHash`).
+
+**An accepted order** is written by `ReservationWriter` in one transaction on the branch's shard: every night moves from held to reserved in one statement, then the `PENDING` booking (version 1), the `ACCEPTED` decision, the payment copy, the first history row, and the quote as `CONVERTED`. If one part fails, all of it rolls back and the rooms stay held.
+
+- **A pending booking does not expire.** The expiry job only looks at `HELD` quotes.
+- **The price comes from the quote.** A room taken off sale after the hold is still booked, because the customer already paid.
+- **The `BOOKING` locator is stored last, just before the commit.** Approve, cancel and PP-05 find the shard with it. If that write fails, the whole order rolls back, the rooms stay held and CP's resend tries again. If only the commit fails, the locator points to no booking, which harms nothing.
+- **Own threads.** Orders run on `orderPool` (at most 64, no queue), so quotes that wait for CP cannot block a paid order, and a stuck shard cannot hold the Kafka listener.
+
+| Shown by | What |
+|---|---|
+| `OrderServiceTest` | Every rejection, resends, two instances at once, rollback, the nights, the hold deadline |
+| `QuoteKafkaTest` (real Kafka) | Quote then order, a resend, a late payment, an order while every quote thread is busy, a stuck shard, a burst of 40 orders |
 
 | Code | When |
 |---|---|

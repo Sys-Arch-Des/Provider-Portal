@@ -7,7 +7,7 @@ spring:
     name: booking-service
   task:
     execution:
-      mode: force  # keep Spring's own executor next to quotePool, so a later @Async never uses the quote threads
+      mode: force  # keep Spring's own executor next to quotePool and orderPool, so a later @Async never uses them
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:

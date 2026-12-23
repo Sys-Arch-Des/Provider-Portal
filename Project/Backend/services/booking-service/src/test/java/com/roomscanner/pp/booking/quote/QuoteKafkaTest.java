@@ -41,7 +41,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.kafka.KafkaContainer;
 
 /**
- * PP-08 over a real Kafka: the whole Booking service, asked only through its request topic. The test plays CP and the
+ * PP-08 and PP-04 over a real Kafka: the whole Booking service, asked only through its request topic. The test plays CP and the
  * Discount Service and writes the contract's JSON by hand, so a wrong topic, type or field on our side is not mirrored.
  * It starts the service itself because one test stops it in the middle of a quote.
  */
@@ -154,9 +154,46 @@ class QuoteKafkaTest extends BookingDatabasesTestSupport {
     }
 
     private static Answer answer(String quoteRequestId, int attempt, Duration limit) {
-        String id = "quote-" + quoteRequestId + "/" + attempt;
+        return answerTo("quote-" + quoteRequestId, attempt, limit);
+    }
+
+    private static Answer answerTo(String correlationId, int attempt, Duration limit) {
+        String id = correlationId + "/" + attempt;
         return Awaitility.await(id).atMost(limit).pollInterval(20, MILLISECONDS)
                 .until(() -> ANSWERS.getOrDefault(id, List.of()), found -> !found.isEmpty()).getFirst();
+    }
+
+    private static JsonNode quote(String quoteRequestId, String customer, UUID roomId) {
+        send(quoteRequestId, 1, customer, roomId.toString());
+        JsonNode quote = answer(quoteRequestId, 1).envelope().at("/payload/data");
+        assertThat(quote.path("quoteId").asText()).isNotEmpty();
+        return quote;
+    }
+
+    /** PP-04 for a verified PayPal payment of the quoted total. Returns the time of sending. */
+    private static long pay(JsonNode quote, String orderId, int attempt, String customer) {
+        long now = System.nanoTime();
+        String total = quote.path("totalAmount").toString();
+        producer.send(new ProducerRecord<>("rs.pp.booking.request", orderId, """
+                {"messageId": "%s", "correlationId": "order-%s", "type": "booking.create.request",
+                 "timestamp": "2026-12-22T02:03:00Z", "attempt": %d, "payload": {
+                 "orderId": "%s", "quoteId": %s, "quoteRequestId": %s, "customerId": "%s",
+                 "customerName": "Example Customer", "customerEmail": "customer@example.com",
+                 "platformId": "platform-14", "providerId": %s, "branchId": %s, "roomId": %s, "membership": %s,
+                 "checkIn": "%s", "checkOut": "%s", "quantity": 1, "adults": 2, "children": 0, "totalAmount": %s,
+                 "paymentProvider": "PAYPAL", "cpPaymentId": "pay-%s", "paymentStatus": "SUCCEEDED",
+                 "captureReference": "capture-%s", "merchantReference": "%s", "baseAmount": %s, "gatewayAmount": %s,
+                 "fxQuoteId": null, "fxRate": null, "paidAt": "2026-12-22T02:02:59Z", "idempotencyKey": "booking-%s-v1"}}
+                """.formatted(UUID.randomUUID(), orderId, attempt, orderId, quote.path("quoteId"),
+                quote.path("quoteRequestId"), customer, quote.path("providerId"), quote.path("branchId"),
+                quote.path("roomId"), quote.path("membership"), ARRIVAL, ARRIVAL.plusDays(2), total,
+                orderId, orderId, orderId, total, total, orderId)));
+        producer.flush();
+        return now;
+    }
+
+    private static Answer decision(String orderId, int attempt) {
+        return answerTo("order-" + orderId, attempt, Duration.ofSeconds(10));
     }
 
     private static Duration time(long sentAt, Answer answer) {
@@ -328,6 +365,102 @@ class QuoteKafkaTest extends BookingDatabasesTestSupport {
             }
             stuck.rollback();
         }
+    }
+
+    @Test
+    void aPaidQuoteBecomesOneBookingAndEveryAttemptGetsTheSameAnswer() {
+        JsonNode quote = quote("qr-paid", "c-standard", room);
+
+        pay(quote, "o-paid", 1, "c-standard");
+        pay(quote, "o-paid", 2, "c-standard");
+        Answer first = decision("o-paid", 1);
+
+        assertThat(first.topic()).isEqualTo("rs.pp.booking.response");
+        assertThat(first.key()).isEqualTo("o-paid");
+        assertThat(first.envelope().path("type").asText()).isEqualTo("booking.create.response");
+        JsonNode data = first.envelope().at("/payload/data");
+        assertThat(data.path("orderDecision").asText()).isEqualTo("ACCEPTED");
+        assertThat(data.path("bookingStatus").asText()).isEqualTo("PENDING");
+        assertThat(data.path("propertyTimeZone").asText()).isEqualTo("America/New_York");
+        assertThat(data.at("/payment/captureReference").asText()).isEqualTo("capture-o-paid");
+        assertThat(decision("o-paid", 2).envelope().path("payload")).isEqualTo(first.envelope().path("payload"));
+        assertThat(count("booking")).isOne();
+        assertThat(shard.queryForList("SELECT held_quantity FROM room_inventory_day", Integer.class)).containsExactly(0, 0);
+        assertThat(shard.queryForList("SELECT reserved_quantity FROM room_inventory_day", Integer.class)).containsExactly(1, 1);
+    }
+
+    @Test
+    void aLatePaymentIsRejectedAsADecision() {
+        JsonNode quote = quote("qr-late", "c-standard", room);
+        shard.update("UPDATE booking_quote SET expires_at = now() - interval '1 second'");
+
+        pay(quote, "o-late", 1, "c-standard");
+
+        JsonNode payload = decision("o-late", 1).envelope().path("payload");
+        assertThat(payload.has("error")).isFalse();
+        assertThat(payload.at("/data/orderDecision").asText()).isEqualTo("REJECTED");
+        assertThat(payload.at("/data/error/code").asText()).isEqualTo("QUOTE_EXPIRED");
+        assertThat(count("booking")).isZero();
+    }
+
+    @Test
+    void aPaidOrderDoesNotWaitForQuotesEvenWhenEveryQuoteThreadIsBusy() {
+        JsonNode quote = quote("qr-first", "c-standard", room);
+        int more = QuoteConfiguration.MAX_RUNNING_QUOTES + 6;
+        for (int i = 0; i < more; i++) {
+            send("qr-full-" + i, 1, "c-silent-" + i, room.toString());
+        }
+
+        long sentAt = pay(quote, "o-busy", 1, "c-standard");
+
+        Answer order = decision("o-busy", 1);
+        assertThat(order.envelope().at("/payload/data/orderDecision").asText()).isEqualTo("ACCEPTED");
+        assertThat(time(sentAt, order)).isLessThan(Duration.ofSeconds(1));
+        long refused = 0;
+        for (int i = 0; i < more; i++) {
+            refused += answer("qr-full-" + i, 1).envelope().at("/payload/error/message").asText().startsWith("Too busy") ? 1 : 0;
+        }
+        assertThat(refused).as("the quote threads were all busy").isPositive();
+    }
+
+    @Test
+    void aStuckShardDoesNotRejectAPaidOrderOrHoldUpTheOtherShard() throws Exception {
+        UUID onShard2 = UUID.randomUUID();
+        addRoom(onShard2);
+        JsonNode stuckQuote = quote("qr-stuck-paid", "c-standard", room);
+        JsonNode healthyQuote = quote("qr-healthy-paid", "c-standard", onShard2);
+        try (var stuck = shard.getDataSource().getConnection()) {
+            stuck.setAutoCommit(false);
+            stuck.createStatement().execute("LOCK TABLE order_decision IN ACCESS EXCLUSIVE MODE");
+            long stuckSentAt = pay(stuckQuote, "o-stuck", 1, "c-standard");
+            long healthySentAt = pay(healthyQuote, "o-healthy", 1, "c-standard");
+
+            Answer healthy = decision("o-healthy", 1);
+            assertThat(healthy.envelope().at("/payload/data/orderDecision").asText()).isEqualTo("ACCEPTED");
+            assertThat(time(healthySentAt, healthy)).isLessThan(Duration.ofSeconds(1));
+            Answer late = decision("o-stuck", 1);
+            assertThat(late.error()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+            assertThat(time(stuckSentAt, late)).isLessThan(CP_LIMIT);
+            stuck.rollback();
+        }
+        pay(stuckQuote, "o-stuck", 2, "c-standard");
+        assertThat(decision("o-stuck", 2).envelope().at("/payload/data/orderDecision").asText()).isEqualTo("ACCEPTED");
+    }
+
+    @Test
+    void aBurstOfPaidOrdersIsAccepted() {
+        var quotes = new ArrayList<JsonNode>();
+        for (int i = 0; i < 40; i++) {
+            quotes.add(quote("qr-many-" + i, "c-standard-" + i, room));
+        }
+        for (int i = 0; i < 40; i++) {
+            pay(quotes.get(i), "o-many-" + i, 1, "c-standard-" + i);
+        }
+        for (int i = 0; i < 40; i++) {
+            assertThat(decision("o-many-" + i, 1).envelope().at("/payload/data/orderDecision").asText()).isEqualTo("ACCEPTED");
+        }
+        assertThat(count("booking")).isEqualTo(40);
+        assertThat(shard.queryForList("SELECT reserved_quantity FROM room_inventory_day", Integer.class)).containsExactly(40, 40);
     }
 
     @Test
