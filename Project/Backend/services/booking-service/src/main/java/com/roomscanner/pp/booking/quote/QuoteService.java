@@ -1,5 +1,6 @@
 package com.roomscanner.pp.booking.quote;
 
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.HashMap;
@@ -168,23 +169,32 @@ final class QuoteService {
         return new QuoteDiscount(Tier.PREMIUM, provider, found.discountPackageId(), found.discountPercent());
     }
 
-    /** Contract §4.3 step 2: the room is open for the stay, and the guest rules apply once (capacity is per room). */
-    private static void checkRoomAndGuests(JdbcTemplate shard, QuoteRequest request) {
+    /**
+     * Contract §4.3 step 2: the room is open for the stay, and the guest rules apply once (capacity is per room).
+     * Check-in is today or later at the property (CP contract D27), whatever the date is in UTC.
+     */
+    private void checkRoomAndGuests(JdbcTemplate shard, QuoteRequest request) {
         int guests = request.adults() + request.children();
         if (request.quantity() > guests) {
             throw new QuoteRejected("QUANTITY_EXCEEDS_GUESTS", "More rooms than guests");
         }
-        Integer capacity = shard.query("SELECT capacity,\n" + HoldInventory.OPEN_FOR_STAY
-                + "FROM room_snapshot WHERE room_id = ?", rs -> {
+        Integer capacity = shard.query("""
+                SELECT capacity,
+                    CAST(? AS date) < CAST(CAST(? AS timestamptz) AT TIME ZONE timezone AS date) AS check_in_past,
+                """ + HoldInventory.OPEN_FOR_STAY + "FROM room_snapshot WHERE room_id = ?", rs -> {
             if (!rs.next()) {
                 // The directory knows the room but its snapshot is not here yet: a lag, not an answer about the room.
                 throw new DataRetrievalFailureException("No room snapshot for a directory-bound room");
+            }
+            if (rs.getBoolean("check_in_past")) {
+                throw new QuoteRejected(ErrorCode.VALIDATION_ERROR.name(), "Check-in is in the past");
             }
             if (!rs.getBoolean("open_for_stay")) {
                 throw HoldInventory.roomNotAvailable();
             }
             return rs.getInt("capacity");
-        }, request.checkIn(), request.checkOut().minusDays(1), request.locatorId());
+        }, request.checkIn(), Timestamp.from(clock.instant()), request.checkIn(), request.checkOut().minusDays(1),
+                request.locatorId());
         if ((long) request.quantity() * capacity < guests) {
             throw new QuoteRejected("GUESTS_EXCEED_CAPACITY", "The guests do not fit in the requested rooms");
         }
