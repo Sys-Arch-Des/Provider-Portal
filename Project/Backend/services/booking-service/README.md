@@ -111,7 +111,7 @@ The quote freezes the package, percentage, amounts and currency, so later change
 - **A pending booking does not expire.** The expiry job only looks at `HELD` quotes.
 - **The price comes from the quote.** A room taken off sale after the hold is still booked, because the customer already paid.
 - **The `BOOKING` locator is stored last, just before the commit.** Approve, cancel and PP-05 find the shard with it. If that write fails, the whole order rolls back, the rooms stay held and CP's resend tries again. If only the commit fails, the locator points to no booking, which harms nothing.
-- **Own threads.** Orders run on `orderPool` (at most 64, no queue), so quotes that wait for CP cannot block a paid order, and a stuck shard cannot hold the Kafka listener.
+- **Own threads.** Orders and their lookups (PP-06b) run on `orderPool` (at most 64, no queue), so quotes that wait for CP cannot block a paid order, and a stuck shard cannot hold the Kafka listener.
 
 | Shown by | What |
 |---|---|
@@ -156,6 +156,23 @@ After a booking changes, `BookingOutcomes.enqueue` stores its whole current stat
 - **While Kafka is down and messages wait, each relay keeps one of its shard's 5 connections almost all the time.** The other four still serve quotes, orders and approvals.
 
 Tests: `BookingOutcomesTest` (contract fields, rollback) and `BookingOutcomeKafkaTest` (real Kafka, both shards, order, an approval over HTTP).
+
+## Order lookup (PP-06b, #146)
+
+When CP loses a PP-04 reply, it asks for the decision with `booking.lookup.request` (`platformId`, `customerId`, `orderId`). `OrderLookup` only reads, so it never creates a booking or a decision.
+
+| Answer | When |
+|---|---|
+| `ACCEPTED` | The order has a booking. It is returned as it is now, with its current status and `reservationVersion` |
+| `REJECTED` | The stored rejection, with the same error as in PP-04 |
+| `UNKNOWN` | No decision is stored yet, or this customer and platform have no such order. CP resends the same PP-04 or asks again later, and never returns money for it. If PP-04 never arrived, only the resend helps |
+| `TEMPORARILY_UNAVAILABLE` | PP cannot tell now: a database does not answer or its data is incomplete, every order thread is busy, or the service is stopping. This is not a decision |
+| `VALIDATION_ERROR` | An identifier is missing, empty, not text, or longer than PP-04 allows |
+
+- **The shard comes from PP-04's claim** in `command_dispatch`, which exists before the decision. `order_locator` is not used.
+- **`providerName` and `branchAddress` are null:** no event brings them to Booking yet.
+
+Shown by the PP-06b tests in `OrderServiceTest` and by `QuoteKafkaTest.aLostReplyIsRecoveredWithoutASecondBooking`.
 
 ## Run and test
 

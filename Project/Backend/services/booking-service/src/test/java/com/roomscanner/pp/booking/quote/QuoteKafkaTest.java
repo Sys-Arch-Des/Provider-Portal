@@ -38,7 +38,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.kafka.KafkaContainer;
 
 /**
- * PP-08 and PP-04 over a real Kafka: the whole Booking service, asked only through its request topic. The test plays CP and the
+ * PP-08, PP-04 and PP-06b over a real Kafka: the whole Booking service, asked only through its request topic. The test plays CP and the
  * Discount Service and writes the contract's JSON by hand, so a wrong topic, type or field on our side is not mirrored.
  * It starts the service itself because one test stops it in the middle of a quote.
  */
@@ -387,6 +387,39 @@ class QuoteKafkaTest extends BookingDatabasesTestSupport {
         assertThat(payload.at("/data/orderDecision").asText()).isEqualTo("REJECTED");
         assertThat(payload.at("/data/error/code").asText()).isEqualTo("QUOTE_EXPIRED");
         assertThat(count("booking")).isZero();
+    }
+
+    /** PP-06b, as CP sends it after it lost the PP-04 reply. */
+    private static JsonNode lookUp(String orderId, String customer) {
+        String id = "lookup-" + UUID.randomUUID();
+        producer.send(new ProducerRecord<>("rs.pp.booking.request", orderId, """
+                {"messageId": "%s", "correlationId": "%s", "type": "booking.lookup.request",
+                 "timestamp": "2026-12-22T02:04:00Z", "attempt": 1, "payload": {
+                 "platformId": "platform-14", "customerId": "%s", "orderId": "%s"}}
+                """.formatted(UUID.randomUUID(), id, customer, orderId)));
+        producer.flush();
+        Answer answer = answerTo(id, 1, Duration.ofSeconds(10));
+        assertThat(answer.topic()).isEqualTo("rs.pp.booking.response");
+        assertThat(answer.key()).isEqualTo(orderId);
+        assertThat(answer.envelope().path("type").asText()).isEqualTo("booking.lookup.response");
+        return answer.envelope().at("/payload/data");
+    }
+
+    @Test
+    void aLostReplyIsRecoveredWithoutASecondBooking() {
+        JsonNode quote = quote("qr-lost", "c-standard", room);
+        assertThat(lookUp("o-lost", "c-standard").path("orderDecision").asText()).isEqualTo("UNKNOWN");
+        pay(quote, "o-lost", 1, "c-standard");
+        JsonNode reply = decision("o-lost", 1).envelope().at("/payload/data"); // CP never saw this one
+
+        JsonNode found = lookUp("o-lost", "c-standard");
+
+        assertThat(found.path("orderDecision").asText()).isEqualTo("ACCEPTED");
+        assertThat(found.path("bookingId")).isEqualTo(reply.path("bookingId"));
+        assertThat(found.at("/booking/payment")).isEqualTo(reply.path("payment"));
+        assertThat(lookUp("o-lost", "c-other").path("orderDecision").asText()).isEqualTo("UNKNOWN");
+        assertThat(count("booking")).isOne();
+        assertThat(shard.queryForList("SELECT reserved_quantity FROM room_inventory_day", Integer.class)).containsExactly(1, 1);
     }
 
     @Test

@@ -9,10 +9,12 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -238,6 +240,7 @@ class OrderServiceTest extends BookingDatabasesTestSupport {
         assertThat(conflict.at("/error/code").asText()).isEqualTo("IDEMPOTENCY_CONFLICT");
         assertThat(conflict.at("/error/retryable").asBoolean(true)).isFalse();
         assertThat(send(order())).isEqualTo(first);
+        assertThat(lookUp().at("/data/bookingId")).isEqualTo(first.at("/data/bookingId"));
         assertThat(accepted.get()).isOne();
         assertThat(decisions()).isOne();
     }
@@ -413,6 +416,204 @@ class OrderServiceTest extends BookingDatabasesTestSupport {
         var reply = send(order());
         assertThat(new ShardRouter(DATABASES_UNDER_TEST)
                 .shardForBooking(UUID.fromString(reply.at("/data/bookingId").asText()))).isEqualTo(SHARD_2);
+    }
+
+    // ---- PP-06b: CP lost the PP-04 reply and asks for the decision
+
+    /** The PP-06b reply payload as CP reads it from Kafka. */
+    private static JsonNode lookUp(String platform, String customer, String orderId) {
+        var asked = CODEC.decode(OrderFixture.REQUEST);
+        var query = new ObjectMapper().createObjectNode().put("platformId", platform).put("customerId", customer)
+                .put("orderId", orderId);
+        var reply = new OrderLookup(DATABASES_UNDER_TEST).handlePayload(query);
+        return CODEC.decode(CODEC.encode(asked.reply("booking.lookup.response", reply))).payload();
+    }
+
+    private static JsonNode lookUp() {
+        return lookUp("platform-14", "c-9", "o-1");
+    }
+
+    private static void assertUnknown(JsonNode reply, String orderId) {
+        var data = new ObjectMapper().createObjectNode().put("orderId", orderId).put("orderDecision", "UNKNOWN")
+                .putNull("bookingId").putNull("booking").putNull("error");
+        assertThat(reply).isEqualTo(new ObjectMapper().createObjectNode().set("data", data));
+    }
+
+    @Test
+    void anAcceptedOrderIsFoundWithItsBooking() throws Exception {
+        send(order()); // its reply is lost
+        UUID booking = shard.queryForObject("SELECT booking_id FROM booking", UUID.class);
+        var expected = new ObjectMapper().readTree("""
+                { "data": {
+                  "orderId": "o-1", "orderDecision": "ACCEPTED", "bookingId": "%1$s",
+                  "booking": {
+                    "bookingId": "%1$s", "orderId": "o-1", "platformId": "platform-14",
+                    "providerId": "%2$s", "providerName": null, "branchId": "%3$s", "branchAddress": null,
+                    "roomId": "%4$s", "roomName": "Double", "checkIn": "2027-01-10", "checkOut": "2027-01-12",
+                    "quantity": 1, "adults": 2, "children": 0, "reservationVersion": 1, "bookingStatus": "PENDING",
+                    "totalAmount": { "amount": 12000, "currency": "USD" },
+                    "payment": {
+                      "paymentProvider": "PAYPAL", "cpPaymentId": "pay-1", "status": "SUCCEEDED",
+                      "captureReference": "PAYPAL-CAPTURE-ID-1", "releaseReference": null, "refundReference": null,
+                      "returnPayoutReference": null, "returnPayoutStatus": "NOT_REQUIRED", "payoutReference": null
+                    },
+                    "reviewEligibleFrom": null, "reviewEligibilityStatus": "NOT_ELIGIBLE",
+                    "propertyTimeZone": "Asia/Ho_Chi_Minh"
+                  },
+                  "error": null
+                } }
+                """.formatted(booking, provider, branch, room));
+
+        assertThat(lookUp()).isEqualTo(expected);
+        assertThat(lookUp()).isEqualTo(expected);
+
+        assertThat(count("booking")).isOne();
+        assertThat(reservedPerNight()).containsExactly(1, 1);
+    }
+
+    @Test
+    void aLookupShowsTheBookingAsItIsNow() {
+        send(order());
+        shard.update("UPDATE booking SET status = 'APPROVED', version = 2, review_eligible_from = '2027-01-09T17:00:00Z'");
+        var booking = lookUp().at("/data/booking");
+        assertThat(booking.get("bookingStatus").asText()).isEqualTo("APPROVED");
+        assertThat(booking.get("reservationVersion").asInt()).isEqualTo(2);
+        assertThat(booking.get("reviewEligibilityStatus").asText()).isEqualTo("ELIGIBLE");
+        assertThat(booking.get("reviewEligibleFrom").asText()).isEqualTo("2027-01-09T17:00:00Z");
+    }
+
+    @Test
+    void aLookupShowsEveryPaymentReferenceAndTheLatestReturn() throws Exception {
+        send(order());
+        shard.update("""
+                UPDATE payment SET status = 'REFUNDED', release_reference = 'release-1', refund_reference = 'refund-1',
+                    return_payout_reference = 'return-1', payout_reference = 'payout-1'
+                """);
+        shard.update("""
+                INSERT INTO payment_operation (operation_id, payment_id, idempotency_key, type, status, amount, currency,
+                    reason_code, payload_hash, created_at)
+                SELECT gen_random_uuid(), payment_id, o.status, o.type, o.status, 12000, 'USD', 'PROVIDER_CANCELLED',
+                    repeat('c', 64), now() + o.age
+                FROM payment, (VALUES ('RETURN_PAYOUT', 'FAILED', interval '1 minute'),
+                    ('RETURN_PAYOUT', 'SUCCEEDED', interval '2 minutes'), ('RELEASE', 'PENDING', interval '3 minutes')
+                ) AS o(type, status, age)
+                """);
+        assertThat(lookUp().at("/data/booking/payment")).isEqualTo(new ObjectMapper().readTree("""
+                { "paymentProvider": "PAYPAL", "cpPaymentId": "pay-1", "status": "REFUNDED",
+                  "captureReference": "PAYPAL-CAPTURE-ID-1", "releaseReference": "release-1",
+                  "refundReference": "refund-1", "returnPayoutReference": "return-1",
+                  "returnPayoutStatus": "SUCCEEDED", "payoutReference": "payout-1" }
+                """));
+    }
+
+    @Test
+    void aRejectedOrderIsFoundWithTheSameErrorAsInPp04() {
+        shard.update("UPDATE booking_quote SET expires_at = now() - interval '1 second'");
+        var rejected = send(order()).get("data");
+        var found = lookUp().get("data");
+        assertThat(found.get("orderDecision").asText()).isEqualTo("REJECTED");
+        assertThat(found.get("bookingId").isNull()).isTrue();
+        assertThat(found.get("booking").isNull()).isTrue();
+        assertThat(found.at("/error/code").asText()).isEqualTo("QUOTE_EXPIRED");
+        assertThat(found.get("error")).isEqualTo(rejected.get("error"));
+    }
+
+    @Test
+    void anOrderRejectedWithoutAShardIsFound() {
+        send(payload()); // this quote does not exist
+        assertThat(lookUp().at("/data/orderDecision").asText()).isEqualTo("REJECTED");
+        assertThat(lookUp().at("/data/error/code").asText()).isEqualTo("QUOTE_NOT_FOUND");
+    }
+
+    @Test
+    void anotherCustomerPlatformOrOrderIsUnknown() {
+        send(order());
+        send(payload().put("orderId", "o-no-quote"));
+        assertUnknown(lookUp("platform-14", "c-10", "o-1"), "o-1");
+        assertUnknown(lookUp("platform-15", "c-9", "o-1"), "o-1");
+        assertUnknown(lookUp("platform-14", "c-9", "o-2"), "o-2");
+        assertUnknown(lookUp("platform-14", "c-10", "o-no-quote"), "o-no-quote");
+    }
+
+    @Test
+    void anOrderThatIsStillBeingDecidedIsUnknownAndThenAccepted() {
+        var during = new AtomicReference<JsonNode>();
+        send(service((db, order, route) -> {
+            accept(db, order, route);
+            // Everything is written but not committed. On another thread, or it would share this transaction.
+            during.set(CompletableFuture.supplyAsync(OrderServiceTest::lookUp).join());
+        }), order());
+        assertUnknown(during.get(), "o-1");
+        assertThat(lookUp().at("/data/orderDecision").asText()).isEqualTo("ACCEPTED");
+    }
+
+    @Test
+    void aFailedAttemptIsUnknownAndTheLookupDecidesNothing() {
+        send(service((db, order, route) -> {
+            throw new TransientDataAccessResourceException("outage");
+        }), order());
+        assertUnknown(lookUp(), "o-1");
+        assertThat(decisions()).isZero();
+        assertThat(count("booking")).isZero();
+        assertThat(heldPerNight()).containsExactly(1, 1);
+        assertThat(send(order()).at("/data/orderDecision").asText()).isEqualTo("ACCEPTED");
+    }
+
+    @Test
+    void aLookupWithoutADatabaseIsAnErrorAndNotADecision() {
+        send(order());
+        assertLookupUnavailableWithout(DATABASES_UNDER_TEST.directory(), "command_dispatch");
+        assertLookupUnavailableWithout(shard, "order_decision");
+        assertThat(lookUp().at("/data/orderDecision").asText()).isEqualTo("ACCEPTED");
+    }
+
+    private static void assertLookupUnavailableWithout(JdbcTemplate database, String table) {
+        database.execute("ALTER TABLE " + table + " RENAME TO " + table + "_away");
+        try {
+            var failed = lookUp();
+            assertThat(failed.has("data")).isFalse();
+            assertThat(failed.at("/error/code").asText()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+            assertThat(failed.at("/error/retryable").asBoolean()).isTrue();
+        } finally {
+            database.execute("ALTER TABLE " + table + "_away RENAME TO " + table);
+        }
+    }
+
+    @Test
+    void aClaimOnAShardThatIsNotConfiguredIsAnErrorAndNotADecision() {
+        send(order());
+        DATABASES_UNDER_TEST.directory().update("UPDATE command_dispatch SET shard_id = 9");
+        assertThat(lookUp().at("/error/code").asText()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+    }
+
+    @Test
+    void anAcceptedOrderWithoutItsPaymentIsAnErrorAndNotADecision() {
+        send(order());
+        shard.update("DELETE FROM payment");
+        assertThat(lookUp().at("/error/code").asText()).isEqualTo("TEMPORARILY_UNAVAILABLE");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+            "{}",
+            "{\"platformId\": \"platform-14\", \"customerId\": \"c-9\"}",
+            "{\"platformId\": \"platform-14\", \"customerId\": null, \"orderId\": \"o-1\"}",
+            "{\"platformId\": \"platform-14\", \"customerId\": \"c-9\", \"orderId\": 1}",
+            "{\"platformId\": \" \", \"customerId\": \"c-9\", \"orderId\": \"o-1\"}",
+            "{\"platformId\": \"platform-14\", \"customerId\": \"c-9\", \"orderId\": \"o\\u0000\"}"})
+    void aLookupThatCannotBeReadIsRefused(String json) throws Exception {
+        var reply = new OrderLookup(DATABASES_UNDER_TEST).handlePayload(new ObjectMapper().readTree(json));
+        assertThat(reply.data()).isNull();
+        assertThat(reply.error().code()).isEqualTo("VALIDATION_ERROR");
+        assertThat(reply.error().retryable()).isFalse();
+    }
+
+    @Test
+    void anIdentifierLongerThanInPp04IsRefused() {
+        assertUnknown(lookUp("p".repeat(64), "c".repeat(128), "o".repeat(128)), "o".repeat(128));
+        assertThat(lookUp("p".repeat(65), "c-9", "o-1").at("/error/code").asText()).isEqualTo("VALIDATION_ERROR");
+        assertThat(lookUp("platform-14", "c".repeat(129), "o-1").at("/error/code").asText()).isEqualTo("VALIDATION_ERROR");
+        assertThat(lookUp("platform-14", "c-9", "o".repeat(129)).at("/error/code").asText()).isEqualTo("VALIDATION_ERROR");
     }
 
     private static List<JsonNode> together(Callable<JsonNode> one, Callable<JsonNode> two) throws Exception {
