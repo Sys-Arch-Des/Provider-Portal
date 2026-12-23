@@ -55,7 +55,8 @@ class QuoteKafkaTest extends BookingDatabasesTestSupport {
     private static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.1.1");
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final UUID PACKAGE = UUID.randomUUID();
-    private static final LocalDate ARRIVAL = LocalDate.of(2027, 1, 10);
+    /** The service runs on the real clock and refuses a past check-in, so a fixed date would fail one day. */
+    private static final LocalDate ARRIVAL = LocalDate.now().plusDays(30);
 
     /** What Booking answered, by {@code correlationId/attempt}. */
     private static final Map<String, List<Answer>> ANSWERS = new ConcurrentHashMap<>();
