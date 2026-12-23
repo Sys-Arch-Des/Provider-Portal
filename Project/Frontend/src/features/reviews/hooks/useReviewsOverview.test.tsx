@@ -144,11 +144,15 @@ describe('failureOf', () => {
   it('tells the Customer Portal’s timeout and refusal apart from everything else', () => {
     expect(failureOf(unavailable())).toEqual({ reason: 'unavailable', retryable: true });
     expect(failureOf(refused())).toEqual({ reason: 'refused', retryable: false });
-    // rating-service without the Gateway's provider header, a bad request, a server error, the Gateway's own 503
+    // The Gateway's own 503 when rating-service is down has the same status and code: it cannot be told apart.
+    expect(failureOf(new RatingError('TEMPORARILY_UNAVAILABLE', 'Service temporarily unavailable', 503, true))).toEqual({
+      reason: 'unavailable',
+      retryable: true,
+    });
+    // rating-service without the Gateway's provider header, a bad request, a server error
     expect(failureOf(new RatingError('UNAUTHORIZED', 'No provider', 401, false))).toEqual({ reason: 'other', retryable: false });
     expect(failureOf(new RatingError('VALIDATION_ERROR', 'Bad limit', 400, false))).toEqual({ reason: 'other', retryable: false });
     expect(failureOf(new RatingError('INTERNAL_ERROR', 'Boom', 500, true))).toEqual({ reason: 'other', retryable: true });
-    expect(failureOf(new RatingError('HTTP_ERROR', 'HTTP 503', 503, true))).toEqual({ reason: 'other', retryable: true });
     expect(failureOf(new TypeError('Failed to fetch'))).toEqual({ reason: 'other', retryable: true });
   });
 });

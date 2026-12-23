@@ -18,9 +18,11 @@ export const LATEST_COUNT = 2;
 
 /**
  * Why a request failed, so the page can say who to blame:
- * - unavailable: rating-service's 503 TEMPORARILY_UNAVAILABLE, the Customer Portal did not answer after the resends;
+ * - unavailable: 503 TEMPORARILY_UNAVAILABLE. Either rating-service could not get CP's answer after the resends, or the
+ *   Gateway could not reach rating-service (its ServiceUnavailableHandler sends the same status and code). The two
+ *   cannot be told apart, so the page's words for it must hold for both;
  * - refused: the Customer Portal turned the request down (502 with CP's code);
- * - other: anything else (401, 400, a 500, the Gateway's own 503, a network failure, a reply for another provider).
+ * - other: anything else (401, 400, a 500, a network failure, a reply for another provider).
  */
 export type FailureReason = 'unavailable' | 'refused' | 'other';
 
