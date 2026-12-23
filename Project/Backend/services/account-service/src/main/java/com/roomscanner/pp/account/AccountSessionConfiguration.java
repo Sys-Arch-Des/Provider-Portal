@@ -18,7 +18,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 
 @Configuration(proxyBeanMethods = false)
 class AccountSessionConfiguration {
-    private static final Duration REDIS_TIMEOUT = Duration.ofSeconds(1);
+    private static final Duration REDIS_TIMEOUT = Duration.ofMillis(300);
 
     @Bean
     Clock accountClock() {

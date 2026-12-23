@@ -94,7 +94,7 @@ final class SessionTokens {
     private <T> Optional<T> read(byte[] key, String text, ClaimReader<T> reader) {
         requireConfigured();
         try {
-            var token = EncryptedJWT.parse(text);
+            EncryptedJWT token = parse(text);
             if (!JWEAlgorithm.DIR.equals(token.getHeader().getAlgorithm())
                     || !EncryptionMethod.A256GCM.equals(token.getHeader().getEncryptionMethod())) {
                 return Optional.empty();
@@ -105,6 +105,15 @@ final class SessionTokens {
             return Optional.of(reader.read(claims));
         } catch (ParseException | JOSEException e) {
             return Optional.empty();
+        }
+    }
+
+    private static EncryptedJWT parse(String text) throws ParseException {
+        try {
+            return EncryptedJWT.parse(text);
+        } catch (IllegalArgumentException | NullPointerException e) {
+            // The library throws these instead of ParseException for some headers, such as one without "enc".
+            throw new ParseException("Unreadable token header", 0);
         }
     }
 

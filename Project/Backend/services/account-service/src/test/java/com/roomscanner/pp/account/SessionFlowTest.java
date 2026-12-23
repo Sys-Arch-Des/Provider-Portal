@@ -20,7 +20,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.roomscanner.pp.account.AccountFixtures.Account;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -32,6 +35,7 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -181,6 +185,17 @@ class SessionFlowTest {
     }
 
     @Test
+    void reuseEndsTheSessionEvenWhenTheRevocationStoreIsDown() {
+        Tokens first = signIn(accounts.activeAccount(1));
+        Tokens second = tokens(refresh(first.refresh()));
+        whileRedisIsPaused(() -> assertInvalidSession(refresh(first.refresh())));
+
+        // The old token is not sent again, so the saved session alone must refuse the copy.
+        assertInvalidSession(refresh(second.refresh()));
+        assertInvalidSession(session(second.access()));
+    }
+
+    @RepeatedTest(5)
     void concurrentUseOfOneRefreshTokenRotatesItOnlyOnce() throws Exception {
         Account account = accounts.activeAccount(2);
         Tokens tokens = signIn(account);
@@ -210,6 +225,19 @@ class SessionFlowTest {
         renewed = tokens(refresh(renewed.refresh()));
         clock.advance(Duration.ofSeconds(1));
         assertInvalidSession(refresh(renewed.refresh()));
+    }
+
+    @Test
+    void accessIssuedNearTheRefreshDeadlineEndsWithIt() {
+        Tokens tokens = signIn(accounts.activeAccount(1));
+        clock.advance(Duration.ofDays(7).minusMinutes(1));
+        var response = refresh(tokens.refresh());
+        assertThat(response.getBody().path("accessExpiresAt")).isEqualTo(response.getBody().path("refreshExpiresAt"));
+
+        Tokens last = tokens(response);
+        assertThat(session(last.access()).getStatusCode()).isEqualTo(HttpStatus.OK);
+        clock.advance(Duration.ofMinutes(1));
+        assertInvalidSession(session(last.access()));
     }
 
     @Test
@@ -256,16 +284,12 @@ class SessionFlowTest {
         Account account = accounts.activeAccount(2);
         Tokens refreshing = signIn(account);
         Tokens leaving = signIn(account);
-        var docker = REDIS.getDockerClient();
-        docker.pauseContainerCmd(REDIS.getContainerId()).exec();
-        try {
+        whileRedisIsPaused(() -> {
             assertUnavailable(session(refreshing.access()));
             assertUnavailable(refresh(refreshing.refresh()));
             assertUnavailable(logout(leaving.refresh()));
             assertThat(login(account.email(), AccountFixtures.PASSWORD).getStatusCode()).isEqualTo(HttpStatus.OK);
-        } finally {
-            docker.unpauseContainerCmd(REDIS.getContainerId()).exec();
-        }
+        });
 
         assertInvalidSession(refresh(leaving.refresh()));
         assertThat(logout(leaving.refresh()).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
@@ -282,6 +306,32 @@ class SessionFlowTest {
         }
         assertInvalidSession(rest.getForEntity("/api/v1/auth/session", JsonNode.class));
         assertThat(session(tokens.access()).getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{}", "{\"alg\":\"none\"}", "{\"alg\":\"none\",\"enc\":\"A256GCM\"}", "{\"alg\":\"dir\"}", "{\"alg\":\"HS256\"}",
+            "{\"alg\":\"dir\",\"enc\":\"A128GCM\"}", "[]", "null", "not json"})
+    void unreadableTokenHeadersAreRejectedAsInvalidSessions(String header) {
+        String[] parts = signIn(accounts.activeAccount(1)).refresh().split("\\.", -1);
+        parts[0] = Base64.getUrlEncoder().withoutPadding().encodeToString(header.getBytes(StandardCharsets.UTF_8));
+        String token = String.join(".", parts);
+        assertInvalidSession(session(token));
+        assertInvalidSession(refresh(token));
+        assertInvalidSession(logout(token));
+    }
+
+    @Test
+    void unsupportedAcceptHeaderIsRefusedBeforeASessionIsSaved() {
+        Account account = accounts.activeAccount(1);
+        for (String password : List.of(AccountFixtures.PASSWORD, "Wrong7!")) {
+            var headers = new HttpHeaders();
+            headers.setAccept(List.of(MediaType.APPLICATION_XML));
+            var body = Map.of("identifier", account.email(), "password", password);
+            var response = rest.exchange("/api/v1/auth/login", HttpMethod.POST, new HttpEntity<>(body, headers), String.class);
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_ACCEPTABLE);
+        }
+        assertThat(count(account, "SELECT count(*) FROM app_session WHERE account_id = ?")).isZero();
     }
 
     @Test
@@ -307,6 +357,16 @@ class SessionFlowTest {
         assertUnavailable(refresh(tokens.refresh()));
         account.shard().update("UPDATE shard_account_guard SET mode = 'SERVING' WHERE account_id = ?", account.id());
         assertThat(refresh(tokens.refresh()).getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    private static void whileRedisIsPaused(Runnable checks) {
+        var docker = REDIS.getDockerClient();
+        docker.pauseContainerCmd(REDIS.getContainerId()).exec();
+        try {
+            checks.run();
+        } finally {
+            docker.unpauseContainerCmd(REDIS.getContainerId()).exec();
+        }
     }
 
     private record Tokens(String access, String refresh) {}

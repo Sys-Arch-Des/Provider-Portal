@@ -16,6 +16,7 @@ import com.roomscanner.pp.account.SessionTokens.Refresh;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -63,8 +64,15 @@ final class SessionService {
 
     IssuedTokens refresh(String refreshToken) {
         Refresh credential = tokens.readRefresh(refreshToken).orElseThrow(SessionFailures::invalidSession);
-        return shards.on(destination(credential.accountId()), shard -> rotate(shard, credential))
-                .orElseThrow(SessionFailures::invalidSession);
+        Rotation rotation = shards.on(destination(credential.accountId()), shard -> rotate(shard, credential));
+        return switch (rotation) {
+            case Rotated rotated -> rotated.issued();
+            case Reused reused -> {
+                markReusedSession(credential.sessionId(), reused.latestAccessExpiry());
+                throw SessionFailures.invalidSession();
+            }
+            case Refused ignored -> throw SessionFailures.invalidSession();
+        };
     }
 
     void logout(String refreshToken) {
@@ -102,15 +110,14 @@ final class SessionService {
         return issued;
     }
 
-    private Optional<IssuedTokens> rotate(JdbcTemplate shard, Refresh credential) {
+    private Rotation rotate(JdbcTemplate shard, Refresh credential) {
         SavedSession session = lockSession(shard, credential).orElse(null);
-        if (session == null || session.revoked()) return Optional.empty();
+        if (session == null || session.revoked()) return new Refused();
         if (!RegistrationSecrets.matches(session.refreshHash(), credential.tokenId().toString())) {
             // Only an earlier token of this session can get here. Someone holds a copy, so end the session for both.
             log.warn("Rotated refresh token was reused. Ending session {}", credential.sessionId());
-            revocations.revokeSession(credential.sessionId(), session.latestAccessExpiresAt());
             saveRevocation(shard, credential.sessionId());
-            return Optional.empty();
+            return new Reused(session.latestAccessExpiresAt());
         }
 
         Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
@@ -121,7 +128,16 @@ final class SessionService {
                 """, hash(issued.refresh()), Timestamp.from(issued.access().expiresAt()), credential.sessionId());
         // Written before the commit. If Redis is unavailable, the rotation rolls back and the refresh token still works.
         revocations.revokeAccess(credential.accessTokenId(), session.latestAccessExpiresAt());
-        return Optional.of(issued);
+        return new Rotated(issued);
+    }
+
+    private void markReusedSession(UUID sessionId, Instant latestAccessExpiry) {
+        try {
+            revocations.revokeSession(sessionId, latestAccessExpiry);
+        } catch (DataAccessException e) {
+            // The saved revocation already ends the session, and the old token may never be sent again to retry this.
+            log.warn("Could not write the revocation marker for session {}. Its saved revocation still applies", sessionId);
+        }
     }
 
     private IssuedTokens issue(UUID sessionId, UUID accountId, String role, Instant now, Instant refreshDeadline) {
@@ -173,6 +189,14 @@ final class SessionService {
     }
 
     record IssuedTokens(Access access, String accessToken, Refresh refresh, String refreshToken) {}
+
+    private sealed interface Rotation permits Rotated, Reused, Refused {}
+
+    private record Rotated(IssuedTokens issued) implements Rotation {}
+
+    private record Reused(Instant latestAccessExpiry) implements Rotation {}
+
+    private record Refused() implements Rotation {}
 
     private record SavedSession(String role, boolean serving, String refreshHash, boolean revoked,
                                 Instant latestAccessExpiresAt) {}

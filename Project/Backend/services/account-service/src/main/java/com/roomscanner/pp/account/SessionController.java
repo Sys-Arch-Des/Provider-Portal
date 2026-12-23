@@ -14,6 +14,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.transaction.TransactionException;
@@ -26,7 +27,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/v1/auth")
+@RequestMapping(path = "/api/v1/auth", produces = MediaType.APPLICATION_JSON_VALUE)
 final class SessionController {
     private static final String BEARER = "Bearer ";
     private final SessionService sessions;
@@ -66,7 +67,7 @@ final class SessionController {
 
     @ExceptionHandler(RegistrationFailure.class)
     ResponseEntity<ErrorEnvelope> failure(RegistrationFailure failure) {
-        return noStore(failure.status).body(new ErrorEnvelope(new ApiError(failure.code, failure.getMessage(),
+        return noStore(failure.status).contentType(MediaType.APPLICATION_JSON).body(new ErrorEnvelope(new ApiError(failure.code, failure.getMessage(),
                 failure.status == HttpStatus.SERVICE_UNAVAILABLE, failure.fieldErrors)));
     }
 
