@@ -34,7 +34,7 @@ public class HoldExpiry {
     }
 
     @Scheduled(fixedDelayString = "${booking.expiry.delay:PT10S}", initialDelayString = "${booking.expiry.delay:PT10S}")
-    void sweep() {
+    public void sweep() {
         for (var id : databases.shardIds()) {
             try {
                 var shard = databases.shard(id);

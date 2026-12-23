@@ -44,8 +44,8 @@ final class OrderService {
     private static final BigDecimal MAX_FX_RATE = new BigDecimal("9999999999"); // payment.fx_rate is numeric(20, 10)
 
     /**
-     * Turns the hold into a booking (#144). Runs in the decision's shard transaction, with the quote locked and still
-     * held. It must write the booking, the payment and the {@code ACCEPTED} row of {@code order_decision}.
+     * Turns the hold into a booking, see {@link ReservationWriter}. Runs in the decision's shard transaction, with the
+     * quote locked and still held. It must write the booking, the payment and the {@code ACCEPTED} row of {@code order_decision}.
      */
     interface BookingWriter {
         void accept(JdbcTemplate shard, OrderRequest order, Bound route);
@@ -107,7 +107,7 @@ final class OrderService {
             return unavailable();
         }
         JdbcTemplate shard = databases.shard(route.shard());
-        return Reply.ok(tx.execute(status -> {
+        OrderReply reply = tx.execute(status -> {
             // Two attempts of one order wait for each other here; the second reads the first one's decision.
             shard.queryForObject("SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))",
                     Object.class, "PP-04/" + order.platformId(), order.orderId());
@@ -125,8 +125,14 @@ final class OrderService {
             if (decision == null) {
                 throw new DataRetrievalFailureException("Missing decision after the write");
             }
+            if (decision instanceof OrderReply.Accepted accepted) {
+                // The directory is another database, so it goes last and before the commit: no booking exists without
+                // its locator. If the commit then fails, the locator points to no booking, which harms nothing.
+                directory.recordBooking(UUID.fromString(accepted.bookingId()), route);
+            }
             return decision;
-        }));
+        });
+        return Reply.ok(reply);
     }
 
     /** Contract §4.5 steps 2 to 4. Returns null when the order can become a booking; the quote is then locked. */
