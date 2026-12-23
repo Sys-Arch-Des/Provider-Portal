@@ -1,5 +1,6 @@
 // Shared by the account tests.
 import type { ReactNode } from 'react';
+import { ToastProvider } from '../../components/common/Toast';
 import { AccountServiceProvider } from './services/AccountServiceContext';
 import type { AccountService } from './services/accountService';
 import type { RegistrationForm } from './registration';
@@ -16,6 +17,6 @@ export const validForm: RegistrationForm = {
 
 export function withService(service: AccountService) {
   return function Wrapper({ children }: { children: ReactNode }) {
-    return <AccountServiceProvider service={service}>{children}</AccountServiceProvider>;
+    return <AccountServiceProvider service={service}><ToastProvider>{children}</ToastProvider></AccountServiceProvider>;
   };
 }

@@ -49,14 +49,13 @@ export function validateRegistration(form: RegistrationForm): RegistrationErrors
     errors.email = 'Enter a valid email address.';
   }
   if (!isPhone(phone)) {
-    errors.phone = 'Enter a phone number with its calling code, for example +84 905 123 456.';
+    errors.phone = 'Start with the country code, then up to 12 digits, like +84 905 123 456.';
   }
   if (form.password.length > 256 || getPasswordRules(form.password).some(({ met }) => !met)) {
     errors.password = 'Meet the password requirements.';
   }
-  if (!form.confirmPassword || form.confirmPassword !== form.password) {
-    errors.confirmPassword = 'Enter the same password again.';
-  }
+  if (!form.confirmPassword) errors.confirmPassword = 'Repeat the password.';
+  else if (form.confirmPassword !== form.password) errors.confirmPassword = 'The two passwords don’t match.';
   return errors;
 }
 

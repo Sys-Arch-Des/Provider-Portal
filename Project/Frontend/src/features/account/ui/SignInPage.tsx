@@ -2,18 +2,31 @@
 import { Link } from 'react-router';
 import { Button } from '../../../components/common/Button';
 import { TextField } from '../../../components/common/TextField';
+import { useToast } from '../../../components/common/Toast';
 import { AccountScreen } from './AccountScreen';
+import { GoogleButton } from './GoogleButton';
 
 export function SignInPage() {
+  const toast = useToast();
+
   return (
-    <AccountScreen title="Sign in to your property" description="Use the email address or phone number you registered with.">
+    <AccountScreen title="Sign in to your property">
       <div className="account-form">
-        <TextField label="Email address or phone number" autoComplete="username" />
+        <TextField label="Email or phone" autoComplete="username" />
         <TextField label="Password" type="password" autoComplete="current-password" />
-        <Button variant="primary" disabled>Sign in</Button>
-        <p className="account-footer">Sign-in is not available yet.</p>
+        <Button variant="link" className="account-forgot"
+          onClick={() => toast.show({ message: 'Resetting a password is not available yet.', tone: 'info' })}>
+          Forgot it?
+        </Button>
+        <div className="account-actions">
+          <Button variant="primary" disabled>Sign in</Button>
+        </div>
       </div>
-      <p className="account-footer">New to RoomScanner? <Link to="/register">Register your property</Link></p>
+      <p className="account-or">or</p>
+      <div className="account-actions">
+        <GoogleButton label="Continue with Google" />
+      </div>
+      <p className="account-text">New to RoomScanner? <Link to="/register">Register your property</Link></p>
     </AccountScreen>
   );
 }

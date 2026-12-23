@@ -29,10 +29,10 @@ const click = (name: string) => userEvent.click(screen.getByRole('button', { nam
 async function register() {
   const user = userEvent.setup();
   await user.type(screen.getByLabelText('Company name'), validForm.companyName);
-  await user.type(screen.getByLabelText('Business address'), validForm.address);
+  await user.type(screen.getByLabelText('Address'), validForm.address);
   await user.selectOptions(screen.getByLabelText('Country of residence'), validForm.countryOfResidence);
-  await user.type(screen.getByLabelText('Email address'), validForm.email);
-  await user.type(screen.getByLabelText('Phone number'), validForm.phone);
+  await user.type(screen.getByLabelText('Email'), validForm.email);
+  await user.type(screen.getByLabelText('Phone'), validForm.phone);
   await user.type(screen.getByLabelText('Password', { exact: true }), validForm.password);
   await user.type(screen.getByLabelText('Repeat password'), validForm.confirmPassword);
   await user.click(screen.getByRole('button', { name: 'Create account' }));
@@ -48,7 +48,7 @@ describe('account pages with the mock', () => {
     await screen.findByRole('button', { name: 'Turn on account' });
     await click('Turn on account');
     expect(document.activeElement).toBe(await heading('Your account is on'));
-    await userEvent.click(screen.getByRole('link', { name: 'Go to sign in' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Sign in' }));
 
     expect(router.state.location.pathname).toBe('/sign-in');
     expect(await heading('Sign in to your property')).toBeTruthy();
@@ -106,10 +106,10 @@ describe('register page', () => {
     await register();
     await heading('Turn on your account');
 
-    await click('Go back');
+    await click('Wrong email? Go back');
 
     expect(document.activeElement).toBe(await heading('Register your property'));
-    expect(screen.getByLabelText<HTMLInputElement>('Email address').value).toBe(validForm.email);
+    expect(screen.getByLabelText<HTMLInputElement>('Email').value).toBe(validForm.email);
     expect(screen.getByLabelText<HTMLInputElement>('Password', { exact: true }).value).toBe('');
   });
 });

@@ -9,7 +9,9 @@ import { useMockActivationLink } from '../hooks/useMockActivationLink';
 import { useRegisterForm, type SubmittedRegistration } from '../hooks/useRegisterForm';
 import { useResendActivation } from '../hooks/useResendActivation';
 import { residenceCountries, type RegistrationField } from '../registration';
+import { AccountIsOn } from './AccountIsOn';
 import { AccountScreen } from './AccountScreen';
+import { GoogleButton } from './GoogleButton';
 
 export function RegisterPage() {
   const { values, errors, error, busy, submitted, rejections, change, submit, goBack } = useRegisterForm();
@@ -39,31 +41,35 @@ export function RegisterPage() {
 
   return (
     <AccountScreen wide title="Register your property" focusTitle={cameBack}
-      description="Create a provider account with your business details.">
+      description="One account for the whole property. Your front desk signs in with it.">
       <form ref={formRef} className="account-form" noValidate onSubmit={(event) => {
         event.preventDefault();
         void submit();
       }}>
-        {error && <p className="account-feedback account-feedback--error" role="alert">{error}</p>}
+        {error && <p className="account-error" role="alert">{error}</p>}
         <div className="account-grid">
           <TextField {...field('companyName')} label="Company name" autoComplete="organization" />
+          <TextField {...field('email')} label="Email" type="email" autoComplete="email" />
+          <TextField {...field('phone')} label="Phone" type="tel" autoComplete="tel" placeholder="+84 905 123 456" />
           <SelectField {...field('countryOfResidence')} label="Country of residence" options={residenceCountries}
             placeholder="Select a country" />
-          <TextField {...field('address')} className="account-grid__wide" label="Business address"
-            autoComplete="street-address" />
-          <TextField {...field('email')} label="Email address" type="email" autoComplete="email" />
-          <TextField {...field('phone')} label="Phone number" type="tel" autoComplete="tel"
-            placeholder="+84 905 123 456" />
-          <TextField {...field('password')} label="Password" type="password" autoComplete="new-password"
-            description={<PasswordRule password={values.password} />} />
+          <TextField {...field('address')} label="Address" autoComplete="street-address" />
+          <TextField {...field('password')} label="Password" type="password" autoComplete="new-password" />
           <TextField {...field('confirmPassword')} label="Repeat password" type="password" autoComplete="new-password" />
         </div>
-        {/* aria-disabled instead of Button's busy (which sets disabled), so focus stays on the button while sending. */}
-        <Button type="submit" variant="primary" aria-busy={busy || undefined} aria-disabled={busy || undefined}>
-          {busy ? 'Creating account…' : 'Create account'}
-        </Button>
+        <PasswordRule password={values.password} />
+        <div className="account-actions account-actions--row">
+          {/* aria-disabled instead of Button's busy (which sets disabled), so focus stays on the button while sending. */}
+          <Button type="submit" variant="primary" aria-busy={busy || undefined} aria-disabled={busy || undefined}>
+            {busy ? 'Creating account…' : 'Create account'}
+          </Button>
+          <GoogleButton label="Register with Google" />
+        </div>
       </form>
-      <p className="account-footer">Already have an account? <Link to="/sign-in">Sign in</Link></p>
+      <p className="account-text">Already registered? <Link to="/sign-in">Sign in</Link></p>
+      <p className="account-note">
+        We’ll email you a link to turn your account on. <span className="account-wide-only">You can sign in once you’ve opened it.</span>
+      </p>
     </AccountScreen>
   );
 }
@@ -82,29 +88,21 @@ function TurnOnAccount({ registration, onBack }: { registration: SubmittedRegist
     else if (result) setSent(true);
   }
 
-  if (active) {
-    return (
-      <AccountScreen focusTitle title="Your account is on" description="Your provider account is ready to use.">
-        <Link className="ui-btn ui-btn--primary" to="/sign-in">Go to sign in</Link>
-      </AccountScreen>
-    );
-  }
+  if (active) return <AccountIsOn />;
 
   return (
     <AccountScreen focusTitle title="Turn on your account"
-      description={<>We sent a link to <strong>{email}</strong>. Open it within 24 hours to turn on your account.</>}>
+      description={<>We sent an activation link to {email}. Open it within 24 hours, then sign in with your email or phone.</>}>
+      {sent && <p className="account-note" role="status">A new activation email was sent.</p>}
+      {error && <p className="account-error" role="alert">{error}</p>}
       <div className="account-actions">
-        {sent && <p className="account-feedback" role="status">A new activation email was sent.</p>}
-        {error && <p className="account-feedback account-feedback--error" role="alert">{error}</p>}
         <Link className="ui-btn ui-btn--primary" to="/sign-in">I’ve opened the link</Link>
         <Button aria-busy={busy || undefined} aria-disabled={busy || undefined} onClick={() => void resend()}>
           Send it again
         </Button>
-        {mockLink && <Link to={mockLink}>Open mock activation link</Link>}
       </div>
-      <p className="account-footer">
-        Wrong email? <Button variant="link" onClick={onBack}>Go back</Button>
-      </p>
+      <Button variant="link" onClick={onBack}>Wrong email? Go back</Button>
+      {mockLink && <Link to={mockLink}>Open mock activation link</Link>}
     </AccountScreen>
   );
 }

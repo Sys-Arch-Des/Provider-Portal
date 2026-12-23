@@ -2,7 +2,9 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 
 export interface AccountScreenProps {
   title: string;
-  description: ReactNode;
+  description?: ReactNode;
+  /** Above the title. */
+  icon?: ReactNode;
   /** Wider column, for the two-column form. */
   wide?: boolean;
   /** Set when this screen replaces another one without a page load: focus moves to its title, so it is read out. */
@@ -10,7 +12,7 @@ export interface AccountScreenProps {
   children?: ReactNode;
 }
 
-export function AccountScreen({ title, description, wide, focusTitle, children }: AccountScreenProps) {
+export function AccountScreen({ title, description, icon, wide, focusTitle, children }: AccountScreenProps) {
   const titleId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
 
@@ -20,10 +22,9 @@ export function AccountScreen({ title, description, wide, focusTitle, children }
 
   return (
     <section className={wide ? 'account-screen account-screen--wide' : 'account-screen'} aria-labelledby={titleId}>
-      <div className="account-intro">
-        <h1 id={titleId} ref={titleRef} tabIndex={-1} className="ui-page__title">{title}</h1>
-        <p>{description}</p>
-      </div>
+      {icon}
+      <h1 id={titleId} ref={titleRef} tabIndex={-1} className="account-title">{title}</h1>
+      {description && <p className="account-text">{description}</p>}
       {children}
     </section>
   );

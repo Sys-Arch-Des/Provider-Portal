@@ -7,16 +7,14 @@ export function AccountLayout() {
   return (
     <div className="account-shell">
       <div className="account-side">
-        <header className="account-header">
-          <Link className="ui-header__brand" to="/sign-in">
-            RoomScanner <span>for providers</span>
-          </Link>
+        <header>
+          <Link className="account-brand" to="/sign-in">RoomScanner <span>Partner</span></Link>
         </header>
         <main className="account-main">
           <Outlet />
         </main>
       </div>
-      {/* Decorative. Placeholder colours until the photo is exported from Figma. */}
+      {/* Decorative. Figma has no photo yet either: the frame is this colour with "replace with photo" on it. */}
       <div className="account-photo" aria-hidden="true" />
       <ScrollRestoration />
     </div>
