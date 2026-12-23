@@ -1,0 +1,98 @@
+/* Page-specific styles for Reviews (Figma "2.7 Reviews" 11:999; phones: "M · 2.7 Reviews" 68:1816).
+ *   >= 1024px   scores column (400) + feedback, 72 apart
+ *   <= 1023px   one column: scores, what guests ticked, latest reviews
+ *   <= 767px    phone sizes: smaller score, ink topic bars, ticks in a white panel, one review
+ */
+.rv-page { font-family: var(--pp-font-text); }
+.rv-layout { display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 72px; align-items: start; }
+.rv-loading { margin: 20px 0 0; color: var(--pp-ink-soft); }
+/* The empty and error states sit 20 under the title, as in the phone frames. */
+.rv-page .ui-empty { margin-top: 20px; }
+/* Figma "Style E/Button" secondary: 44 high, padding 0 20, Inter 600. */
+.rv-page .rv-action { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 44px; padding: 0 20px; font-weight: 600; }
+
+/* Scores (Figma frame "Scores" 11:1021): gap 12. */
+.rv-scores { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.rv-score { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin: 0; }
+/* Figma "Style E/Big date": Funnel Display 72/0.9, -4 %. */
+.rv-score__value { font-family: var(--pp-font-display); font-size: 72px; line-height: 0.9; letter-spacing: -0.04em; font-weight: 500; color: var(--pp-ink); }
+.rv-score__text { font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--e-body, var(--pp-text)); }
+/* Figma "Style E/Label": 13/1.3, 500. */
+.rv-label { margin: 0; font-size: var(--e-type-label-size); line-height: var(--e-type-label-line); font-weight: 500; color: var(--pp-ink); }
+
+/* Figma "Style E/Bar row" 4:104: label 100 · track (8 high, soft, radius 4) · value 36, gap 12. Topic bars use Main. */
+.rv-bars { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.rv-bar { display: flex; align-items: center; gap: 12px; font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-ink); }
+.rv-bar__label { flex: none; width: 100px; }
+.rv-bar__track { position: relative; flex: 1; min-width: 1px; height: 8px; overflow: hidden; border-radius: 4px; background: var(--e-soft); }
+.rv-bar__fill { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--e-main); }
+.rv-bar__value { flex: none; width: 36px; text-align: right; }
+.rv-note { margin: 0; font-size: var(--e-type-caption-size); line-height: var(--e-type-caption-line); color: var(--pp-ink-soft); }
+
+/* Feedback (Figma frame "Feedback" 11:1068): gap 12. */
+.rv-feedback { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+/* One block per topic (Figma "Ticks head" + "Tick" rows): the topic title, then each star group CP sent, with its
+ * answers on 1 px ruled rows (padding 10 0): the answer on the left, CP's share (semibold) and count on the right. */
+.rv-ticks { display: flex; flex-direction: column; }
+.rv-ticks + .rv-ticks { margin-top: 16px; }
+.rv-ticks__title { margin: 0; font-size: var(--e-type-body-size); line-height: 1.4; font-weight: 600; color: var(--pp-ink); }
+.rv-ticks__group { display: flex; flex-direction: column; }
+.rv-ticks__group-title { margin: 8px 0 10px; font-size: var(--e-type-body-sm-size); line-height: 1.4; font-weight: 400; color: var(--pp-ink-soft); }
+.rv-ticks__list { margin: 0; padding: 0; list-style: none; }
+.rv-ticks__none {
+  margin: 0; padding: 10px 0; border-top: 1px solid var(--pp-border-subtle);
+  font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-ink-soft);
+}
+.rv-tick {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 10px 0;
+  border-top: 1px solid var(--pp-border-subtle); font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--pp-ink);
+}
+.rv-tick__label { min-width: 0; overflow-wrap: anywhere; }
+.rv-tick__sep { display: none; }
+.rv-tick__share { flex: none; line-height: 1.4; color: var(--pp-ink-soft); white-space: nowrap; }
+.rv-tick__share strong { font-weight: 600; color: var(--pp-ink); }
+
+/* Latest reviews: head 16 above, then review cards. */
+.rv-latest { display: flex; flex-direction: column; gap: 12px; padding-top: 16px; }
+.rv-feedback > .rv-latest:first-child { padding-top: 0; }
+.rv-latest__title { margin: 0; font-size: var(--e-type-body-size); line-height: 1.4; font-weight: 600; color: var(--pp-ink); }
+.rv-latest__note { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin: 0; padding: 14px 0; border-top: 1px solid var(--pp-border-subtle); color: var(--pp-ink-soft); }
+.rv-latest__note p { margin: 0; }
+
+/* Figma "Style E/Review card" 4:97: 1 px line on top, padding 14 0, gap 6. */
+.rv-review { display: flex; flex-direction: column; gap: 6px; padding: 14px 0; border-top: 1px solid var(--pp-border-subtle); overflow-wrap: anywhere; }
+.rv-review__head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.rv-review__name, .rv-review__score { margin: 0; font-size: var(--e-type-body-size); line-height: 1.4; font-weight: 600; color: var(--pp-ink); }
+.rv-review__score { flex: none; }
+.rv-review__meta { margin: 0; font-size: var(--e-type-caption-size); line-height: var(--e-type-caption-line); color: var(--pp-ink-soft); }
+.rv-review__text { margin: 0; font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--e-body, var(--pp-text)); }
+
+@media (max-width: 1023px) {
+  .rv-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+}
+
+/* Phone frame "M · 2.7 Reviews": content gap 16, score 32 (Figma "Style E/Figure"), body-small 14 for the score line
+ * and the note, topic bars in ink, the ticks in a white panel (padding 16, gap 10) as "“answer” · 64%", one review. */
+@media (max-width: 767px) {
+  .rv-scores, .rv-feedback { gap: 16px; }
+  .rv-score { gap: 8px; }
+  .rv-score__value { font-size: 32px; line-height: 1; letter-spacing: -0.01em; }
+  .rv-score__text, .rv-note { font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-ink-soft); }
+  .rv-label { font-size: var(--e-type-body-size); line-height: 1.4; font-weight: 600; }
+  .rv-bars { gap: 8px; }
+  .rv-bar__fill { background: var(--pp-ink); }
+
+  .rv-ticks { gap: 10px; padding: 16px; background: var(--pp-surface); border: 1px solid var(--pp-border-subtle); }
+  .rv-ticks + .rv-ticks { margin-top: 0; }
+  .rv-ticks__group { gap: 10px; }
+  .rv-ticks__group + .rv-ticks__group { margin-top: 6px; }
+  .rv-ticks__group-title { margin: 0; }
+  .rv-ticks__list { display: flex; flex-direction: column; gap: 10px; }
+  .rv-ticks__none { padding: 0; border-top: 0; }
+  .rv-tick { display: block; padding: 0; border-top: 0; color: var(--e-body, var(--pp-text)); }
+  .rv-tick__sep { display: inline; }
+  .rv-tick__share, .rv-tick__share strong { font-weight: 400; color: inherit; white-space: normal; }
+
+  .rv-latest { gap: 16px; padding-top: 0; }
+  .rv-latest .rv-review ~ .rv-review { display: none; }
+}

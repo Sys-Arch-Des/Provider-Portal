@@ -34,7 +34,7 @@ final class QuoteHoldWriter {
                             + "/" + request.checkIn() + "/" + request.checkOut());
             releasePrevious(room, request);
             HoldInventory.reserve(shard, branch, room, request.checkIn(), request.checkOut(), request.quantity());
-            Hold hold = insertQuote(branch, room, request, subtotal(room, request), discount);
+            Hold hold = insertQuote(branch, room, request, subtotal(room, request, discount), discount);
             int recorded = shard.update("""
                     INSERT INTO quote_hold_night (quote_id, room_id, stay_date, quantity)
                     SELECT ?, room_id, stay_date, ? FROM room_inventory_day
@@ -48,10 +48,14 @@ final class QuoteHoldWriter {
     }
 
     /** The price of every room for every night. The reservation locked the snapshot, so it is the version just sold. */
-    private Subtotal subtotal(UUID room, QuoteRequest r) {
+    private Subtotal subtotal(UUID room, QuoteRequest r, QuoteDiscount discount) {
         long roomNights = ChronoUnit.DAYS.between(r.checkIn(), r.checkOut()) * r.quantity();
-        return shard.queryForObject("SELECT price_amount, currency FROM room_snapshot WHERE room_id = ?", (rs, i) ->
-                new Subtotal(Math.multiplyExact(rs.getLong("price_amount"), roomNights), rs.getString("currency")), room);
+        return shard.queryForObject("SELECT price_amount, currency, provider_id FROM room_snapshot WHERE room_id = ?", (rs, i) -> {
+            if (discount.providerId() != null && !discount.providerId().equals(rs.getObject("provider_id", UUID.class))) {
+                throw new QuoteUnavailable("the room changed provider during the discount lookup");
+            }
+            return new Subtotal(Math.multiplyExact(rs.getLong("price_amount"), roomNights), rs.getString("currency"));
+        }, room);
     }
 
     private Hold insertQuote(UUID branch, UUID room, QuoteRequest r, Subtotal subtotal, QuoteDiscount discount) {

@@ -81,3 +81,13 @@ Run the module's tests from `Project/Backend` with Java 21 and Docker. The tests
 ```sh
 ./mvnw -B -pl services/account-service -am verify
 ```
+
+## Local credential lookup
+
+Registration and the internal `CredentialLookup` service share email and phone validation and canonicalization. They strip surrounding whitespace, lowercase email with the root locale, and preserve the full international phone number. Both use the same configured shard registry and Spring Security PBKDF2 encoder. The encoder retains the stored hash format from #120.
+
+`LoginRouteResolver` accepts a canonical identifier and returns one account ID and configured destination, or an empty result. The directory resolver requires a current identifier and placed account. Redis email routing can wrap the directory lookup through the same interface.
+
+The selected shard checks identifier ownership, the serving guard and active local account state. Each valid attempt that reaches a credential outcome makes one password comparison. Eligible accounts use their stored hash. Generic rejections use a dummy hash. A checked wrong password for an eligible account carries its internal route for account-level lockout in #159.
+
+A fenced account or stale route returns a generic rejection without attributing a password failure. This preserves the one-shard boundary and keeps account state out of the credential result. Storage errors propagate separately as availability failures. The account move and availability policies are tracked in [#153](https://github.com/Sys-Arch-Des/Provider-Portal/issues/153) and [#165](https://github.com/Sys-Arch-Des/Provider-Portal/issues/165). HTTP and session handling are downstream of this component. See [credential lookup #158](https://github.com/Sys-Arch-Des/Provider-Portal/issues/158) and [Redis email routing #164](https://github.com/Sys-Arch-Des/Provider-Portal/issues/164).
