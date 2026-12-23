@@ -22,6 +22,6 @@ class QuoteDiscountTest {
             "999, 33.33, 333",    // 332.9667
             "9007199254740993, 90, 8106479329266894"}) // 2^53 + 1 is not exact in a double
     void roundsUpOnceInExactDecimals(long subtotal, BigDecimal percent, long expected) {
-        assertThat(new QuoteDiscount(Tier.PREMIUM, UUID.randomUUID(), percent).amountOff(subtotal)).isEqualTo(expected);
+        assertThat(new QuoteDiscount(Tier.PREMIUM, UUID.randomUUID(), UUID.randomUUID(), percent).amountOff(subtotal)).isEqualTo(expected);
     }
 }

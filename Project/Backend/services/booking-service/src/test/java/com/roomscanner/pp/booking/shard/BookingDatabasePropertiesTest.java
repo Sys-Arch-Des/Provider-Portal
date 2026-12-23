@@ -39,17 +39,19 @@ class BookingDatabasePropertiesTest {
     }
 
     @Test
-    void thePoolDefaultsToFiveConnectionsAndAFiveSecondWait() {
+    void thePoolDefaultsToFiveConnectionsAndShortWaits() {
         BookingDatabaseProperties properties = new BookingDatabaseProperties(DIRECTORY, List.of(shard(1)));
 
         assertThat(properties.pool().maxSize()).isEqualTo(5);
-        assertThat(properties.pool().connectionTimeout()).isEqualTo(Duration.ofSeconds(5));
+        assertThat(properties.pool().connectionTimeout()).isEqualTo(Duration.ofSeconds(1));
+        assertThat(properties.pool().socketTimeout()).isEqualTo(Duration.ofSeconds(2));
     }
 
     @Test
     void anEmptyPoolOrATooShortWaitIsRejected() {
-        assertThatThrownBy(() -> new Pool(0, Duration.ofSeconds(5))).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new Pool(5, Duration.ofMillis(100))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new Pool(0, Duration.ofSeconds(1), Duration.ofSeconds(2))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new Pool(5, Duration.ofMillis(100), Duration.ofSeconds(2))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new Pool(5, Duration.ofSeconds(1), Duration.ofMillis(900))).isInstanceOf(IllegalArgumentException.class);
     }
 
     private static ShardConnection shard(int id) {

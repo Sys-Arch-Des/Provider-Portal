@@ -165,7 +165,24 @@ class RatingStatsClientTest {
                 {"providerId": "%s", "overall": {"average": "not a number", "count": 10}}
                 """.formatted(provider));
 
-        assertThat(await(result)).isInstanceOf(RatingStatsResult.Unavailable.class);
+        assertThat(await(result)).isInstanceOfSatisfying(RatingStatsResult.Unavailable.class,
+                unavailable -> assertThat(unavailable.attempts()).isOne());
+    }
+
+    @Test
+    void aReplyThatDoesNotFitTheSchemaKeepsTheAttemptsSent() throws Exception {
+        // M2-38c: the request log must show the real attempt, not 1, when the reply to the resend does not fit.
+        CompletableFuture<RatingStatsResult> result = client.fetch(provider);
+        nextSend();
+        Sent resend = nextSend(); // no reply to the first attempt within 300 ms
+
+        replyWithData(resend, """
+                {"providerId": "%s", "overall": {"average": "not a number", "count": 10}}
+                """.formatted(provider));
+
+        assertThat(codec.decode(resend.json()).attempt()).isEqualTo(2);
+        assertThat(await(result)).isInstanceOfSatisfying(RatingStatsResult.Unavailable.class,
+                unavailable -> assertThat(unavailable.attempts()).isEqualTo(2));
     }
 
     @Test

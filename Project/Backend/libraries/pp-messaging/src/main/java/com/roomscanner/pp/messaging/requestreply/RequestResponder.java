@@ -11,6 +11,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,9 +48,22 @@ public final class RequestResponder {
         this.codec = codec;
     }
 
-    /** Answers {@code operation}'s requests with {@code handler}. One handler per request type. */
+    /** Answers {@code operation}'s requests with {@code handler}, one at a time. One handler per request type. */
     public RequestResponder on(KafkaOperation operation, Handler handler) {
-        Registered previous = handlers.putIfAbsent(operation.requestType(), new Registered(operation, handler));
+        return on(operation, handler, Runnable::run);
+    }
+
+    /**
+     * For a handler that waits for another system: it runs on {@code executor}, so the listener goes on with the next
+     * request. Give the executor a limit; when it refuses a request, the asker gets a retryable
+     * {@code TEMPORARILY_UNAVAILABLE} at once.
+     *
+     * <p>Requests may then run at the same time and in any order, also two attempts of one request. The listener may
+     * commit a request before it is answered, so one that is lost when the service stops comes back only when the
+     * asker resends it (D1).
+     */
+    public RequestResponder on(KafkaOperation operation, Handler handler, Executor executor) {
+        Registered previous = handlers.putIfAbsent(operation.requestType(), new Registered(operation, handler, executor));
         if (previous != null) {
             throw new IllegalStateException("A handler for " + operation.requestType() + " is already registered");
         }
@@ -79,8 +94,22 @@ public final class RequestResponder {
             log.warn("Dropped a request of unsupported type {} (correlationId {})", request.type(), request.correlationId());
             return CompletableFuture.completedFuture(null);
         }
-        String replyJson = encodeReply(registered, request, answer(registered, request));
-        return sender.send(registered.operation().replyTopic(), key, replyJson);
+        try {
+            return CompletableFuture.supplyAsync(() -> answer(registered, request), registered.executor())
+                    .thenCompose(reply -> send(registered, key, request, reply));
+        } catch (RejectedExecutionException e) {
+            log.warn("The executor refused {} (correlationId {})", request.type(), request.correlationId());
+            return send(registered, key, request, Reply.failed(ErrorCode.TEMPORARILY_UNAVAILABLE, "Too busy. Try again."));
+        }
+    }
+
+    /** Never throws: the listener would redeliver the request and run the handler again. The asker resends it (D1). */
+    private CompletableFuture<Void> send(Registered registered, String key, MessageEnvelope<JsonNode> request, Reply<?> reply) {
+        try {
+            return sender.send(registered.operation().replyTopic(), key, encodeReply(registered, request, reply));
+        } catch (RuntimeException e) {
+            return CompletableFuture.failedFuture(e);
+        }
     }
 
     /**
@@ -106,6 +135,6 @@ public final class RequestResponder {
         }
     }
 
-    private record Registered(KafkaOperation operation, Handler handler) {
+    private record Registered(KafkaOperation operation, Handler handler, Executor executor) {
     }
 }

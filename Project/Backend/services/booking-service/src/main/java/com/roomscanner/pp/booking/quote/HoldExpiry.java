@@ -24,7 +24,7 @@ public class HoldExpiry {
     private final Clock clock;
 
     @Autowired
-    HoldExpiry(BookingDatabases databases) {
+    public HoldExpiry(BookingDatabases databases) {
         this(databases, Clock.systemUTC());
     }
 
