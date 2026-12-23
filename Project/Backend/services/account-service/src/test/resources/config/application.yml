@@ -1,0 +1,6 @@
+# Added to the main application.yml. Port 1 is closed, so a test uses Redis only when it starts its own container
+# and never saves routes in a Redis that a developer runs on localhost.
+account:
+  routing:
+    redis:
+      port: 1

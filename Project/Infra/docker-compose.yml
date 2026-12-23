@@ -130,6 +130,8 @@ services:
       ACCOUNT_DATABASE_SHARD2_URL: jdbc:postgresql://postgres:5432/account_shard_2
       ACCOUNT_DATABASE_SHARD2_USERNAME: ${ACCOUNT_DB_USER:-pp_account}
       ACCOUNT_DATABASE_SHARD2_PASSWORD: ${ACCOUNT_DB_PASSWORD:?set ACCOUNT_DB_PASSWORD in .env}
+      ACCOUNT_ROUTING_REDIS_HOST: redis
+      ACCOUNT_ROUTING_REDIS_PASSWORD: ${REDIS_PASSWORD}
       ACCOUNT_SMTP_HOST: ${ACCOUNT_SMTP_HOST:-mailhog}
       ACCOUNT_SMTP_PORT: ${ACCOUNT_SMTP_PORT:-1025}
       ACCOUNT_REGISTRATION_KEY: ${ACCOUNT_REGISTRATION_KEY:-}
@@ -140,6 +142,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      redis:
+        condition: service_started # Only a cache here. Sign-in reads the directory without it.
       postgres:
         condition: service_healthy
       mailhog:
