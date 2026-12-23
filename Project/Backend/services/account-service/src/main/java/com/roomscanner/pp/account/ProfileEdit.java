@@ -98,9 +98,11 @@ record ProfileEdit(String companyName, String phone, String countryOfResidence, 
             errors.add(new FieldError("phone", "Use 1 to 12 digits after the dialling code."));
             return null;
         }
-        String normalised = RegistrationForm.normalisePhone(code + number);
-        if (normalised == null) {
+        // The same canonical form as registration and sign-in, so a number typed with a 0 is the same number.
+        String normalised = AccountIdentifiers.normalizePhone(code + number);
+        if (!AccountIdentifiers.validPhone(normalised)) {
             errors.add(new FieldError("phone", "Enter a valid phone number for this dialling code."));
+            return null;
         }
         return normalised;
     }
