@@ -26,6 +26,58 @@ export function mockSummary(providerId = MOCK_PROVIDER_ID): RatingSummary {
   };
 }
 
+/**
+ * A full CP-02 reply: all three topics, each with answers for the three star groups (SRS 2.7), including a group
+ * nobody fell into yet (every answer at 0 guests and 0%).
+ */
+export function fullSummary(providerId = MOCK_PROVIDER_ID): RatingSummary {
+  const option = (topic: string, id: string, label: string, starGroup: string, count: number, percentage: number) => ({
+    optionId: `${topic}_${id}`, label, starGroup, count, percentage,
+  });
+  return {
+    providerId,
+    overall: { average: 4.6, count: 212 },
+    subcategories: {
+      SERVICE: {
+        average: 4.7,
+        count: 212,
+        presetOptions: [
+          option('SERVICE', 'QUICK', 'Staff sorted things out quickly', '4-5', 124, 64),
+          option('SERVICE', 'EASY_CHECKIN', 'Check-in was easy', '4-5', 80, 41),
+          option('SERVICE', 'SLOW_DESK', 'The front desk was slow', '3', 4, 40),
+          option('SERVICE', 'NO_HELP', 'Nobody helped with luggage', '3', 3, 30),
+          option('SERVICE', 'IGNORED', 'Requests were ignored', '1-2', 2, 25),
+          option('SERVICE', 'RUDE', 'Staff were rude', '1-2', 1, 12.5),
+        ],
+      },
+      FRIENDLINESS: {
+        average: 4.8,
+        count: 212,
+        presetOptions: [
+          option('FRIENDLINESS', 'WELCOMING', 'Everyone was welcoming', '4-5', 150, 75),
+          option('FRIENDLINESS', 'LOCAL_TIPS', 'Staff shared local tips', '4-5', 90, 45),
+          option('FRIENDLINESS', 'DISTANT', 'Staff seemed distant', '3', 2, 50),
+          option('FRIENDLINESS', 'BUSY', 'Staff were too busy to talk', '3', 1, 25),
+          option('FRIENDLINESS', 'UNFRIENDLY', 'Staff were unfriendly', '1-2', 0, 0),
+          option('FRIENDLINESS', 'IMPATIENT', 'Staff were impatient', '1-2', 0, 0),
+        ],
+      },
+      ROOM: {
+        average: 4.4,
+        count: 212,
+        presetOptions: [
+          option('ROOM', 'CLEAN', 'The room was spotless', '4-5', 110, 60),
+          option('ROOM', 'VIEW', 'Great view', '4-5', 70, 38.5),
+          option('ROOM', 'SMALL', 'Smaller than the photos', '3', 6, 50),
+          option('ROOM', 'NOISY', 'Noisy at night', '3', 5, 41.7),
+          option('ROOM', 'DIRTY', 'The room was not clean', '1-2', 3, 60),
+          option('ROOM', 'BROKEN', 'Something was broken', '1-2', 1, 20),
+        ],
+      },
+    },
+  };
+}
+
 export function emptySummary(providerId = MOCK_PROVIDER_ID): RatingSummary {
   const none = { average: null, count: 0, presetOptions: [] };
   return {

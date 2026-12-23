@@ -28,10 +28,21 @@ export function starGroupText(starGroup: string): string {
   return `${starGroup.replace('-', '–')} ${starGroup === '1' ? 'star' : 'stars'}`;
 }
 
+/** Heading of one star group's answers. A missing star group still shows its answers, under a plain heading. */
+export function starGroupHeading(starGroup: string): string {
+  return starGroup ? `Guests who gave ${starGroupText(starGroup)}` : 'All guests';
+}
+
+/** CP's count for one answer: "124 guests". */
+export function guestCountText(count: number): string {
+  return `${number(count)} ${count === 1 ? 'guest' : 'guests'}`;
+}
+
 /** Width of a score bar, as a share of 5 stars. */
 export function barShare(average: number | null): number {
   if (average === null) return 0;
-  return Math.min(100, Math.max(0, (average / 5) * 100));
+  const share = Math.min(100, Math.max(0, (average / 5) * 100));
+  return Math.round(share * 100) / 100; // 4.4 -> 88, not 88.00000000000001
 }
 
 export function reviewedOn(timestamp: string): string {
@@ -40,20 +51,31 @@ export function reviewedOn(timestamp: string): string {
 }
 
 export interface PresetGroup {
-  topic: Topic;
+  /** CP's star group, or '' when CP sent none. */
   starGroup: string;
   options: PresetOption[];
+  /** Every answer has 0 guests: nobody gave these stars yet, so the 0% rows are not shown. */
+  nobody: boolean;
 }
 
-/** CP's preset answers, one group per topic and star group, in the order CP sent them. */
-export function presetGroups(summary: RatingSummary): PresetGroup[] {
-  const groups: PresetGroup[] = [];
+export interface TopicPresets {
+  topic: Topic;
+  groups: PresetGroup[];
+}
+
+/** CP's preset answers, one entry per topic, each with its star groups in the order CP sent them. */
+export function presetTopics(summary: RatingSummary): TopicPresets[] {
+  const topics: TopicPresets[] = [];
   for (const topic of TOPICS) {
+    const groups: PresetGroup[] = [];
     for (const option of summary.subcategories[topic]?.presetOptions ?? []) {
-      const group = groups.find((g) => g.topic === topic && g.starGroup === option.starGroup);
+      const starGroup = typeof option.starGroup === 'string' ? option.starGroup : '';
+      const group = groups.find((g) => g.starGroup === starGroup);
       if (group) group.options.push(option);
-      else groups.push({ topic, starGroup: option.starGroup, options: [option] });
+      else groups.push({ starGroup, options: [option], nobody: false });
     }
+    for (const group of groups) group.nobody = group.options.every((o) => o.count === 0);
+    if (groups.length > 0) topics.push({ topic, groups });
   }
-  return groups;
+  return topics;
 }

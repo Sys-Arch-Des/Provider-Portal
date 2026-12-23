@@ -31,26 +31,33 @@
 
 /* Feedback (Figma frame "Feedback" 11:1068): gap 12. */
 .rv-feedback { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+/* One block per topic (Figma "Ticks head" + "Tick" rows): the topic title, then each star group CP sent, with its
+ * answers on 1 px ruled rows (padding 10 0): the answer on the left, CP's share (semibold) and count on the right. */
 .rv-ticks { display: flex; flex-direction: column; }
 .rv-ticks + .rv-ticks { margin-top: 16px; }
-.rv-ticks__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; padding-bottom: 12px; }
 .rv-ticks__title { margin: 0; font-size: var(--e-type-body-size); line-height: 1.4; font-weight: 600; color: var(--pp-ink); }
-.rv-ticks__group { margin: 0; font-size: var(--e-type-body-sm-size); line-height: 1.4; color: var(--pp-ink-soft); }
+.rv-ticks__group { display: flex; flex-direction: column; }
+.rv-ticks__group-title { margin: 8px 0 10px; font-size: var(--e-type-body-sm-size); line-height: 1.4; font-weight: 400; color: var(--pp-ink-soft); }
 .rv-ticks__list { margin: 0; padding: 0; list-style: none; }
-/* Tick rows: 1 px line on top, padding 10 0, answer left and share right (semibold). */
+.rv-ticks__none {
+  margin: 0; padding: 10px 0; border-top: 1px solid var(--pp-border-subtle);
+  font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-ink-soft);
+}
 .rv-tick {
   display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 10px 0;
   border-top: 1px solid var(--pp-border-subtle); font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--pp-ink);
 }
 .rv-tick__label { min-width: 0; overflow-wrap: anywhere; }
 .rv-tick__sep { display: none; }
-.rv-tick__share { flex: none; font-weight: 600; line-height: 1.4; }
+.rv-tick__share { flex: none; line-height: 1.4; color: var(--pp-ink-soft); white-space: nowrap; }
+.rv-tick__share strong { font-weight: 600; color: var(--pp-ink); }
 
 /* Latest reviews: head 16 above, then review cards. */
 .rv-latest { display: flex; flex-direction: column; gap: 12px; padding-top: 16px; }
 .rv-feedback > .rv-latest:first-child { padding-top: 0; }
 .rv-latest__title { margin: 0; font-size: var(--e-type-body-size); line-height: 1.4; font-weight: 600; color: var(--pp-ink); }
-.rv-latest__none { margin: 0; padding: 14px 0; border-top: 1px solid var(--pp-border-subtle); color: var(--pp-ink-soft); }
+.rv-latest__note { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin: 0; padding: 14px 0; border-top: 1px solid var(--pp-border-subtle); color: var(--pp-ink-soft); }
+.rv-latest__note p { margin: 0; }
 
 /* Figma "Style E/Review card" 4:97: 1 px line on top, padding 14 0, gap 6. */
 .rv-review { display: flex; flex-direction: column; gap: 6px; padding: 14px 0; border-top: 1px solid var(--pp-border-subtle); overflow-wrap: anywhere; }
@@ -77,11 +84,14 @@
 
   .rv-ticks { gap: 10px; padding: 16px; background: var(--pp-surface); border: 1px solid var(--pp-border-subtle); }
   .rv-ticks + .rv-ticks { margin-top: 0; }
-  .rv-ticks__head { flex-direction: column; gap: 10px; padding-bottom: 0; }
+  .rv-ticks__group { gap: 10px; }
+  .rv-ticks__group + .rv-ticks__group { margin-top: 6px; }
+  .rv-ticks__group-title { margin: 0; }
   .rv-ticks__list { display: flex; flex-direction: column; gap: 10px; }
+  .rv-ticks__none { padding: 0; border-top: 0; }
   .rv-tick { display: block; padding: 0; border-top: 0; color: var(--e-body, var(--pp-text)); }
   .rv-tick__sep { display: inline; }
-  .rv-tick__share { font-weight: 400; }
+  .rv-tick__share, .rv-tick__share strong { font-weight: 400; color: inherit; white-space: normal; }
 
   .rv-latest { gap: 16px; padding-top: 0; }
   .rv-latest .rv-review ~ .rv-review { display: none; }

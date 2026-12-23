@@ -4,30 +4,41 @@
 //
 // Not shown, on purpose:
 //  - the 5-to-1 star bars of the design: CP-02 sends no star distribution, and PP does not work it out;
-//  - the number of guests in a star group ("194 guests who gave 4–5 stars"): CP sends only each answer's share;
+//  - the number of guests in a whole star group ("194 guests who gave 4–5 stars"): CP sends each answer's own count
+//    and share, which are shown on every row ("64% · 124 guests"), not a total per group;
 //  - "See all reviews": the full list is M2-51c, which adds the link with its page.
 import { Link } from 'react-router';
 import { Button } from '../../../components/common/Button';
 import { EmptyState } from '../../../components/common/EmptyState';
 import { PageHeading } from '../../../components/common/PageHeading';
-import { useReviewsOverview } from '../hooks/useReviewsOverview';
-import { TOPICS, type RatingSummary, type ReviewItem } from '../types';
+import { useReviewsOverview, type FailureReason, type LatestReviews } from '../hooks/useReviewsOverview';
+import { TOPICS, type RatingSummary } from '../types';
 import { ReviewCard } from './ReviewCard';
 import {
   TOPIC_LABELS,
   barShare,
   formatPercentage,
   formatScore,
-  presetGroups,
+  guestCountText,
+  presetTopics,
   reviewCountText,
+  starGroupHeading,
   starGroupText,
 } from './reviewText';
 import '../../../components/common/ui.css';
 import './reviews.css';
 
-const ERROR_TEXT = {
-  retryable: 'The Customer Portal didn’t answer in time. We asked again automatically 3 times. Try again in a minute; nothing is lost.',
+/** What went wrong, by who failed: only a Customer Portal timeout or refusal is put on the Customer Portal. */
+const FAILURE_TEXT: Record<FailureReason, string> = {
+  unavailable: 'The Customer Portal didn’t answer in time. We asked again automatically 3 times. Try again in a minute; nothing is lost.',
   refused: 'The Customer Portal turned the request down. Try again; if it keeps happening, tell the RoomScanner team.',
+  other: 'Something went wrong on our side. Try again.',
+};
+
+const LATEST_FAILURE_TEXT: Record<FailureReason, string> = {
+  unavailable: 'The Customer Portal didn’t answer in time.',
+  refused: 'The Customer Portal turned the request down.',
+  other: 'Something went wrong on our side.',
 };
 
 export function ReviewsOverviewPage() {
@@ -38,7 +49,7 @@ export function ReviewsOverviewPage() {
       {overview.status === 'ready' ? (
         <div className="rv-layout">
           <Scores summary={overview.summary} />
-          <Feedback summary={overview.summary} latest={overview.latest} />
+          <Feedback summary={overview.summary} latest={overview.latest} onRetryLatest={overview.retryLatest} />
         </div>
       ) : (
         <>
@@ -63,7 +74,7 @@ export function ReviewsOverviewPage() {
             <div role="alert">
               <EmptyState
                 title="We couldn’t get your scores"
-                text={overview.retryable ? ERROR_TEXT.retryable : ERROR_TEXT.refused}
+                text={FAILURE_TEXT[overview.reason]}
                 action={
                   <Button className="rv-action" onClick={overview.retry}>
                     Try again
@@ -111,35 +122,70 @@ function Scores({ summary }: { summary: RatingSummary }) {
   );
 }
 
-function Feedback({ summary, latest }: { summary: RatingSummary; latest: ReviewItem[] }) {
+interface FeedbackProps {
+  summary: RatingSummary;
+  latest: LatestReviews;
+  onRetryLatest: () => void;
+}
+
+function Feedback({ summary, latest, onRetryLatest }: FeedbackProps) {
   return (
     <div className="rv-feedback">
-      {presetGroups(summary).map((group) => (
-        <section key={`${group.topic}:${group.starGroup}`} className="rv-ticks" aria-label={`What guests ticked about ${TOPIC_LABELS[group.topic].toLowerCase()}`}>
-          <div className="rv-ticks__head">
-            <h2 className="rv-ticks__title">What guests ticked about {TOPIC_LABELS[group.topic].toLowerCase()}</h2>
-            <p className="rv-ticks__group">Guests who gave {starGroupText(group.starGroup)}</p>
-          </div>
-          <ul className="rv-ticks__list">
-            {group.options.map((option) => (
-              <li key={option.optionId} className="rv-tick">
-                <span className="rv-tick__label">“{option.label}”</span>
-                <span className="rv-tick__sep" aria-hidden="true"> · </span>
-                <span className="rv-tick__share">{formatPercentage(option.percentage)}</span>
-              </li>
+      {presetTopics(summary).map(({ topic, groups }) => {
+        const title = `What guests ticked about ${TOPIC_LABELS[topic].toLowerCase()}`;
+        return (
+          <section key={topic} className="rv-ticks" aria-label={title}>
+            <h2 className="rv-ticks__title">{title}</h2>
+            {groups.map((group) => (
+              <div key={group.starGroup} className="rv-ticks__group">
+                <h3 className="rv-ticks__group-title">{starGroupHeading(group.starGroup)}</h3>
+                {group.nobody ? (
+                  <p className="rv-ticks__none">
+                    {group.starGroup ? `No guests gave ${starGroupText(group.starGroup)} yet.` : 'No guests ticked these yet.'}
+                  </p>
+                ) : (
+                  <ul className="rv-ticks__list">
+                    {group.options.map((option) => (
+                      <li key={option.optionId} className="rv-tick">
+                        <span className="rv-tick__label">“{option.label}”</span>
+                        <span className="rv-tick__sep" aria-hidden="true"> · </span>
+                        <span className="rv-tick__share">
+                          <strong>{formatPercentage(option.percentage)}</strong> · {guestCountText(option.count)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             ))}
-          </ul>
-        </section>
-      ))}
+          </section>
+        );
+      })}
       <section className="rv-latest" aria-labelledby="rv-latest-title">
         <h2 id="rv-latest-title" className="rv-latest__title">
           Latest reviews
         </h2>
-        {latest.length > 0 ? (
-          latest.map((review) => <ReviewCard key={review.reviewId} review={review} />)
-        ) : (
-          <p className="rv-latest__none">No written reviews yet.</p>
+        {latest.status === 'loading' && (
+          <p className="rv-latest__note" role="status">
+            Loading the latest reviews…
+          </p>
         )}
+        {latest.status === 'error' && (
+          <div className="rv-latest__note" role="alert">
+            <p>
+              We couldn’t load the latest reviews. {LATEST_FAILURE_TEXT[latest.reason]} Your scores are shown as usual.
+            </p>
+            <Button className="rv-action" onClick={onRetryLatest}>
+              Try again
+            </Button>
+          </div>
+        )}
+        {latest.status === 'ready' &&
+          (latest.items.length > 0 ? (
+            latest.items.map((review) => <ReviewCard key={review.reviewId} review={review} />)
+          ) : (
+            <p className="rv-latest__note">No written reviews yet.</p>
+          ))}
       </section>
     </div>
   );

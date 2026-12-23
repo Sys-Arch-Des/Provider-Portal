@@ -6,7 +6,8 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { RatingServiceProvider } from './services/RatingServiceContext';
 import { RatingError, type RatingService } from './services/ratingService';
-import { createMockRatingService, mockSummary, type MockRatingServiceOptions } from './services/ratingService.mock';
+import { createMockRatingService, fullSummary, mockSummary, type MockRatingServiceOptions } from './services/ratingService.mock';
+import type { PresetOption, ReviewPage } from './types';
 import { ReviewsOverviewPage } from './ui/ReviewsOverviewPage';
 
 function renderPage(options: MockRatingServiceOptions = {}, overrides: Partial<RatingService> = {}) {
@@ -39,12 +40,15 @@ describe('ReviewsOverviewPage', () => {
       'Friendliness4.8 out of 5',
       'Room4.4 out of 5',
     ]);
+    // Bars are the score as a share of 5 stars: 4.7 -> 94 %.
+    expect(topics.map((row) => (row.querySelector('.rv-bar__fill') as HTMLElement).style.width)).toEqual(['94%', '96%', '88%']);
 
     const ticks = screen.getByRole('region', { name: 'What guests ticked about service' });
-    expect(within(ticks).getByText('Guests who gave 4–5 stars')).toBeTruthy();
+    expect(within(ticks).getByRole('heading', { level: 3, name: 'Guests who gave 4–5 stars' })).toBeTruthy();
+    // CP's share and CP's count on every answer.
     expect(within(ticks).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
-      '“Staff sorted things out quickly” · 64%',
-      '“Check-in was easy” · 41%',
+      '“Staff sorted things out quickly” · 64% · 124 guests',
+      '“Check-in was easy” · 41% · 80 guests',
     ]);
 
     const latest = screen.getByRole('region', { name: 'Latest reviews' });
@@ -76,7 +80,7 @@ describe('ReviewsOverviewPage', () => {
 
     const room = screen.getByRole('region', { name: 'What guests ticked about room' });
     expect(within(room).getByText('Guests who gave 1–2 stars')).toBeTruthy();
-    expect(room.textContent).toContain('“Noisy at night” · 33.3%');
+    expect(room.textContent).toContain('“Noisy at night” · 33.3% · 1 guest');
     // No star distribution: CP-02 does not send one, and the page does not make one up.
     expect(screen.queryByText('5 stars')).toBeNull();
   });
@@ -113,5 +117,70 @@ describe('ReviewsOverviewPage', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('The Customer Portal turned the request down.');
     expect(within(alert).getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('does not blame the Customer Portal for other failures', async () => {
+    renderPage({}, { getSummary: () => Promise.reject(new RatingError('UNAUTHORIZED', 'No provider', 401, false)) });
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Something went wrong on our side. Try again.');
+    expect(alert.textContent).not.toContain('Customer Portal');
+  });
+
+  it('shows one block per topic with every star group CP sent, and no 0% rows for a group nobody gave', async () => {
+    renderPage({}, { getSummary: () => Promise.resolve(fullSummary()) });
+    await screen.findByText('4.6');
+
+    for (const topic of ['service', 'friendliness', 'room']) {
+      const block = screen.getByRole('region', { name: `What guests ticked about ${topic}` });
+      expect(within(block).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
+        'Guests who gave 4–5 stars',
+        'Guests who gave 3 stars',
+        'Guests who gave 1–2 stars',
+      ]);
+    }
+    const friendliness = screen.getByRole('region', { name: 'What guests ticked about friendliness' });
+    expect(within(friendliness).getByText('No guests gave 1–2 stars yet.')).toBeTruthy();
+    expect(friendliness.textContent).not.toContain('· 0%');
+    expect(friendliness.textContent).not.toContain('Staff were unfriendly');
+    const room = screen.getByRole('region', { name: 'What guests ticked about room' });
+    expect(room.textContent).toContain('“Noisy at night” · 41.7% · 5 guests');
+  });
+
+  it('still shows the answers when CP sends one without a star group', async () => {
+    const summary = mockSummary();
+    const loose = { optionId: 'SERVICE_LOOSE', label: 'Late check-out was free', count: 3, percentage: 2 } as unknown as PresetOption;
+    summary.subcategories.SERVICE.presetOptions = [...summary.subcategories.SERVICE.presetOptions, loose];
+    renderPage({}, { getSummary: () => Promise.resolve(summary) });
+
+    const ticks = await screen.findByRole('region', { name: 'What guests ticked about service' });
+    expect(within(ticks).getByRole('heading', { level: 3, name: 'All guests' })).toBeTruthy();
+    expect(ticks.textContent).toContain('“Late check-out was free” · 2% · 3 guests');
+  });
+
+  it('keeps the scores when only the latest reviews fail, and loads them on Try again', async () => {
+    let failList = true;
+    const base = createMockRatingService({ latencyMs: 0 });
+    const user = renderPage({}, {
+      listReviews: (page, signal) =>
+        failList ? Promise.reject(new RatingError('REVIEW_TOO_LARGE', 'Refused', 502, false)) : base.listReviews(page, signal),
+    });
+
+    expect(await screen.findByText('4.6')).toBeTruthy();
+    const latest = screen.getByRole('region', { name: 'Latest reviews' });
+    const alert = await within(latest).findByRole('alert');
+    expect(alert.textContent).toContain('We couldn’t load the latest reviews. The Customer Portal turned the request down.');
+    expect(screen.getByRole('list', { name: 'Scores by topic' })).toBeTruthy();
+
+    failList = false;
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await within(latest).findByRole('heading', { name: 'Mai' })).toBeTruthy();
+    expect(within(latest).queryByRole('alert')).toBeNull();
+  });
+
+  it('shows the scores while the latest reviews are still loading', async () => {
+    renderPage({}, { listReviews: () => new Promise<ReviewPage>(() => {}) });
+    expect(await screen.findByText('4.6')).toBeTruthy();
+    const latest = screen.getByRole('region', { name: 'Latest reviews' });
+    expect(within(latest).getByRole('status').textContent).toBe('Loading the latest reviews…');
   });
 });
