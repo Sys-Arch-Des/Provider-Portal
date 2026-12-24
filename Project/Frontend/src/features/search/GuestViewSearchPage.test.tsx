@@ -1,0 +1,276 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { RouterProvider, createMemoryRouter } from 'react-router';
+import { describe, expect, it, vi } from 'vitest';
+import { RoomServiceProvider, createMockRoomService } from '../rooms';
+import { GuestViewSearchPage, SearchServiceProvider, createMockSearchService, type SearchService } from '.';
+import type { ProviderPage } from './types';
+
+const TODAY = '2026-12-24';
+const STAY = 'city=da-nang&checkIn=2027-01-18&checkOut=2027-01-21&adults=3&children=1&rooms=2';
+
+function renderPage(query = '', service: SearchService = createMockSearchService(0)) {
+  const router = createMemoryRouter([{ path: '/guest-view', element: <GuestViewSearchPage today={TODAY} /> }], {
+    initialEntries: [`/guest-view${query && `?${query}`}`],
+  });
+  render(
+    <RoomServiceProvider service={createMockRoomService(0)}>
+      <SearchServiceProvider service={service}>
+        <RouterProvider router={router} />
+      </SearchServiceProvider>
+    </RoomServiceProvider>,
+  );
+  return router;
+}
+
+const results = () => screen.findAllByRole('button', { name: /rooms? left/ });
+const names = async () => (await results()).map((r) => r.querySelector('.gv-result__name')?.textContent);
+
+describe('Guest view search', () => {
+  it('searches only when Search is pressed, and puts the search in the URL', async () => {
+    const service = createMockSearchService(0);
+    const search = vi.spyOn(service, 'searchProviders');
+    const router = renderPage('', service);
+
+    await userEvent.selectOptions(await screen.findByLabelText('Where'), 'da-nang');
+    await userEvent.click(screen.getByRole('button', { name: /^Guests/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'More adults' }));
+    await userEvent.click(screen.getByRole('button', { name: 'More rooms' }));
+    expect(search).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+
+    expect(await screen.findByRole('heading', { name: 'First 10 properties in Da Nang' })).toBeTruthy();
+    expect(search.mock.calls[0][0]).toMatchObject({ country: 'VN', city: 'da-nang', checkIn: '2026-12-31', checkOut: '2027-01-01', adults: 3, children: 0, rooms: 2 });
+    expect(new URLSearchParams(router.state.location.search).get('adults')).toBe('3');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Search' }));
+  });
+
+  it('shows the free rooms of the first property, then of the one that is chosen', async () => {
+    renderPage(STAY);
+
+    expect(await screen.findByRole('region', { name: 'Rooms at Han River Homestay' })).toBeTruthy();
+    await userEvent.click((await results()).find((r) => r.textContent?.includes('Lotus Riverside Hotel'))!);
+
+    const rooms = screen.getByRole('region', { name: 'Rooms at Lotus Riverside Hotel' });
+    expect(await within(rooms).findByText('River View Double')).toBeTruthy();
+    expect(within(rooms).getByText('₫1,650,000')).toBeTruthy();
+    expect(within(rooms).getByRole('heading', { name: 'Lotus Riverside Hotel · 18–21 Jan' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Rooms at Han River Homestay' })).toBeNull();
+  });
+
+  it('filters at once: any value in a group, and every group', async () => {
+    const router = renderPage(STAY);
+    await results();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Homestay' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Kitchen' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Pets allowed' }));
+
+    await waitFor(async () => expect(await names()).toEqual(['Han River Homestay', 'My Khe Riverside Stay']));
+    expect(screen.getByRole('heading', { name: '2 properties in Da Nang' })).toBeTruthy();
+
+    await act(() => router.navigate(-1));
+    await waitFor(async () => expect(await names()).toEqual(['Han River Homestay']));
+  });
+
+  it('adds pages without duplicates, moves focus to the first new one and ends', async () => {
+    const mock = createMockSearchService(0);
+    // The last row of a page comes again on the next one, as when a rating changes between two requests.
+    const seen: ProviderPage['items'] = [];
+    renderPage(STAY, {
+      ...mock,
+      async searchProviders(...args) {
+        const page = await mock.searchProviders(...args);
+        const items = [...seen.slice(-1), ...page.items];
+        seen.push(...page.items);
+        return { ...page, items };
+      },
+    });
+    expect(await results()).toHaveLength(10);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await waitFor(async () => expect(await results()).toHaveLength(20));
+    expect(document.activeElement).toBe((await results())[10]);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(await screen.findByRole('heading', { name: '23 properties in Da Nang' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+    expect(new Set(await names()).size).toBe(23);
+  });
+
+  it('keeps the results when the next page fails, and tries the same page again', async () => {
+    const mock = createMockSearchService(0);
+    let fail = true;
+    renderPage(STAY, {
+      ...mock,
+      searchProviders: (criteria, cursor) => (cursor && fail ? Promise.reject(new Error('down')) : mock.searchProviders(criteria, cursor)),
+    });
+    await results();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('couldn’t load more');
+    expect(await results()).toHaveLength(10);
+
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(async () => expect(await results()).toHaveLength(20));
+  });
+
+  it('says when nothing matches and clears the filters', async () => {
+    renderPage(`${STAY}&category=MOTEL_HOSTEL&amenity=KITCHEN`);
+
+    expect(await screen.findByRole('heading', { name: 'No places match these dates' })).toBeTruthy();
+    expect(screen.getByText(/No property in Da Nang has a free room for 3 adults and 1 child on 18–21 Jan in 2 rooms with these filters/)).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await results()).toHaveLength(10);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('never shows a failed search as an empty one, and tries again', async () => {
+    const mock = createMockSearchService(0);
+    const searchProviders = vi.fn(mock.searchProviders).mockRejectedValueOnce(new Error('timeout'));
+    renderPage(STAY, { ...mock, searchProviders });
+
+    expect(await screen.findByRole('heading', { name: 'Search isn’t answering right now' })).toBeTruthy();
+    expect(screen.queryByText('No places match these dates')).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await results()).toHaveLength(10);
+  });
+
+  it.each([
+    ['a past check-in', 'checkIn=2026-12-23&checkOut=2026-12-26', 'Check-in can’t be in the past.'],
+    ['more than 30 nights', 'checkIn=2027-01-01&checkOut=2027-02-01', 'A stay can be 30 nights at most.'],
+  ])('does not search %s', async (_name, dates, message) => {
+    const service = createMockSearchService(0);
+    const search = vi.spyOn(service, 'searchProviders');
+    renderPage(`city=da-nang&${dates}&adults=2`, service);
+
+    expect((await screen.findByRole('alert')).textContent).toBe(message);
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it('drops a slow answer for an older search', async () => {
+    const mock = createMockSearchService(0);
+    let answerFirst: (page: ProviderPage) => void = () => undefined;
+    const searchProviders = vi.fn(mock.searchProviders).mockImplementationOnce(() => new Promise((resolve) => (answerFirst = resolve)));
+    renderPage(STAY, { ...mock, searchProviders });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Homestay' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Kitchen' }));
+    await waitFor(async () => expect(await names()).toEqual(['Han River Homestay']));
+
+    await act(async () => answerFirst({ items: [], nextCursor: null }));
+    expect(await names()).toEqual(['Han River Homestay']);
+  });
+
+  it('searches by part of a name, in any case and with or without accents, and by other words', async () => {
+    const router = renderPage(STAY);
+    await results();
+    const box = screen.getByLabelText('Name or keyword');
+
+    await userEvent.type(box, ' RÍVERside {Enter}');
+    await waitFor(async () => expect(await names()).toEqual(['Lotus Riverside Hotel', 'My Khe Riverside Stay']));
+    expect(new URLSearchParams(router.state.location.search).get('q')).toBe('RÍVERside');
+
+    await userEvent.clear(box);
+    await userEvent.type(box, 'homestay kitchen{Enter}');
+    await waitFor(async () => expect(await names()).toEqual(['Han River Homestay']));
+
+    await userEvent.clear(box);
+    await userEvent.type(box, 'castle{Enter}');
+    expect(await screen.findByText(/^No property matching “castle” in Da Nang has a free room .* Try another name or fewer guests\.$/)).toBeTruthy();
+
+    await userEvent.clear(box);
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(await results()).toHaveLength(10);
+    expect(new URLSearchParams(router.state.location.search).has('q')).toBe(false);
+  });
+
+  it('shows the stay of the URL again after Back', async () => {
+    const router = renderPage(STAY);
+    await results();
+    await userEvent.selectOptions(screen.getByLabelText('Where'), 'hanoi');
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() => expect(router.state.location.search).toContain('hanoi'));
+
+    await act(() => router.navigate(-1));
+
+    expect(await screen.findByRole('heading', { name: 'First 10 properties in Da Nang' })).toBeTruthy();
+    expect((screen.getByLabelText('Where') as HTMLSelectElement).value).toBe('da-nang');
+  });
+
+  it('starts at page 1 when a search is left and opened again before the other one answers', async () => {
+    const mock = createMockSearchService(0);
+    let hold = false;
+    renderPage(STAY, { ...mock, searchProviders: (...args) => (hold ? new Promise(() => undefined) : mock.searchProviders(...args)) });
+    await results();
+    await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await waitFor(async () => expect(await results()).toHaveLength(20));
+
+    hold = true;
+    await userEvent.click(screen.getByRole('button', { name: 'Hotel' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Hotel' }));
+
+    expect(screen.getByText('Searching…')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+
+  it('loads the next page by scrolling, and keeps focus when the button goes away with the last page', async () => {
+    let reachEnd: () => void = () => undefined;
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(report: (entries: { isIntersecting: boolean }[]) => void) {
+          reachEnd = () => report([{ isIntersecting: true }]);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      renderPage(STAY);
+      expect(await results()).toHaveLength(10);
+
+      act(() => reachEnd());
+      await waitFor(async () => expect(await results()).toHaveLength(20));
+      expect(document.activeElement).toBe(document.body);
+
+      screen.getByRole('button', { name: 'Show more' }).focus();
+      act(() => reachEnd());
+      await waitFor(async () => expect(await results()).toHaveLength(23));
+      expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+      expect(document.activeElement).toBe((await results())[20]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('tries the rooms of a property again', async () => {
+    const mock = createMockSearchService(0);
+    const listRooms = vi.fn(mock.listRooms).mockRejectedValueOnce(new Error('down'));
+    renderPage(STAY, { ...mock, listRooms });
+    const panel = await screen.findByRole('region', { name: 'Rooms at Han River Homestay' });
+
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Try again' }));
+
+    await waitFor(() => expect(within(panel).getAllByRole('listitem').length).toBeGreaterThan(0));
+    expect(document.activeElement).toBe(panel);
+  });
+
+  it('opens and closes a panel with the keyboard', async () => {
+    renderPage();
+    const dates = await screen.findByRole('button', { name: /^Dates/ });
+
+    dates.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByLabelText('Check-in')).toBeTruthy();
+    await userEvent.keyboard('{Tab}{Escape}');
+
+    expect(screen.queryByLabelText('Check-in')).toBeNull();
+    expect(document.activeElement).toBe(dates);
+  });
+});

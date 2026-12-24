@@ -1,0 +1,30 @@
+# discovery: Eureka server. Dashboard at http://localhost:8761
+server:
+  port: ${PORT:8761}
+
+spring:
+  application:
+    name: discovery
+
+# BE-U06: clients must log in. No defaults: start-up fails when these are unset, empty or blank.
+pp:
+  discovery:
+    username: ${EUREKA_USERNAME}
+    password: ${EUREKA_PASSWORD}
+
+eureka:
+  client:
+    register-with-eureka: false
+    fetch-registry: false
+  server:
+    enable-self-preservation: false  # local and compose use: drop stopped instances quickly
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true  # adds /actuator/health/liveness and /actuator/health/readiness

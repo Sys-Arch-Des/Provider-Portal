@@ -1,0 +1,3 @@
+com.roomscanner.pp.messaging.autoconfigure.PpMessagingAutoConfiguration
+com.roomscanner.pp.messaging.autoconfigure.PpMessagingPersistenceAutoConfiguration
+com.roomscanner.pp.messaging.autoconfigure.PpMessagingShardedOutboxAutoConfiguration

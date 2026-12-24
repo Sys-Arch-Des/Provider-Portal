@@ -1,0 +1,252 @@
+/* Shared UI styles (FE-M01). Values come from src/styles/tokens.css; override via the className props or the tokens.
+ * Type follows the Figma ramp: Inter for brand/nav/buttons/section titles, Funnel Sans for text, Funnel Display for titles. */
+
+.ui-btn {
+  font-family: var(--pp-font-ui); font-size: var(--e-type-button-size); line-height: var(--e-type-button-line); font-weight: 500; cursor: pointer;
+  padding: 0.75rem 1.4rem; border-radius: var(--pp-radius); border: 1px solid var(--pp-border);
+  background: var(--pp-surface); color: var(--pp-ink);
+}
+a.ui-btn { text-decoration: none; }
+/* Busy buttons use aria-disabled instead of disabled, so focus stays on them (see PromotionEditor). */
+.ui-btn:disabled, .ui-btn[aria-disabled='true'] { opacity: 0.55; cursor: not-allowed; }
+.ui-btn--primary { background: var(--pp-primary); border-color: var(--pp-primary); color: var(--pp-primary-ink); }
+/* Figma "Danger solid": destructive confirm in dialogs. Text is white (6.9:1 on danger, WCAG AA) instead of Figma's
+ * dark e-on-main (2.6:1), on purpose. */
+.ui-btn--danger { background: var(--pp-danger); border-color: var(--pp-danger); color: var(--pp-ink-inverse); }
+.ui-btn--link {
+  background: none; border: none; padding: 0; color: var(--pp-ink);
+  text-decoration: underline; text-underline-offset: 3px; font-weight: 500;
+}
+.ui-btn:focus-visible, .ui-chip:focus-visible, .ui-field__input:focus-visible {
+  outline: 2px solid var(--pp-focus); outline-offset: 2px;
+}
+
+.ui-field { display: flex; flex-direction: column; gap: var(--pp-space-xs); min-width: 0; }
+.ui-field__label { font-family: var(--pp-font-text); font-size: var(--e-type-label-size); line-height: var(--e-type-label-line); font-weight: 500; color: var(--pp-ink); padding: 0; }
+.ui-field__input {
+  font-family: var(--pp-font-text); font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--pp-ink);
+  padding: 0.85rem 0.9rem; background: var(--pp-surface);
+  border: 1px solid var(--pp-border); border-radius: var(--pp-radius); width: 100%; box-sizing: border-box;
+}
+.ui-field__input[readonly] { background: var(--pp-surface-muted); color: var(--pp-ink-soft); }
+.ui-field__input::placeholder { color: var(--pp-ink-soft); opacity: 0.7; }
+/* Arrow drawn with two gradients so it follows the ink token. */
+.ui-field__select {
+  appearance: none; padding-right: 2.4rem; text-overflow: ellipsis;
+  background-image: linear-gradient(45deg, transparent 50%, var(--pp-ink-soft) 50%), linear-gradient(135deg, var(--pp-ink-soft) 50%, transparent 50%);
+  background-position: right 19px center, right 14px center; background-size: 5px 5px; background-repeat: no-repeat;
+}
+.ui-field--error .ui-field__input { border-color: var(--pp-danger); }
+.ui-field__hint { margin: 0; font-family: var(--pp-font-text); font-size: var(--e-type-caption-size); line-height: var(--e-type-caption-line); color: var(--pp-ink-soft); }
+.ui-field__error { margin: 0; font-family: var(--pp-font-text); font-size: var(--e-type-caption-size); line-height: var(--e-type-caption-line); color: var(--pp-danger); }
+
+.ui-chips { border: 0; padding: 0; margin: 0; }
+.ui-chips__row { display: flex; flex-wrap: wrap; gap: var(--pp-space-xs); margin-top: var(--pp-space-xs); }
+.ui-chip {
+  font-family: var(--pp-font-ui); font-size: var(--e-type-button-size); line-height: var(--e-type-button-line); cursor: pointer; padding: 0.6rem 1rem;
+  background: transparent; color: var(--pp-ink-soft);
+  border: 1px solid var(--pp-border); border-radius: var(--pp-radius);
+}
+.ui-chip--selected { background: var(--pp-primary); border-color: var(--pp-primary); color: var(--pp-primary-ink); }
+.ui-chip:disabled { cursor: not-allowed; opacity: 0.6; }
+/* Chip.tsx (Figma 2.4 facilities): an on/off option. On = ink fill. */
+.ui-chip--option { display: inline-block; padding: 8px 12px; font-family: var(--pp-font-text); color: var(--pp-ink); text-decoration: none; }
+.ui-chip--static { cursor: default; }
+.ui-chip--on { background: var(--pp-ink); border-color: var(--pp-ink); color: var(--pp-ink-inverse); }
+
+/* Tabs (Figma 2:97): label + count on a 1px line. Active = semibold ink + 3px accent.
+ * Every tab reserves the 3px border (transparent) so selecting never shifts the layout. */
+.ui-tabs { display: flex; gap: 28px; border-bottom: 1px solid var(--pp-border-subtle); overflow-x: auto; scrollbar-width: none; }
+.ui-tab {
+  display: flex; gap: 6px; flex: none; align-items: flex-start; white-space: nowrap; cursor: pointer;
+  padding: 0 0 12px; background: none; border: 0; border-bottom: 3px solid transparent;
+  font-family: var(--pp-font-text); font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--pp-text);
+}
+.ui-tab__count { font-weight: 400; color: var(--pp-ink-soft); }
+.ui-tab[aria-selected='true'] { font-weight: 600; line-height: 1.4; color: var(--pp-ink); border-bottom-color: var(--pp-accent); }
+.ui-tab:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: -2px; }
+
+.ui-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* App shell: header, routed page, phone tab bar. */
+.ui-shell { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+.ui-shell__main { flex: 1; min-width: 0; }
+
+/* Generic page (placeholders and simple pages); feature pages bring their own layout. */
+.ui-page {
+  max-width: var(--pp-content-max); margin: 0 auto;
+  padding: clamp(1.5rem, 4vw, 3.5rem) var(--pp-gutter) 4rem; color: var(--pp-text);
+}
+.ui-page__heading { display: flex; flex-direction: column; gap: var(--pp-space-sm); }
+/* Figma page title: Funnel Display 42/1, -3.5 %; scales down to 32px on phones. */
+.ui-page__title { font-family: var(--pp-font-display); font-size: clamp(32px, 1.4rem + 2.2vw, var(--e-type-title-size)); line-height: var(--e-type-title-line); letter-spacing: var(--e-type-title-tracking); font-weight: 500; color: var(--pp-ink); margin: 0; }
+.ui-page__lede { margin: 0; color: var(--pp-ink-soft); }
+.ui-page__lede a, .ui-link-list a { color: var(--pp-ink); text-underline-offset: 3px; }
+.ui-link-list { list-style: none; margin: 1.5rem 0 0; padding: 0; border-top: 1px solid var(--pp-border-subtle); }
+.ui-link-list a {
+  display: flex; align-items: center; min-height: 56px; font-family: var(--pp-font-text); font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); text-decoration: none;
+  border-bottom: 1px solid var(--pp-border-subtle);
+}
+
+/* Phone tab bar (Figma 63:149): fixed to the bottom, phones only. */
+.ui-tabbar { display: none; }
+@media (max-width: 767px) {
+  .ui-shell__main { padding-bottom: calc(var(--pp-tabbar-height) + env(safe-area-inset-bottom)); }
+  .ui-tabbar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+    height: var(--pp-tabbar-height); padding-bottom: env(safe-area-inset-bottom);
+    background: var(--pp-surface); border-top: 1px solid var(--pp-border-subtle);
+  }
+  .ui-tabbar__item {
+    position: relative; display: flex; align-items: center; justify-content: center; min-width: 0;
+    font-family: var(--pp-font-ui); font-size: var(--e-type-nav-size); line-height: var(--e-type-nav-line); color: var(--pp-ink-soft); text-decoration: none; white-space: nowrap;
+  }
+  .ui-tabbar__item[aria-current='page'] { color: var(--pp-accent-ink); font-weight: 600; }
+  .ui-tabbar__item[aria-current='page']::before {
+    content: ''; position: absolute; top: 0; left: 50%; width: 28px; height: 3px;
+    transform: translateX(-50%); background: var(--pp-accent);
+  }
+  .ui-tabbar__item:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: -4px; }
+}
+
+/* Header content lines up with the page content (same max width and gutter). */
+.ui-header {
+  position: relative; display: flex; align-items: center; gap: clamp(1.25rem, 3vw, 2.5rem); height: var(--pp-topbar-height);
+  padding: 0 max(var(--pp-gutter), calc((100% - var(--pp-content-max)) / 2));
+  background: var(--pp-surface); border-bottom: 1px solid var(--pp-border-subtle); color: var(--pp-ink);
+}
+.ui-header__brand { flex: none; font-family: var(--pp-font-display); font-size: var(--e-type-brand-size); line-height: var(--e-type-brand-line); font-weight: 600; color: inherit; text-decoration: none; white-space: nowrap; }
+.ui-header__brand span { font-weight: 400; color: var(--pp-ink-soft); }
+/* The nav scrolls sideways instead of wrapping or pushing the page wider. */
+.ui-header nav {
+  display: flex; gap: clamp(1rem, 2vw, 1.6rem); flex: 1; min-width: 0; align-self: stretch;
+  position: relative; overflow-x: auto; scrollbar-width: none;
+}
+.ui-header nav::-webkit-scrollbar { display: none; }
+.ui-header nav a {
+  display: flex; align-items: center; flex: none; white-space: nowrap; font-family: var(--pp-font-ui); font-size: var(--e-type-nav-size); line-height: var(--e-type-nav-line);
+  color: var(--pp-ink-soft); text-decoration: none; border-bottom: 3px solid transparent;
+}
+.ui-header nav a[aria-current='page'] { color: var(--pp-ink); font-weight: 600; border-bottom-color: var(--pp-accent); }
+.ui-header__property { font-family: var(--pp-font-text); font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-ink); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Burger button: phones only. */
+.ui-header__menu {
+  display: none; flex: none; align-items: center; justify-content: center;
+  width: 44px; height: 44px; margin-right: -10px; padding: 0;
+  background: transparent; border: 0; border-radius: var(--pp-radius); color: var(--pp-ink); cursor: pointer;
+}
+.ui-header__menu:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: -2px; }
+
+/* Tablets: brand + property on the first row, the nav on its own scrollable row. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .ui-header { flex-wrap: wrap; height: auto; column-gap: 1rem; row-gap: 0; padding-top: 0.75rem; }
+  .ui-header__property { flex: 1; text-align: right; }
+  .ui-header nav { order: 1; flex-basis: 100%; height: 44px; margin-top: 0.25rem; }
+}
+
+/* Phones: brand, property and a burger button; the nav opens as a panel under the header. */
+@media (max-width: 767px) {
+  .ui-header { gap: var(--pp-space-sm); }
+  .ui-header__property { flex: 1; text-align: right; }
+  .ui-header__menu { display: flex; }
+  .ui-header nav {
+    display: none; position: absolute; top: 100%; left: 0; right: 0; z-index: 20;
+    flex-direction: column; gap: 0; overflow: visible;
+    padding: 0.5rem max(var(--pp-gutter), calc((100% - var(--pp-content-max)) / 2)) 0.75rem;
+    background: var(--pp-surface); border-bottom: 1px solid var(--pp-border-subtle);
+    box-shadow: var(--pp-shadow-menu);
+  }
+  .ui-header[data-menu-open] nav { display: flex; }
+  .ui-header nav a {
+    min-height: 48px; font-size: var(--e-type-body-size); line-height: var(--e-type-body-line);
+    border-bottom: 0; border-left: 3px solid transparent; padding-left: 0.75rem;
+  }
+  .ui-header nav a[aria-current='page'] { border-left-color: var(--pp-accent); }
+}
+
+/* Status (Figma 2:122): 8x8 square dot (no radius), gap 8, body-small 14/1.4 ink. */
+.ui-status { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-family: var(--e-font-text, 'Funnel Sans', var(--pp-font)); font-size: 14px; line-height: 1.4; color: var(--pp-ink); }
+.ui-status__dot { flex: none; width: 8px; height: 8px; background: var(--pp-ink-soft); }
+.ui-status--new-request .ui-status__dot { background: var(--e-new-request, #795b14); }
+.ui-status--ok .ui-status__dot { background: var(--e-ok, #28613d); }
+.ui-status--danger .ui-status__dot { background: var(--e-danger, #a33326); }
+.ui-status--muted .ui-status__dot { background: var(--pp-ink-soft); }
+.ui-status--field .ui-status__dot { background: var(--pp-border); }
+
+/* Empty state (Figma 4:88). */
+.ui-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 56px 0; border-top: 1px solid var(--pp-border-subtle); }
+.ui-empty__title { margin: 0; font-family: var(--pp-font-ui); font-size: 20px; line-height: 26px; font-weight: 600; color: var(--pp-ink); }
+.ui-empty__text { margin: 0 0 8px; max-width: 520px; font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--e-body, var(--pp-text)); }
+
+/* Confirm dialog (ConfirmDialog.tsx), Figma "Style E/Dialog" (4:72; used in 2.8 End a promotion, 2.6 Cancel booking):
+ * white panel 560 wide, padding 32, gap 18, over the e-scrim at 45 %. Actions sit right, 10 apart; on phones they share the row. */
+.ui-dialog-backdrop {
+  position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+  padding: var(--pp-space-md); background: var(--pp-backdrop);
+}
+.ui-dialog {
+  display: flex; flex-direction: column; gap: 18px; box-sizing: border-box;
+  width: min(100%, 560px); max-height: calc(100dvh - 2 * var(--pp-space-md)); overflow-y: auto;
+  padding: 32px; background: var(--pp-surface); color: var(--pp-text); border-radius: var(--pp-radius);
+}
+.ui-dialog:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+.ui-dialog__title {
+  margin: 0; font-family: var(--pp-font-display); font-weight: 500; color: var(--pp-ink);
+  font-size: var(--e-type-dialog-title-size); line-height: var(--e-type-dialog-title-line); letter-spacing: var(--e-type-dialog-title-tracking);
+}
+/* Title and text sit 8 apart (Figma "Header"), the rest of the dialog 18. */
+.ui-dialog__title + .ui-dialog__text { margin-top: -10px; }
+.ui-dialog__text { margin: 0; font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--pp-text); }
+.ui-dialog__field { gap: 6px; }
+.ui-dialog__field .ui-field__label { font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); }
+.ui-dialog__required { color: var(--pp-danger); }
+.ui-dialog__reason { height: 100px; padding: 10px 12px 8px; resize: vertical; }
+.ui-dialog__actions { display: flex; justify-content: flex-end; gap: 10px; }
+.ui-dialog__actions .ui-btn { height: 44px; padding-block: 0; padding-inline: 20px; font-weight: 600; }
+@media (max-width: 767px) {
+  .ui-dialog__actions .ui-btn { flex: 1; padding-inline: 12px; }
+}
+
+/* Toast (Toast.tsx), Figma "Style E/Toast" (4:69): ink panel, white Funnel Sans 16, padding 14 18, gap 24, the action an
+ * underlined link. Bottom centre on wide screens (32 from the bottom); on phones it sits under the header, 16 from the sides. */
+.ui-toasts {
+  position: fixed; z-index: 50; left: 50%; bottom: 32px; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: var(--pp-space-xs);
+  width: max-content; max-width: calc(100% - 2 * var(--pp-gutter)); pointer-events: none;
+}
+.ui-toast {
+  display: flex; align-items: center; gap: 24px; box-sizing: border-box; max-width: 100%; pointer-events: auto;
+  padding: 14px 18px; background: var(--pp-ink); color: var(--pp-surface); border-radius: var(--pp-radius);
+}
+.ui-toast__text { margin: 0; font-family: var(--pp-font-text); font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); }
+.ui-toast__action {
+  flex: none; padding: 0; background: none; border: 0; cursor: pointer; color: inherit;
+  font-family: var(--pp-font-text); font-size: var(--e-type-body-size); line-height: 1.5; font-weight: 600;
+  text-decoration: underline; text-underline-offset: 3px;
+}
+.ui-toast__action:focus-visible { outline: 2px solid var(--pp-surface); outline-offset: 2px; }
+@media (max-width: 767px) {
+  .ui-toasts {
+    left: var(--pp-space-md); right: var(--pp-space-md); bottom: auto; top: calc(var(--pp-topbar-height) + 15px);
+    transform: none; width: auto; max-width: none; align-items: stretch;
+  }
+  .ui-toast { justify-content: space-between; }
+}
+
+/* Toggle (Switch.tsx), Figma "Style E/Toggle" (4:113): 42x24 pill, Main when on, Field when off, white 18 px knob. */
+.ui-switch {
+  position: relative; flex: none; width: 42px; height: 24px; padding: 0; border: 0; border-radius: 12px;
+  background: var(--pp-border); cursor: pointer; transition: background-color 0.15s ease;
+}
+.ui-switch::after {
+  content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--pp-surface); transition: transform 0.15s ease;
+}
+.ui-switch[aria-checked='true'] { background: var(--pp-primary); }
+.ui-switch[aria-checked='true']::after { transform: translateX(18px); }
+.ui-switch[aria-disabled='true'] { cursor: not-allowed; opacity: 0.55; }
+.ui-switch:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .ui-switch, .ui-switch::after { transition: none; }
+}
