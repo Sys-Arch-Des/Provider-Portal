@@ -523,5 +523,34 @@ final class ProfileService {
                     "Your account is being moved to its new region. Try again in a few seconds.", true, List.of());
         }
 
+        /** Logo upload (M2-28d): the same codes and messages as the frontend's own checks. */
+        static ProfileFailure imageTooLarge() {
+            return new ProfileFailure(HttpStatus.PAYLOAD_TOO_LARGE, "IMAGE_TOO_LARGE", "The image must be 5 MB or smaller.");
+        }
+
+        static ProfileFailure unsupportedImage() {
+            return new ProfileFailure(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_IMAGE_TYPE",
+                    "Use a JPEG, PNG or WebP image.");
+        }
+
+        static ProfileFailure unreadableImage() {
+            return new ProfileFailure(HttpStatus.UNPROCESSABLE_ENTITY, "IMAGE_UNREADABLE",
+                    "The image could not be read. Use a JPEG, PNG or WebP image.");
+        }
+
+        static ProfileFailure imageTooManyPixels() {
+            return new ProfileFailure(HttpStatus.UNPROCESSABLE_ENTITY, "IMAGE_UNREADABLE",
+                    "The image is too large to process. Use one under 50 megapixels.");
+        }
+
+        static ProfileFailure logoBusy() {
+            return new ProfileFailure(HttpStatus.SERVICE_UNAVAILABLE, "TEMPORARILY_UNAVAILABLE",
+                    "Logo uploads are busy right now. Try again.", true, List.of());
+        }
+
+        static ProfileFailure logoMissing() {
+            return validation(List.of(new FieldError("file", "Choose an image to upload.")));
+        }
+
     }
 }
