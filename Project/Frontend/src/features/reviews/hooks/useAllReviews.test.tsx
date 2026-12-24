@@ -65,6 +65,46 @@ describe('useAllReviews', () => {
     expect(pages[0].signal?.aborted).toBe(true);
   });
 
+  it('drops a late next page from the previous provider', async () => {
+    const { service, pages } = heldService();
+    const { result, rerender } = renderAll(service, { providerId: 'p1' });
+    act(() => pages[0].resolve({ items: [review('a1')], nextCursor: 'c1' }));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    act(() => result.current.loadMore());
+    expect(pages).toHaveLength(2);
+    const lateForA = pages[1];
+
+    rerender({ providerId: 'p2' });
+    expect(lateForA.signal?.aborted).toBe(true);
+    act(() => pages[2].resolve({ items: [review('b1')], nextCursor: null }));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    // Provider A's second page answers after B is shown: it is not added to B's list.
+    await act(async () => lateForA.resolve({ items: [review('a2')], nextCursor: null }));
+    if (result.current.status !== 'ready') throw new Error('not ready');
+    expect(result.current.items.map((r) => r.reviewId)).toEqual(['b1']);
+  });
+
+  it('asks for the next page once when loadMore is called twice before it answers', async () => {
+    const { service, pages } = heldService();
+    const { result } = renderAll(service);
+    act(() => pages[0].resolve({ items: [review('a')], nextCursor: 'c1' }));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    act(() => {
+      result.current.loadMore();
+      result.current.loadMore();
+    });
+    expect(pages).toHaveLength(2);
+
+    act(() => pages[1].resolve({ items: [review('b')], nextCursor: null }));
+    await waitFor(() => {
+      if (result.current.status !== 'ready') throw new Error('not ready');
+      expect(result.current.items.map((r) => r.reviewId)).toEqual(['a', 'b']);
+    });
+  });
+
   it('aborts its requests when the page closes', () => {
     const { service, summaries, pages } = heldService();
     const { unmount } = renderAll(service);

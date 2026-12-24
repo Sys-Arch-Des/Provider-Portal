@@ -132,14 +132,15 @@
 .rv-row__score { flex: none; width: 70px; margin: 0 0 0 auto; text-align: right; font-size: var(--e-type-body-size); line-height: 1.4; font-weight: 600; color: var(--pp-ink); }
 
 .rv-pager { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px 16px; }
+.rv-pager__count:focus { outline: none; }
 .rv-pager__count { margin: 0; font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-ink-soft); }
-.rv-pager__note { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin: 0; color: var(--pp-ink-soft); }
-.rv-pager__note p { margin: 0; }
+.rv-pager__note { flex-basis: 100%; order: -1; margin: 0; color: var(--pp-ink-soft); }
 /* Figma "Next page" (11:1174): Strong 16/1.5, underlined. A button, since it loads more rather than going somewhere. */
 .rv-pager__next {
   padding: 0; border: 0; background: none; cursor: pointer; font: inherit; font-size: var(--e-type-body-size); line-height: 1.5;
   font-weight: 600; color: var(--pp-ink); text-decoration: underline; text-underline-offset: 3px;
 }
+.rv-pager__next[aria-disabled='true'] { cursor: progress; color: var(--pp-ink-soft); text-decoration: none; }
 
 @media (max-width: 767px) {
   .rv-all { gap: 16px; }
@@ -147,6 +148,8 @@
   .rv-all__head { flex-direction: column; align-items: stretch; }
   .rv-all__head .ui-page__heading { gap: 16px; }
   .rv-all .ui-page__lede { font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-ink-soft); }
+  /* Figma 68:1912: 16 px between review cards. */
+  .rv-rows { display: flex; flex-direction: column; gap: 16px; }
   /* Figma "Style E/Review card": name and score on one line, the date under it, then the comment. */
   .rv-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "who score" "text text"; gap: 6px 16px; padding: 14px 0; }
   .rv-row__who { grid-area: who; width: auto; gap: 6px; }

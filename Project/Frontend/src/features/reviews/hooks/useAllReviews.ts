@@ -34,6 +34,8 @@ export type AllReviewsState =
       more: MoreReviews;
       /** How many rows the latest page added, so the page can move focus to the first new one. */
       added: number;
+      /** Pages loaded after the first. Goes up once per answered "Next page", even when it added no rows. */
+      loads: number;
     };
 
 export type AllReviews = AllReviewsState & {
@@ -55,6 +57,7 @@ interface ListState {
   nextCursor: string | null;
   more: MoreReviews;
   added: number;
+  loads: number;
 }
 
 /** An answer, with the service and run (provider, page size, attempt) it belongs to. */
@@ -89,12 +92,12 @@ export function useAllReviews({ providerId = null, pageSize = ALL_REVIEWS_PAGE_S
       (page) => {
         if (ctrl.signal.aborted) return;
         current.cursor = page.nextCursor;
-        const value: ListState = { first: { status: 'done' }, items: append([], page.items), nextCursor: page.nextCursor, more: { status: 'idle' }, added: 0 };
+        const value: ListState = { first: { status: 'done' }, items: append([], page.items), nextCursor: page.nextCursor, more: { status: 'idle' }, added: 0, loads: 0 };
         setList({ service, key, value });
       },
       (e: unknown) => {
         if (ctrl.signal.aborted) return;
-        const value: ListState = { first: { status: 'error', ...failureOf(e) }, items: [], nextCursor: null, more: { status: 'idle' }, added: 0 };
+        const value: ListState = { first: { status: 'error', ...failureOf(e) }, items: [], nextCursor: null, more: { status: 'idle' }, added: 0, loads: 0 };
         setList({ service, key, value });
       },
     );
@@ -129,7 +132,7 @@ export function useAllReviews({ providerId = null, pageSize = ALL_REVIEWS_PAGE_S
           if (!s || !mine(s)) return s;
           const items = append(s.value.items, page.items);
           const added = items.length - s.value.items.length;
-          return { ...s, value: { ...s.value, items, nextCursor: page.nextCursor, more: { status: 'idle' }, added } };
+          return { ...s, value: { ...s.value, items, nextCursor: page.nextCursor, more: { status: 'idle' }, added, loads: s.value.loads + 1 } };
         });
       },
       (e: unknown) => {
@@ -149,6 +152,6 @@ export function useAllReviews({ providerId = null, pageSize = ALL_REVIEWS_PAGE_S
   if (current === null) state = { status: 'loading' };
   else if (current.first.status === 'error') state = { status: 'error', reason: current.first.reason, retryable: current.first.retryable };
   else if (current.items.length === 0 && current.nextCursor === null) state = { status: 'empty' };
-  else state = { status: 'ready', items: current.items, total: count, hasMore: current.nextCursor !== null, more: current.more, added: current.added };
+  else state = { status: 'ready', items: current.items, total: count, hasMore: current.nextCursor !== null, more: current.more, added: current.added, loads: current.loads };
   return { ...state, retry, loadMore };
 }

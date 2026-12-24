@@ -58,6 +58,8 @@ describe('AllReviewsPage', () => {
     expect(rows()).toHaveLength(10);
     const first = rows()[0];
     expect(within(first).getByRole('heading', { name: 'Mai' })).toBeTruthy();
+    // CP may send the same name for many guests, so the label says which review it is.
+    expect(first.getAttribute('aria-label')).toBe('Review by Mai, 5 out of 5, reviewed 16 Jan 2027');
     expect(first.textContent).toContain('Reviewed 16 Jan 2027');
     expect(first.textContent).toContain('the front desk let us check in two hours early');
     expect(first.textContent).toContain('5 / 5');
@@ -93,14 +95,14 @@ describe('AllReviewsPage', () => {
     await screen.findByText('Showing 1–10 of 212');
 
     await user.click(screen.getByRole('button', { name: 'Next page' }));
-    expect(await screen.findByText('Showing 1–12 of 212 · that’s every review')).toBeTruthy();
+    expect(await screen.findByText('Showing all 12 reviews')).toBeTruthy();
     expect(rows()).toHaveLength(12);
     expect(screen.queryByRole('button', { name: 'Next page' })).toBeNull();
   });
 
   it('shows one page without "Next page" when every review fits on it', async () => {
     renderPages(mock({ olderReviews: 0 }));
-    expect(await screen.findByText('Showing 1–3 of 212 · that’s every review')).toBeTruthy();
+    expect(await screen.findByText('Showing all 3 reviews')).toBeTruthy();
     expect(names()).toEqual(['Mai', 'Duc', 'Linh']);
     expect(screen.queryByRole('button', { name: 'Next page' })).toBeNull();
   });
@@ -121,12 +123,14 @@ describe('AllReviewsPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Next page' }));
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('We couldn’t load more reviews. They didn’t arrive in time.');
+    expect(alert.textContent).toBe('We couldn’t load more reviews. They didn’t arrive in time.');
     expect(names()).toEqual(['An', 'Binh']);
-    expect(screen.queryByRole('button', { name: 'Next page' })).toBeNull();
+    // The same button, now "Try again", keeps focus.
+    const again = screen.getByRole('button', { name: 'Try again' });
+    expect(document.activeElement).toBe(again);
 
-    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
-    await screen.findByText('Showing 1–3 of 212 · that’s every review');
+    await user.click(again);
+    await screen.findByText('Showing all 3 reviews');
     expect(names()).toEqual(['An', 'Binh', 'Chi']);
     expect(listReviews.mock.calls.map(([query]) => query)).toEqual([
       { limit: 10 },
@@ -148,9 +152,14 @@ describe('AllReviewsPage', () => {
 
     await user.dblClick(next);
     expect(listReviews).toHaveBeenCalledTimes(2);
+    // The button stays where it was, so focus stays on it while the page loads.
+    expect(next.textContent).toBe('Loading…');
+    expect(next.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(next);
     expect(screen.getByRole('status').textContent).toBe('Loading more reviews…');
     answer({ items: [review('z', 'Zed')], nextCursor: null });
-    await screen.findByText('Showing 1–11 of 212 · that’s every review');
+    await screen.findByText('Showing all 11 reviews');
+    expect(screen.getByRole('status').textContent).toBe('1 more review loaded.');
   });
 
   it('shows the error and loads again with Try again when the first page fails', async () => {
@@ -191,6 +200,38 @@ describe('AllReviewsPage', () => {
     renderPages({ ...mock(), getSummary: () => Promise.resolve(summary) });
     expect(await screen.findByText('1,212 reviews · newest first')).toBeTruthy();
     await waitFor(() => expect(screen.getByText('Showing 1–10 of 1,212')).toBeTruthy());
+  });
+
+  it('leaves the total out once it no longer covers the rows shown (CP-02 may be cached while the list is not)', async () => {
+    const summary = mockSummary();
+    summary.overall.count = 8;
+    const user = renderPages({ ...mock({ olderReviews: 9 }), getSummary: () => Promise.resolve(summary) });
+    expect(await screen.findByText('Showing 1–10')).toBeTruthy();
+    expect(screen.getByText('8 reviews · newest first')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(await screen.findByText('Showing all 12 reviews')).toBeTruthy();
+  });
+
+  it('keeps focus on "Next page" and says so when a page adds no new reviews', async () => {
+    const pages: ReviewPage[] = [
+      { items: [review('a', 'An'), review('b', 'Binh')], nextCursor: 'c1' },
+      { items: [review('b', 'Binh')], nextCursor: 'c2' },
+      { items: [review('a', 'An')], nextCursor: null },
+    ];
+    const listReviews = vi.fn<RatingService['listReviews']>(() => Promise.resolve(pages.shift()!));
+    const user = renderPages({ ...mock(), listReviews });
+    const next = await screen.findByRole('button', { name: 'Next page' });
+
+    await user.click(next);
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('That page had no new reviews.'));
+    expect(names()).toEqual(['An', 'Binh']);
+    expect(document.activeElement).toBe(next);
+
+    // The last page adds nothing either: the button goes, and focus moves to the count instead of the page body.
+    await user.click(next);
+    const count = await screen.findByText('Showing all 2 reviews');
+    expect(document.activeElement).toBe(count);
   });
 
   it('opens with a loading line', () => {
