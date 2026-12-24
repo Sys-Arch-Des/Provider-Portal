@@ -1,0 +1,127 @@
+/* Page-specific styles for Guest view (Figma 2.5 Guest view 9:453; phones M · 2.5 Guest view 66:773).
+ *   >= 1024px  photo band with the search card, results 744 wide, rooms of the open property in a 400 column
+ *   768-1023px the same card, one column: the rooms open under their property
+ *   <= 767px   no photo band; the fields, chips and Search button stack, results are cards
+ */
+.gv-page { font-family: var(--pp-font-text); color: var(--pp-text); }
+.gv-body, .gv-filters { box-sizing: border-box; max-width: calc(var(--pp-content-max) + 2 * var(--pp-gutter)); margin: 0 auto; padding-inline: var(--pp-gutter); }
+.gv-body { padding-top: 28px; padding-bottom: 64px; }
+.gv-body:focus, .gv-rooms:focus { outline: none; } /* they only take focus over from a button that went away */
+/* A short "Searching…" page would make the browser jump to the top after a filter. */
+.gv-page[aria-busy='true'] .gv-body { min-height: 100vh; }
+.gv-message { margin: 0; color: var(--pp-ink-soft); }
+
+/* Search card */
+.gv-hero { box-sizing: border-box; min-height: 250px; padding: 88px max(var(--pp-gutter), calc((100% - var(--pp-content-max)) / 2)) 33px; background: var(--pp-media-placeholder); }
+.gv-card { box-sizing: border-box; max-width: 780px; padding: 18px 20px; background: var(--pp-surface); border-radius: var(--pp-radius); }
+.gv-card__title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.gv-card__lede { margin: 0 0 12px; font-family: var(--pp-font-ui); font-size: var(--e-type-section-size); line-height: var(--e-type-section-line); font-weight: 600; color: var(--pp-ink); }
+.gv-card__row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 8px; align-items: start; }
+
+.gv-crit { position: relative; min-width: 0; }
+.gv-crit__box {
+  position: relative; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; width: 100%; height: 55px; padding: 0 12px;
+  text-align: left; background: var(--pp-surface); border: 1px solid var(--pp-border); border-radius: var(--pp-radius); font: inherit; color: var(--pp-ink);
+}
+button.gv-crit__box { cursor: pointer; }
+.gv-crit__label { font-size: var(--e-type-label-size); line-height: var(--e-type-label-line); color: var(--pp-ink-soft); }
+.gv-crit__value { font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); font-weight: 500; color: var(--pp-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The select covers the whole box, so a click on the label opens it too. */
+.gv-crit__select { position: absolute; inset: 0; width: 100%; padding: 17px 12px 0; font-family: inherit; background: transparent; border: 0; border-radius: inherit; appearance: none; cursor: pointer; }
+.gv-crit--where .gv-crit__box { justify-content: flex-start; padding-top: 6px; }
+.gv-crit__box:focus-visible, .gv-crit__select:focus-visible, .gv-result:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+.gv-crit__panel {
+  position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; width: 260px; padding: 16px;
+  background: var(--pp-surface); border: 1px solid var(--pp-border); border-radius: var(--pp-radius); box-shadow: var(--pp-shadow-menu);
+}
+.gv-crit__error { margin-top: 4px; }
+.gv-submit { height: 55px; padding-block: 0; }
+
+.gv-step { display: grid; grid-template-columns: 1fr 40px 28px 40px; align-items: center; gap: 6px; color: var(--pp-ink); }
+.gv-step__button { height: 40px; padding: 0; font-size: 18px; }
+.gv-step__value { text-align: center; font-weight: 600; }
+
+.gv-filters { display: flex; flex-wrap: wrap; gap: 8px 24px; padding-top: 20px; }
+.gv-filters__row { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Results */
+.gv-results__count { margin: 0 0 12px; font-family: var(--pp-font-text); font-size: var(--e-type-body-size); line-height: 22px; font-weight: 600; letter-spacing: 0; color: var(--pp-ink); }
+.gv-results__list, .gv-rooms__list { list-style: none; margin: 0; padding: 0; }
+
+.gv-result {
+  box-sizing: border-box; display: grid; width: 100%; align-items: center; align-content: center; column-gap: 18px; row-gap: 3px; padding: 12px;
+  grid-template: 'photo name price' 1fr 'photo meta per' auto 'photo left rating' 1fr / 120px minmax(0, 1fr) auto;
+  text-align: left; font: inherit; color: var(--pp-text); background: none; border: 0; border-top: 1px solid var(--pp-border-subtle); cursor: pointer;
+}
+.gv-result:hover { background: var(--pp-surface-muted); }
+.gv-result[aria-pressed='true'] { background: var(--pp-selected); border-radius: var(--pp-radius); }
+.gv-result__photo { grid-area: photo; display: flex; align-items: center; justify-content: center; width: 120px; height: 84px; object-fit: cover; border-radius: var(--pp-radius); font-size: var(--e-type-caption-size); color: var(--pp-text); }
+.gv-result__photo--0 { background: var(--pp-media-placeholder); }
+.gv-result__photo--1 { background: var(--pp-media-placeholder-2); }
+.gv-result__photo--2 { background: var(--pp-media-placeholder-3); color: var(--pp-ink-inverse); }
+.gv-result__name { grid-area: name; font-size: var(--e-type-body-size); line-height: 1.4; font-weight: 600; color: var(--pp-ink); overflow-wrap: anywhere; }
+.gv-result__meta { grid-area: meta; font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); }
+.gv-result__left { grid-area: left; font-family: var(--pp-font-ui); font-size: 14px; line-height: 1.4; font-weight: 600; color: var(--pp-positive); }
+.gv-result__price { grid-area: price; justify-self: end; font-size: var(--e-type-body-size); line-height: 1.4; font-weight: 700; color: var(--pp-ink); }
+.gv-result__per { grid-area: per; justify-self: end; font-size: var(--e-type-caption-size); line-height: var(--e-type-caption-line); color: var(--pp-ink-soft); }
+.gv-result__rating { grid-area: rating; justify-self: end; font-family: var(--pp-font-ui); font-size: 14px; line-height: 1.4; font-weight: 600; color: var(--pp-ink); }
+/* The photo is taller than the text: the outer lines lean towards the middle one, so the text stays together. */
+.gv-result__name, .gv-result__price { align-self: end; }
+.gv-result__left, .gv-result__rating { align-self: start; }
+.gv-more { padding-top: 20px; border-top: 1px solid var(--pp-border-subtle); }
+.gv-more p { margin: 0 0 12px; }
+
+/* Rooms of the open property */
+.gv-rooms { box-sizing: border-box; padding: 16px 12px 24px; }
+.gv-rooms__title { margin: 0 0 12px; font-family: var(--pp-font-text); font-size: var(--e-type-body-size); line-height: 22px; font-weight: 600; color: var(--pp-ink); }
+.gv-offer { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: baseline; padding: 6px 0; margin-bottom: 12px; border-bottom: 1px solid var(--pp-border-subtle); }
+.gv-offer__name, .gv-offer__price { font-size: var(--e-type-body-size); line-height: 1.4; font-weight: 600; color: var(--pp-ink); }
+.gv-offer__meta { font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); }
+.gv-offer__price { justify-self: end; }
+.gv-offer__left { justify-self: end; font-size: var(--e-type-caption-size); line-height: var(--e-type-caption-line); color: var(--pp-positive); }
+.gv-rooms__note { margin: 0; font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); }
+.gv-rooms [role='alert'] .gv-rooms__note { margin-bottom: 12px; }
+
+@media (min-width: 1024px) {
+  /* The rooms sit in the right column beside their property, so they are on screen wherever the list is scrolled.
+   * For the first property they start level with the count, as in Figma. */
+  .gv-results { padding-right: 448px; min-height: 420px; }
+  .gv-results__list > li { position: relative; }
+  .gv-rooms { position: absolute; top: 12px; left: calc(100% + 48px); width: 400px; padding: 0 0 24px; }
+  .gv-results__list > li:first-child .gv-rooms { top: -34px; }
+}
+
+@media (max-width: 767px) {
+  .gv-form { display: flex; flex-wrap: wrap; gap: 16px 8px; padding: 20px var(--pp-gutter) 0; }
+  /* The band and card disappear as boxes, so the chips can sit between the fields and the Search button. */
+  .gv-hero, .gv-card, .gv-card__row { display: contents; }
+  .gv-card__title { position: static; height: auto; clip-path: none; margin: 0; font-family: var(--pp-font-display); font-size: 32px; line-height: 33px; letter-spacing: var(--e-type-title-tracking); font-weight: 500; color: var(--pp-ink); }
+  .gv-card__lede { margin: 0; font-family: var(--pp-font-text); font-size: var(--e-type-body-sm-size); line-height: 20px; font-weight: 400; color: var(--pp-ink-soft); }
+  /* The label stands above its box, as on every phone form. It stays inside the button, so a tap on it still works. */
+  .gv-crit { width: calc(50% - 4px); padding-top: 25px; }
+  .gv-crit__box { height: 44px; }
+  .gv-crit--where .gv-crit__box { padding-top: 0; }
+  .gv-crit__label { position: absolute; top: -26px; left: -1px; line-height: 20px; font-weight: 600; color: var(--pp-ink); }
+  .gv-crit__value { font-weight: 400; }
+  .gv-crit__select { padding-top: 0; }
+  .gv-card__title, .gv-card__lede, .gv-crit--where, .gv-submit { width: 100%; }
+  .gv-filters { order: 1; width: 100%; padding: 0; }
+  .gv-submit { order: 2; height: 44px; }
+  /* Two boxes and the gap: the panel is as wide as the form, whichever box opened it. */
+  .gv-crit__panel { width: calc(200% + 8px); }
+  .gv-crit--guests .gv-crit__panel { left: auto; right: 0; }
+  .gv-body { padding-top: 16px; padding-bottom: 32px; }
+  .gv-results__list > li + li { margin-top: 16px; }
+  .gv-result {
+    padding: 0 0 14px; column-gap: 8px; row-gap: 4px; overflow: hidden; background: var(--pp-surface); border: 1px solid var(--pp-border-subtle);
+    grid-template: 'photo photo' 150px 'name rating' auto 'meta meta' auto 'left price' auto / minmax(0, 1fr) auto;
+  }
+  .gv-result__photo { width: 100%; height: 150px; }
+  .gv-result__name { padding: 8px 0 0 14px; }
+  .gv-result__rating { padding: 8px 14px 0 0; }
+  .gv-result__meta { padding: 0 14px; }
+  .gv-result__left { padding-left: 14px; font-weight: 400; color: var(--pp-ink-soft); }
+  .gv-result__price { padding-right: 14px; }
+  .gv-result__price::after { content: ' / night'; }
+  .gv-result__per { display: none; }
+}
