@@ -42,7 +42,7 @@ import com.roomscanner.pp.account.ProfileService.ProfileFailure;
 @Component
 final class AccountMover {
     /** Every shard table that holds an account's rows, in foreign key order. The guard is handled separately. */
-    static final List<String> ACCOUNT_TABLES = List.of("provider_account", "activation_challenge",
+    static final List<String> ACCOUNT_TABLES = List.of("provider_account", "provider_logo", "activation_challenge",
             "activation_send", "resend_request", "app_session", "failed_login", "shard_registration_outcome",
             "profile_edit");
     private static final Logger log = LoggerFactory.getLogger(AccountMover.class);
