@@ -11,11 +11,11 @@
 
 | Student ID | Name | Attendance |
 |---|---|---|
-| S3988776 | Tran Quang Minh | Present |
-| S3979159 | Dang Cuu Dang Khoa | Present |
-| S3975128 | Nguyen Minh Quan | Present |
-| S3927187 | Tran Kiem Phuc | Present |
-| S3979034 | Khuu Thien Quang | Present |
+| S3988776 | Tran Quang Minh | [x] |
+| S3979159 | Dang Cuu Dang Khoa | [x] |
+| S3975128 | Nguyen Minh Quan | [x] |
+| S3927187 | Tran Kiem Phuc | [x] |
+| S3979034 | Khuu Thien Quang | [x] |
 
 ## Agenda Details
 
