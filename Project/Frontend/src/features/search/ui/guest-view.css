@@ -16,7 +16,7 @@
 .gv-card { box-sizing: border-box; max-width: 780px; padding: 18px 20px; background: var(--pp-surface); border-radius: var(--pp-radius); }
 .gv-card__title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .gv-card__lede { margin: 0 0 12px; font-family: var(--pp-font-ui); font-size: var(--e-type-section-size); line-height: var(--e-type-section-line); font-weight: 600; color: var(--pp-ink); }
-.gv-card__row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 8px; align-items: start; }
+.gv-card__row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: start; }
 
 .gv-crit { position: relative; min-width: 0; }
 .gv-crit__box {
@@ -26,10 +26,12 @@
 button.gv-crit__box { cursor: pointer; }
 .gv-crit__label { font-size: var(--e-type-label-size); line-height: var(--e-type-label-line); color: var(--pp-ink-soft); }
 .gv-crit__value { font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); font-weight: 500; color: var(--pp-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* The select covers the whole box, so a click on the label opens it too. */
-.gv-crit__select { position: absolute; inset: 0; width: 100%; padding: 17px 12px 0; font-family: inherit; background: transparent; border: 0; border-radius: inherit; appearance: none; cursor: pointer; }
-.gv-crit--where .gv-crit__box { justify-content: flex-start; padding-top: 6px; }
-.gv-crit__box:focus-visible, .gv-crit__select:focus-visible, .gv-result:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+/* The select or input covers the whole box, so a click on the label opens it too. */
+.gv-crit__control { position: absolute; inset: 0; width: 100%; padding: 17px 12px 0; font-family: inherit; background: transparent; border: 0; border-radius: inherit; appearance: none; cursor: pointer; }
+.gv-crit--field .gv-crit__box { justify-content: flex-start; padding-top: 6px; }
+.gv-crit--keyword { grid-column: span 2; }
+.gv-crit--keyword ::placeholder { color: var(--pp-ink-soft); opacity: 1; }
+.gv-crit__box:focus-visible, .gv-crit__control:focus-visible, .gv-result:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
 .gv-crit__panel {
   position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; width: 260px; padding: 16px;
   background: var(--pp-surface); border: 1px solid var(--pp-border); border-radius: var(--pp-radius); box-shadow: var(--pp-shadow-menu);
@@ -100,11 +102,11 @@ button.gv-crit__box { cursor: pointer; }
   /* The label stands above its box, as on every phone form. It stays inside the button, so a tap on it still works. */
   .gv-crit { width: calc(50% - 4px); padding-top: 25px; }
   .gv-crit__box { height: 44px; }
-  .gv-crit--where .gv-crit__box { padding-top: 0; }
+  .gv-crit--field .gv-crit__box { padding-top: 0; }
   .gv-crit__label { position: absolute; top: -26px; left: -1px; line-height: 20px; font-weight: 600; color: var(--pp-ink); }
   .gv-crit__value { font-weight: 400; }
-  .gv-crit__select { padding-top: 0; }
-  .gv-card__title, .gv-card__lede, .gv-crit--where, .gv-submit { width: 100%; }
+  .gv-crit__control { padding-top: 0; }
+  .gv-card__title, .gv-card__lede, .gv-crit--field, .gv-submit { width: 100%; }
   .gv-filters { order: 1; width: 100%; padding: 0; }
   .gv-submit { order: 2; height: 44px; }
   /* Two boxes and the gap: the panel is as wide as the form, whichever box opened it. */

@@ -3,7 +3,7 @@ import { checkStay, defaultStay, localToday, readFilters, readStay, toParams, wi
 import type { Stay } from './types';
 
 const TODAY = '2026-12-24';
-const stay: Stay = { city: 'da-nang', checkIn: '2027-01-18', checkOut: '2027-01-21', adults: 3, children: 1, rooms: 2 };
+const stay: Stay = { city: 'da-nang', checkIn: '2027-01-18', checkOut: '2027-01-21', adults: 3, children: 1, rooms: 2, q: '' };
 
 describe('checkStay', () => {
   it.each([
@@ -47,6 +47,13 @@ describe('the search in the URL', () => {
 
   it('has no stay before the first search', () => {
     expect(readStay(new URLSearchParams('category=HOTEL'))).toBeNull();
+  });
+
+  it('keeps the keyword without spaces around it, and leaves an empty one out of the URL', () => {
+    expect(readStay(toParams({ ...stay, q: 'lotus & co' }, { categories: [], amenities: [] }))?.q).toBe('lotus & co');
+    expect(readStay(new URLSearchParams('city=da-nang&q=%20lotus%20'))?.q).toBe('lotus');
+    expect(readStay(new URLSearchParams(`city=da-nang&q=${'a'.repeat(200)}`))?.q).toHaveLength(100);
+    expect(toParams(stay, { categories: [], amenities: [] }).has('q')).toBe(false);
   });
 
   it('reads a date that does not exist as no date', () => {

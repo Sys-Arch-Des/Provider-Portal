@@ -46,7 +46,9 @@ export function countText(shown: number, hasMore: boolean, city: string): string
 
 export function noMatchText(stay: Stay, filters: Filters, city: string): string {
   const filtered = filters.categories.length + filters.amenities.length > 0;
-  const found = `No property in ${city} has a free room for ${guestsText({ ...stay, rooms: 1 }, ' and ')} on ${datesText(stay)}`;
+  const named = stay.q ? ` matching “${stay.q}”` : '';
+  const found = `No property${named} in ${city} has a free room for ${guestsText({ ...stay, rooms: 1 }, ' and ')} on ${datesText(stay)}`;
   const rooms = stay.rooms > 1 ? ` in ${stay.rooms} rooms` : '';
-  return filtered ? `${found}${rooms} with these filters. Try other dates or remove a filter.` : `${found}${rooms}. Try other dates or fewer guests.`;
+  const advice = [stay.q ? 'another name' : 'other dates', filtered ? 'remove a filter' : 'fewer guests'].join(' or ');
+  return `${found}${rooms}${filtered ? ' with these filters' : ''}. Try ${advice}.`;
 }

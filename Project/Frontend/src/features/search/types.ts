@@ -15,6 +15,8 @@ export interface Stay {
   adults: number;
   children: number;
   rooms: number;
+  /** Part of a property name, or other words to look for; '' when not used. */
+  q: string;
 }
 
 /** Any value inside one group can match; every group that has values must match (contract §3.1, D3). */
@@ -24,7 +26,7 @@ export interface Filters {
   amenities: string[];
 }
 
-/** The contract also allows `q` and `roomTypes`; Figma's Guest view has no field for them. */
+/** The contract also allows `roomTypes`; Figma's Guest view has no field for it. */
 export interface SearchCriteria extends Stay, Filters {
   /** ISO 3166-1 alpha-2: it selects the search shard. */
   country: string;

@@ -64,11 +64,23 @@ const PROPERTIES: readonly Property[] = [
 
 const matchesAny = (wanted: readonly string[], has: readonly string[]) => wanted.length === 0 || wanted.some((w) => has.includes(w));
 
+/** Lower case, without accents, as the contract compares: "Đà Nẵng" becomes "da nang". */
+const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('đ', 'd');
+
+const nameHas = (p: Property, q: string) => q !== '' && plain(p.name).includes(plain(q));
+
+/** The keyword is part of the name, or all its words are somewhere in the name, room, type and services. */
+function matchesKeyword(p: Property, r: RoomListing, q: string): boolean {
+  if (q === '' || nameHas(p, q)) return true;
+  const text = plain([p.name, r.name, r.roomType, p.category, ...r.amenities].join(' ')).replaceAll('_', ' ').split(/[\s-]+/);
+  return plain(q).split(/[\s-]+/).every((word) => text.includes(word));
+}
+
 /** The rooms that are free for every room asked for and hold the whole party. */
 function roomsFor(p: Property, c: SearchCriteria): RoomListing[] {
   if (p.city !== c.city || !matchesAny(c.categories, [p.category])) return [];
   return p.rooms.filter(
-    (r) => r.availableQuantity >= c.rooms && c.rooms * r.capacity >= c.adults + c.children && matchesAny(c.amenities, r.amenities),
+    (r) => r.availableQuantity >= c.rooms && c.rooms * r.capacity >= c.adults + c.children && matchesAny(c.amenities, r.amenities) && matchesKeyword(p, r, c.q),
   );
 }
 
@@ -91,8 +103,11 @@ export function createMockSearchService(latencyMs = 300): SearchService {
       await sleep(latencyMs);
       const found = PROPERTIES.map((p) => ({ p, rooms: roomsFor(p, criteria) }))
         .filter(({ rooms }) => rooms.length > 0)
-        .map(({ p, rooms }) => summary(p, rooms, criteria.country))
-        .sort((a, b) => (b.overallRating ?? -1) - (a.overallRating ?? -1) || a.providerId.localeCompare(b.providerId));
+        .sort(
+          (a, b) =>
+            Number(nameHas(b.p, criteria.q)) - Number(nameHas(a.p, criteria.q)) || (b.p.rating ?? -1) - (a.p.rating ?? -1) || a.p.id.localeCompare(b.p.id),
+        )
+        .map(({ p, rooms }) => summary(p, rooms, criteria.country));
       const from = cursor ? Number(cursor) : 0;
       const to = from + PAGE_SIZE;
       return { items: found.slice(from, to), nextCursor: to < found.length ? String(to) : null };

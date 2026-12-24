@@ -167,6 +167,29 @@ describe('Guest view search', () => {
     expect(await names()).toEqual(['Han River Homestay']);
   });
 
+  it('searches by part of a name, in any case and with or without accents, and by other words', async () => {
+    const router = renderPage(STAY);
+    await results();
+    const box = screen.getByLabelText('Name or keyword');
+
+    await userEvent.type(box, ' RÍVERside {Enter}');
+    await waitFor(async () => expect(await names()).toEqual(['Lotus Riverside Hotel', 'My Khe Riverside Stay']));
+    expect(new URLSearchParams(router.state.location.search).get('q')).toBe('RÍVERside');
+
+    await userEvent.clear(box);
+    await userEvent.type(box, 'homestay kitchen{Enter}');
+    await waitFor(async () => expect(await names()).toEqual(['Han River Homestay']));
+
+    await userEvent.clear(box);
+    await userEvent.type(box, 'castle{Enter}');
+    expect(await screen.findByText(/^No property matching “castle” in Da Nang has a free room .* Try another name or fewer guests\.$/)).toBeTruthy();
+
+    await userEvent.clear(box);
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(await results()).toHaveLength(10);
+    expect(new URLSearchParams(router.state.location.search).has('q')).toBe(false);
+  });
+
   it('shows the stay of the URL again after Back', async () => {
     const router = renderPage(STAY);
     await results();

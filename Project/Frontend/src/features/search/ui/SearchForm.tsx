@@ -5,7 +5,7 @@ import { Chip } from '../../../components/common/Chip';
 import { TextField } from '../../../components/common/TextField';
 import { PROVIDER_CATEGORIES } from '../../profile';
 import { AMENITIES, type CityView } from '../../rooms';
-import { MAX_GUESTS, addDays, checkStay, defaultStay, withGuests } from '../criteria';
+import { MAX_GUESTS, MAX_KEYWORD, addDays, checkStay, defaultStay, withGuests } from '../criteria';
 import type { Filters, Stay } from '../types';
 import { CriterionMenu } from './CriterionMenu';
 import { datesText, guestsText } from './searchText';
@@ -30,6 +30,7 @@ interface Draft {
 
 export function SearchForm({ stay: searched, cities, filters, today, onSearch, onFilters }: SearchFormProps) {
   const cityId = useId();
+  const keywordId = useId();
   const from = JSON.stringify(searched);
   const [draft, setDraft] = useState<Draft | null>(null);
   // A draft counts only for the search it started from. Once the URL has another search it is thrown away for good, so
@@ -47,7 +48,7 @@ export function SearchForm({ stay: searched, cities, filters, today, onSearch, o
 
   const submit = () => {
     edit(() => ({ checked: true }));
-    if (Object.keys(checkStay(stay, today)).length === 0) onSearch(stay);
+    if (Object.keys(checkStay(stay, today)).length === 0) onSearch({ ...stay, q: stay.q.trim() });
   };
 
   // A check-out that no longer fits moves to the day after check-in.
@@ -69,14 +70,14 @@ export function SearchForm({ stay: searched, cities, filters, today, onSearch, o
           <h1 className="gv-card__title">Guest view</h1>
           <p className="gv-card__lede">This is what guests see when they search</p>
           <div className="gv-card__row">
-            <div className="gv-crit gv-crit--where">
+            <div className="gv-crit gv-crit--field">
               <div className="gv-crit__box">
                 <label className="gv-crit__label" htmlFor={cityId}>
                   Where
                 </label>
                 <select
                   id={cityId}
-                  className="gv-crit__value gv-crit__select"
+                  className="gv-crit__value gv-crit__control"
                   value={stay.city}
                   aria-invalid={errors.city ? true : undefined}
                   aria-describedby={errors.city ? `${cityId}-error` : undefined}
@@ -107,6 +108,23 @@ export function SearchForm({ stay: searched, cities, filters, today, onSearch, o
               <Stepper label="Children" value={stay.children} min={0} max={MAX_GUESTS - stay.adults} onChange={(children) => setStay((s) => withGuests(s, { children }))} />
               <Stepper label="Rooms" value={stay.rooms} min={1} max={stay.adults + stay.children} onChange={(rooms) => setStay((s) => withGuests(s, { rooms }))} />
             </CriterionMenu>
+            <div className="gv-crit gv-crit--field gv-crit--keyword">
+              <div className="gv-crit__box">
+                <label className="gv-crit__label" htmlFor={keywordId}>
+                  Name or keyword
+                </label>
+                <input
+                  id={keywordId}
+                  className="gv-crit__value gv-crit__control"
+                  type="search"
+                  maxLength={MAX_KEYWORD}
+                  placeholder="Any property"
+                  autoComplete="off"
+                  value={stay.q}
+                  onChange={(e) => setStay((s) => ({ ...s, q: e.target.value }))}
+                />
+              </div>
+            </div>
             <Button type="submit" variant="primary" className="gv-submit">
               Search
             </Button>

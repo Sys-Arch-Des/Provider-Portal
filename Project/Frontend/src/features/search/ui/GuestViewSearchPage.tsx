@@ -3,7 +3,8 @@
 //
 // Differences from the design, on purpose:
 //  - the count is exact only on the last page, because PP-01 sends no total;
-//  - the filters are chips on wide screens too: Figma shows only their names there, with no way to change them.
+//  - the filters are chips on wide screens too: Figma shows only their names there, with no way to change them;
+//  - the "Name or keyword" box is not in the design: PP-SEARCH-S01 asks for a search by property name.
 import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Button } from '../../../components/common/Button';

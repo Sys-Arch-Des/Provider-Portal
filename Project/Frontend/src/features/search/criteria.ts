@@ -6,6 +6,8 @@ import type { Filters, Stay } from './types';
 /** Decision D25: the search (PP-01, PP-02) and the quote (PP-08) refuse a longer stay. */
 export const MAX_NIGHTS = 30;
 export const MAX_GUESTS = 30;
+/** Our own limit: the contract gives none. */
+export const MAX_KEYWORD = 100;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const CATEGORIES: readonly ProviderCategory[] = ['RESORT', 'HOTEL', 'MOTEL_HOSTEL', 'HOMESTAY'];
@@ -33,7 +35,7 @@ export function localToday(now: Date = new Date()): string {
 }
 
 export function defaultStay(today: string): Stay {
-  return { city: '', checkIn: addDays(today, 7), checkOut: addDays(today, 8), adults: 2, children: 0, rooms: 1 };
+  return { city: '', checkIn: addDays(today, 7), checkOut: addDays(today, 8), adults: 2, children: 0, rooms: 1, q: '' };
 }
 
 export interface StayErrors {
@@ -68,7 +70,8 @@ const dateOrEmpty = (text: string | null) => (text !== null && !Number.isNaN(tim
 export function readStay(params: URLSearchParams): Stay | null {
   const city = params.get('city');
   if (!city) return null;
-  const stay = { city, checkIn: dateOrEmpty(params.get('checkIn')), checkOut: dateOrEmpty(params.get('checkOut')), adults: 2, children: 0, rooms: 1 };
+  const q = (params.get('q') ?? '').trim().slice(0, MAX_KEYWORD);
+  const stay = { city, q, checkIn: dateOrEmpty(params.get('checkIn')), checkOut: dateOrEmpty(params.get('checkOut')), adults: 2, children: 0, rooms: 1 };
   return withGuests(stay, {
     adults: count(params.get('adults'), 2),
     children: count(params.get('children'), 0),
@@ -87,7 +90,9 @@ export function readFilters(params: URLSearchParams, amenityCodes: readonly stri
 export function toParams(stay: Stay | null, filters: Filters): URLSearchParams {
   const params = new URLSearchParams();
   if (stay) {
-    for (const [name, value] of Object.entries(stay)) params.set(name, String(value));
+    for (const [name, value] of Object.entries(stay)) {
+      if (name !== 'q' || value) params.set(name, String(value));
+    }
   }
   filters.categories.forEach((c) => params.append('category', c));
   filters.amenities.forEach((a) => params.append('amenity', a));
