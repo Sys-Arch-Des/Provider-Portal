@@ -4,7 +4,10 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Set;
 
-/** What CP sees of a booking's payment: the same {@code payment} object in PP-04 (contract §4.5) and CP-01 (§4.10). */
+/**
+ * What CP sees of a booking's payment: the same {@code payment} object in PP-04 (contract §4.5), PP-06b (§4.8) and CP-01
+ * (§4.10).
+ */
 public record BookingPayment(String paymentProvider, String cpPaymentId, String status, String captureReference,
                              String releaseReference, String refundReference, String returnPayoutReference,
                              String returnPayoutStatus, String payoutReference) {

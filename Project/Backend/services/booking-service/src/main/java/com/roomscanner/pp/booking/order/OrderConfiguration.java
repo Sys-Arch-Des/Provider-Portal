@@ -12,9 +12,9 @@ class OrderConfiguration {
     static final int MAX_RUNNING_ORDERS = 64;
 
     /**
-     * Paid orders have their own threads: quotes that wait for CP cannot use them up, and a stuck shard cannot hold the
-     * Kafka listener. An order needs only the databases, so it ends quickly and the database pools are the real
-     * limit. No queue and the same stop behaviour as {@code quotePool}; see there for the reasons.
+     * Paid orders and their lookups (PP-06b) have their own threads: quotes that wait for CP cannot use them up, and a
+     * stuck shard cannot hold the Kafka listener. Both need only the databases, so they end quickly and the database
+     * pools are the real limit. No queue and the same stop behaviour as {@code quotePool}; see there for the reasons.
      */
     @Bean
     ThreadPoolTaskExecutor orderPool() {
