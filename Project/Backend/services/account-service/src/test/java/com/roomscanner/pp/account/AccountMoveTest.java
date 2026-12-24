@@ -389,6 +389,10 @@ class AccountMoveTest {
                 """, id, email, phone, PASSWORD_HASH);
         shard.update("INSERT INTO shard_account_guard (account_id, mode) VALUES (?, 'SERVING')", id);
         shard.update("""
+                INSERT INTO provider_logo (logo_id, account_id, content, width, height)
+                VALUES (?, ?, decode('52494646', 'hex'), 256, 128)
+                """, UUID.randomUUID(), id);
+        shard.update("""
                 INSERT INTO activation_challenge (account_id, version, expires_at, state)
                 VALUES (?, 1, now() - interval '29 days', 'USED')
                 """, id);
