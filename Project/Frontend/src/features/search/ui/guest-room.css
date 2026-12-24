@@ -1,0 +1,66 @@
+/* Page-specific styles for "Room as guests see it" (Figma 9:554; phone 66:865).
+ *   >= 768px  photo grid with a large cover, then the text and a price card side by side
+ *   <= 767px  one column; the photos are a row to swipe, the price card is a list of facts
+ */
+.gr-page { padding-top: 24px; font-family: var(--pp-font-text); }
+.gr-page:focus { outline: none; } /* it only takes focus over from a button that went away */
+.gr-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+.gr-back { color: var(--pp-ink); text-decoration: none; }
+.gr-back:hover { text-decoration: underline; text-underline-offset: 3px; }
+.gr-back:focus-visible, .gr-photos:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+.gr-badge { margin: 0; padding: 8px 12px; font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); background: var(--pp-surface-muted); border-radius: var(--pp-radius); }
+.gr-link { display: inline-block; text-decoration: none; }
+
+.gr-photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 200px; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.gr-photo { overflow: hidden; border-radius: var(--pp-radius); background: var(--pp-media-placeholder); color: var(--pp-ink); }
+.gr-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.gr-photo:first-child { grid-area: span 2 / span 2; }
+.gr-photo:only-child { grid-column: span 3; }
+.gr-photo:nth-child(2):last-child { grid-row: span 2; }
+.gr-photos--none { display: flex; align-items: center; justify-content: center; height: 200px; border-radius: var(--pp-radius); background: var(--pp-media-placeholder); color: var(--pp-ink); font-size: var(--e-type-body-sm-size); }
+
+.gr-info { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 360px); gap: 24px 56px; align-items: start; margin-top: 18px; }
+.gr-title { margin: 0 0 10px; font-family: var(--pp-font-ui); font-size: var(--e-type-section-size); line-height: var(--e-type-section-line); font-weight: 600; color: var(--pp-ink); overflow-wrap: anywhere; }
+.gr-meta { margin: 0 0 10px; font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); overflow-wrap: anywhere; }
+.gr-meta__property { display: none; }
+.gr-description { margin: 0 0 10px; white-space: pre-line; overflow-wrap: anywhere; }
+.gr-services { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+
+.gr-card { padding: 19px 20px 18px; background: var(--pp-surface); border: 1px solid var(--pp-border-subtle); border-radius: var(--pp-radius); }
+.gr-facts { display: grid; gap: 8px; margin: 0; font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); }
+.gr-fact dd { margin: 0; }
+.gr-price { font-family: var(--pp-font-display); font-size: 32px; line-height: 32px; font-weight: 500; letter-spacing: -0.02em; color: var(--pp-ink); }
+.gr-per { color: var(--pp-ink-soft); }
+.gr-free { font-family: var(--pp-font-ui); font-weight: 600; color: var(--pp-positive); }
+.gr-notice { margin: 12px 0 0; padding: 12px; text-align: center; font-family: var(--pp-font-ui); font-size: var(--e-type-button-size); line-height: var(--e-type-button-line); font-weight: 600; background: var(--pp-surface-muted); border-radius: var(--pp-radius); }
+
+@media (min-width: 768px) {
+  /* The values say enough on the card; the names stay for screen readers. */
+  .gr-fact dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .gr-fact--price dd { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; }
+}
+
+@media (max-width: 767px) {
+  .gr-top { flex-direction: column; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
+  .gr-page { padding-top: 20px; }
+  .gr-back { font-weight: 600; color: var(--pp-accent-ink); }
+  .gr-badge { padding: 0; background: none; color: var(--pp-ink-soft); }
+  .gr-photos:not(.gr-photos--none) { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; }
+  .gr-photo { flex: 0 0 100%; height: 220px; scroll-snap-align: start; }
+  .gr-photo:not(:only-child) { flex-basis: 92%; } /* the edge of the next photo shows that there is more */
+  .gr-photos--none { height: 220px; }
+  .gr-info { grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 16px; }
+  .gr-title { margin-bottom: 16px; font-family: var(--pp-font-display); font-size: 32px; line-height: 33px; letter-spacing: var(--e-type-title-tracking); font-weight: 500; }
+  .gr-title__property { display: none; }
+  .gr-meta { margin-bottom: 16px; color: var(--pp-ink-soft); }
+  .gr-meta__property { display: inline; }
+  .gr-description { margin-bottom: 16px; }
+  .gr-card { padding: 0; background: none; border: 0; }
+  .gr-facts { gap: 0; font-size: var(--e-type-body-size); line-height: 22px; border-bottom: 1px solid var(--pp-border-subtle); }
+  .gr-fact { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; padding: 10px 0 11px; border-top: 1px solid var(--pp-border-subtle); }
+  .gr-fact dt { color: var(--pp-ink-soft); }
+  .gr-fact dd { color: var(--pp-ink); }
+  .gr-price, .gr-per { font: inherit; letter-spacing: 0; color: inherit; }
+  .gr-fact .gr-free { color: var(--pp-positive); }
+  .gr-notice { margin-top: 16px; padding: 14px; }
+}

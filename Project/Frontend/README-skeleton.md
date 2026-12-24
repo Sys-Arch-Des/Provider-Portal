@@ -42,6 +42,7 @@ tab bar (Figma 63:149). Routes are in `app/routes.tsx`; the header and tab bar i
 | `/` | redirects to `/bookings` | |
 | `/bookings` | `BookingsPage` (placeholder) | 2.6 Booking |
 | `/guest-view` | `GuestViewPage` (search as a guest, `features/search`) | 2.5 Search |
+| `/guest-view/rooms/:roomId` | `GuestRoomPage` (one room as guests see it) | 2.5 Search |
 | `/rooms` | `RoomsPage` (placeholder) | 2.4 Rooms |
 | `/search` | `SearchPage` (redirects to `/guest-view`) | 2.5 Search |
 | `/reviews` | `ReviewsPage` (placeholder) | 2.7 Ratings |

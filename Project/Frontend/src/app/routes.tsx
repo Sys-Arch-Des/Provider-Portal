@@ -3,6 +3,7 @@ import { Navigate, type RouteObject } from 'react-router';
 import { AppLayout } from './AppLayout';
 import { BookingsPage } from '../pages/BookingsPage';
 import { GuestViewPage } from '../pages/GuestViewPage';
+import { GuestRoomPage } from '../pages/GuestRoomPage';
 import { RoomsPage } from '../pages/RoomsPage';
 import { RoomEditPage } from '../pages/RoomEditPage';
 import { ArchivedRoomPage } from '../pages/ArchivedRoomPage';
@@ -24,6 +25,7 @@ export const routes: RouteObject[] = [
       { index: true, element: <Navigate to="/bookings" replace /> },
       { path: 'bookings', element: <BookingsPage /> },
       { path: 'guest-view', element: <GuestViewPage /> },
+      { path: 'guest-view/rooms/:roomId', element: <GuestRoomPage /> },
       { path: 'rooms', element: <RoomsPage /> },
       { path: 'rooms/new', element: <RoomNewPage /> },
       { path: 'rooms/properties/new', element: <PropertyNewPage /> },

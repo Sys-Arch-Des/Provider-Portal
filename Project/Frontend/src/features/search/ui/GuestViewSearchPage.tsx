@@ -5,7 +5,9 @@
 //  - the count is exact only on the last page, because PP-01 sends no total;
 //  - the filters are chips on wide screens too: Figma shows only their names there, with no way to change them;
 //  - the "Name or keyword" box is not in the design: PP-SEARCH-S01 asks for a search by property name.
-import { useRef, useState } from 'react';
+//
+// Coming back from a room loads the first page of results only. A property from a later page is not opened again.
+import { useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router';
 import { Button } from '../../../components/common/Button';
 import { EmptyState } from '../../../components/common/EmptyState';
@@ -40,7 +42,6 @@ export function GuestViewSearchPage({ today = localToday() }: { today?: string }
 
 function GuestSearch({ cities, today }: { cities: readonly CityView[]; today: string }) {
   const [params, setParams] = useSearchParams();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
 
   const linked = readStay(params);
@@ -52,10 +53,33 @@ function GuestSearch({ cities, today }: { cities: readonly CityView[]; today: st
   const criteria: SearchCriteria | null = valid && city ? { ...stay, ...filters, country: city.countryCode } : null;
   const { state, retry, loadMore } = useProviderSearch(criteria);
 
-  // A filter works in place, so the page stays where it is scrolled.
-  const setFilters = (next: Filters) => setParams(toParams(linked, next), { preventScrollReset: true });
+  // Coming back from a room, the results arrive after the router has restored the scroll position, so the open property
+  // is brought into view here. Only for the first results of a visit: later ones follow a filter or a new search.
+  const returnedTo = useRef(params.get('property'));
+  const items = state.status === 'ready' ? state.items : null;
+  useEffect(() => {
+    if (!items) return;
+    if (items.some((p) => p.providerId === returnedTo.current)) {
+      bodyRef.current?.querySelector('.gv-result[aria-pressed="true"]')?.scrollIntoView?.({ block: 'center' });
+    }
+    returnedTo.current = null;
+  }, [items]);
+
+  // A filter works in place: the page stays where it is scrolled, and the chosen property stays open if it still matches.
+  const setFilters = (next: Filters) => {
+    const nextParams = toParams(linked, next);
+    const property = params.get('property');
+    if (property) nextParams.set('property', property);
+    setParams(nextParams, { preventScrollReset: true });
+  };
   // "Try again" and "Clear filters" disappear with their message, so focus moves to the area where the results come.
   const focusBody = () => bodyRef.current?.focus({ preventScroll: true });
+  // The open property is in the URL too, so coming back from one of its rooms opens it again. It is not a step for Back.
+  const withProperty = (providerId: string) => {
+    const next = new URLSearchParams(params);
+    next.set('property', providerId);
+    return next;
+  };
   const search = (next: Stay) => {
     const nextParams = toParams(next, filters);
     // The same search again asks again, instead of doing nothing.
@@ -83,7 +107,15 @@ function GuestSearch({ cities, today }: { cities: readonly CityView[]; today: st
         )}
         {state.status === 'ready' && criteria && city && (
           state.items.length > 0 ? (
-            <ProviderResults results={state} criteria={criteria} cityName={city.name} selectedId={selectedId} onSelect={setSelectedId} onMore={loadMore} />
+            <ProviderResults
+              results={state}
+              criteria={criteria}
+              cityName={city.name}
+              selectedId={params.get('property')}
+              onSelect={(id) => setParams(withProperty(id), { replace: true, preventScrollReset: true })}
+              roomLink={(id, roomId) => `/guest-view/rooms/${encodeURIComponent(roomId)}?${withProperty(id)}`}
+              onMore={loadMore}
+            />
           ) : (
             <div role="status">
               <EmptyState

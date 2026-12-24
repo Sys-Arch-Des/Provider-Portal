@@ -3,16 +3,18 @@ import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { RoomServiceProvider, createMockRoomService } from '../rooms';
-import { GuestViewSearchPage, SearchServiceProvider, createMockSearchService, type SearchService } from '.';
+import { GuestRoomPage, GuestViewSearchPage, SearchServiceProvider, createMockSearchService, type SearchService } from '.';
 import type { ProviderPage } from './types';
 
 const TODAY = '2026-12-24';
 const STAY = 'city=da-nang&checkIn=2027-01-18&checkOut=2027-01-21&adults=3&children=1&rooms=2';
 
 function renderPage(query = '', service: SearchService = createMockSearchService(0)) {
-  const router = createMemoryRouter([{ path: '/guest-view', element: <GuestViewSearchPage today={TODAY} /> }], {
-    initialEntries: [`/guest-view${query && `?${query}`}`],
-  });
+  const routes = [
+    { path: '/guest-view', element: <GuestViewSearchPage today={TODAY} /> },
+    { path: '/guest-view/rooms/:roomId', element: <GuestRoomPage today={TODAY} /> },
+  ];
+  const router = createMemoryRouter(routes, { initialEntries: [`/guest-view${query && `?${query}`}`] });
   render(
     <RoomServiceProvider service={createMockRoomService(0)}>
       <SearchServiceProvider service={service}>
@@ -259,6 +261,138 @@ describe('Guest view search', () => {
 
     await waitFor(() => expect(within(panel).getAllByRole('listitem').length).toBeGreaterThan(0));
     expect(document.activeElement).toBe(panel);
+  });
+
+  it('opens a room, and goes back to the same results with the same property open', async () => {
+    renderPage(`${STAY}&category=HOTEL&category=HOMESTAY`);
+    await userEvent.click((await results()).find((r) => r.textContent?.includes('Lotus Riverside Hotel'))!);
+
+    await userEvent.click(await screen.findByRole('link', { name: /^River View Double/ }));
+    expect(await screen.findByRole('heading', { name: 'River View Double · Lotus Riverside Hotel' })).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('link', { name: /Results in Da Nang/ }));
+    expect(await screen.findByRole('region', { name: 'Rooms at Lotus Riverside Hotel' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Hotel' }).getAttribute('aria-pressed')).toBe('true');
+    expect((screen.getByLabelText('Where') as HTMLSelectElement).value).toBe('da-nang');
+  });
+
+  it('brings the open property into view once, when coming back', async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled(this.querySelector('.gv-result__name')?.textContent);
+    };
+    try {
+      const first = createMockSearchService(0);
+      const lotus = (await first.searchProviders({ country: 'VN', city: 'da-nang', q: '', checkIn: '2027-01-18', checkOut: '2027-01-21', adults: 3, children: 1, rooms: 2, categories: [], amenities: [] })).items.find((p) => p.name === 'Lotus Riverside Hotel')!;
+      renderPage(`${STAY}&property=${lotus.providerId}`);
+      await results();
+      expect(scrolled.mock.calls).toEqual([['Lotus Riverside Hotel']]);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Hotel' }));
+      await waitFor(async () => expect(await names()).not.toContain('Han River Homestay'));
+      expect(scrolled).toHaveBeenCalledTimes(1);
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
+  it('keeps the chosen property open when a filter still includes it', async () => {
+    const router = renderPage(STAY);
+    await userEvent.click((await results()).find((r) => r.textContent?.includes('An Thuong Hotel'))!);
+    expect(router.state.historyAction).toBe('REPLACE'); // choosing is not a step for Back
+
+    await userEvent.click(screen.getByRole('button', { name: 'Hotel' }));
+
+    await waitFor(async () => expect(await names()).not.toContain('Han River Homestay'));
+    expect(screen.getByRole('region', { name: 'Rooms at An Thuong Hotel' })).toBeTruthy();
+  });
+
+  it('does not switch to a property of a later page by itself, only when it is chosen', async () => {
+    const mock = createMockSearchService(0);
+    const ids: Record<string, string> = {};
+    const service: SearchService = {
+      ...mock,
+      async searchProviders(...args) {
+        const page = await mock.searchProviders(...args);
+        page.items.forEach((p) => (ids[p.name] = p.providerId));
+        return page;
+      },
+    };
+    const router = renderPage(STAY, service);
+    await results();
+    await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await waitFor(async () => expect(await results()).toHaveLength(20));
+    const late = (await names())[12]!;
+    // Leave, then come back with that property in the URL.
+    await act(() => router.navigate('/guest-view/rooms/none'));
+    await act(() => router.navigate(`/guest-view?${STAY}&property=${ids[late]}`));
+    expect(await results()).toHaveLength(10);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await waitFor(async () => expect(await results()).toHaveLength(20));
+    expect(screen.getByRole('region', { name: 'Rooms at Han River Homestay' })).toBeTruthy();
+
+    await userEvent.click((await results())[12]);
+    expect(screen.getByRole('region', { name: `Rooms at ${late}` })).toBeTruthy();
+  });
+
+  it('shows a property once when one page lists it twice', async () => {
+    const mock = createMockSearchService(0);
+    renderPage(STAY, {
+      ...mock,
+      async searchProviders(...args) {
+        const page = await mock.searchProviders(...args);
+        return { ...page, items: [page.items[0], ...page.items] };
+      },
+    });
+
+    expect(await results()).toHaveLength(10);
+  });
+
+  it('asks once for a page when "Show more" is pressed twice', async () => {
+    const mock = createMockSearchService(0);
+    const cursors: (string | undefined)[] = [];
+    renderPage(STAY, {
+      ...mock,
+      searchProviders: (criteria, cursor) => {
+        cursors.push(cursor);
+        return mock.searchProviders(criteria, cursor);
+      },
+    });
+    await results();
+    const more = screen.getByRole('button', { name: 'Show more' });
+
+    // Both in one batch, before the button can change.
+    act(() => {
+      more.click();
+      more.click();
+    });
+
+    await waitFor(async () => expect(await results()).toHaveLength(20));
+    expect(cursors).toEqual([undefined, '10']);
+  });
+
+  it('drops a next page that answers after the search changed', async () => {
+    const mock = createMockSearchService(0);
+    let answerPage: () => void = () => undefined;
+    renderPage(STAY, {
+      ...mock, // this service ignores the abort signal
+      searchProviders: async (criteria, cursor) => {
+        if (cursor) await new Promise<void>((resolve) => (answerPage = resolve));
+        return mock.searchProviders(criteria, cursor);
+      },
+    });
+    await results();
+    await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Kitchen' }));
+    await waitFor(async () => expect(await names()).toEqual(['Han River Homestay']));
+
+    await act(async () => {
+      answerPage();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(await names()).toEqual(['Han River Homestay']);
   });
 
   it('opens and closes a panel with the keyboard', async () => {
