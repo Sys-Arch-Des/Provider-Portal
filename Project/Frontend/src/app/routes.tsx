@@ -13,7 +13,7 @@ import { ArchivedRoomPage } from '../pages/ArchivedRoomPage';
 import { RoomNewPage } from '../pages/RoomNewPage';
 import { PropertyNewPage } from '../pages/PropertyNewPage';
 import { SearchPage } from '../pages/SearchPage';
-import { ReviewsPage } from '../pages/ReviewsPage';
+import { AllReviewsRoute, ReviewsPage } from '../pages/ReviewsPage';
 import { PromotionsPage } from '../pages/PromotionsPage';
 import { EventsPage } from '../pages/EventsPage';
 import { ProfilePage } from '../pages/ProfilePage';
@@ -43,6 +43,7 @@ export const routes: RouteObject[] = [
       { path: 'rooms/archived/:roomId', element: <ArchivedRoomPage /> },
       { path: 'search', element: <SearchPage /> },
       { path: 'reviews', element: <ReviewsPage /> },
+      { path: 'reviews/all', element: <AllReviewsRoute /> },
       { path: 'promotions', element: <PromotionsPage /> },
       { path: 'events', element: <EventsPage /> },
       { path: 'profile', element: <ProfilePage /> },

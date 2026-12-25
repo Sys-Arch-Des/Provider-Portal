@@ -12,6 +12,7 @@ import { RoomServiceProvider, createHttpRoomService, createMockRoomService } fro
 import { DiscountServiceProvider, createHttpDiscountService, createMockDiscountService } from '../features/promotions';
 import { AccountServiceProvider, createHttpAccountService, createMockAccountService } from '../features/account';
 import { RatingServiceProvider, createHttpRatingService, createMockRatingService } from '../features/reviews';
+import { SearchServiceProvider, createHttpSearchService, createMockSearchService } from '../features/search';
 import { HttpClient } from '../services/http/httpClient';
 import { sessionStore } from '../services/http/sessionStore';
 import { ToastProvider } from '../components/common/Toast';
@@ -54,6 +55,10 @@ const ratingService = env.useMockApi
   ? createMockRatingService()
   : createHttpRatingService(httpClient);
 
+const searchService = env.useMockApi
+  ? createMockSearchService()
+  : createHttpSearchService(httpClient);
+
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <ProfileApiProvider api={profileApi}>
@@ -62,7 +67,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
           <DiscountServiceProvider service={discountService}>
             <RatingServiceProvider service={ratingService}>
               <AccountServiceProvider service={accountService}>
-                <ToastProvider>{children}</ToastProvider>
+                <SearchServiceProvider service={searchService}>
+                  <ToastProvider>{children}</ToastProvider>
+                </SearchServiceProvider>
               </AccountServiceProvider>
             </RatingServiceProvider>
           </DiscountServiceProvider>
