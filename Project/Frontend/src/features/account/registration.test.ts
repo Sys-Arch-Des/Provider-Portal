@@ -18,7 +18,11 @@ describe('validateRegistration', () => {
     ['email', 'no dot in the domain', 'frontdesk@example'],
     ['email', 'a dot in the local part, which the API refuses', 'front.desk@example.com'],
     ['email', '255 characters', `${'a'.repeat(243)}@example.com`],
-    ['phone', 'no calling code', '0912345678'],
+    ['phone', 'blank', ''],
+    ['phone', 'a Vietnamese number one digit short', '091234567'],
+    ['phone', 'a Vietnamese number one digit long', '09123456789'],
+    ['phone', 'a Vietnamese landline one digit short', '0281234567'],
+    ['phone', 'a US number while Vietnam is chosen', '202 555 0123'],
     ['phone', 'letters', '+84abc'],
     ['phone', 'only a calling code', '+84'],
     ['phone', '13 digits after a two-digit code', '+841234567890123'],
@@ -47,7 +51,43 @@ describe('validateRegistration', () => {
     expect(validateRegistration({ ...validForm, countryOfResidence })).toEqual({});
   });
 
-  it('removes spaces from a phone number', () => {
-    expect(normalizePhone(' +84 905 123 456 ')).toBe('+84905123456');
+  it.each([
+    ['VN', '0912 345 678'],
+    ['VN', '028 1234 5678'],
+    ['US', '(202) 555-0123'],
+    ['US', '1 202 555 0123'],
+  ])('accepts a local number for %s: %s', (countryOfResidence, phone) => {
+    expect(validateRegistration({ ...validForm, countryOfResidence, phone })).toEqual({});
+  });
+
+  it('refuses a Vietnamese local number once the United States is chosen', () => {
+    const errors = validateRegistration({ ...validForm, countryOfResidence: 'US', phone: '0912 345 678' });
+
+    expect(errors).toEqual({ phone: expect.stringContaining('202 555 0123') });
+  });
+
+  it('asks only for the country when a local number is typed before choosing one', () => {
+    const errors = validateRegistration({ ...validForm, countryOfResidence: '', phone: '0912 345 678' });
+
+    expect(Object.keys(errors)).toEqual(['countryOfResidence']);
+  });
+});
+
+describe('normalizePhone', () => {
+  it.each([
+    ['0912 345 678', 'VN', '+84912345678'],
+    ['0912.345.678', 'VN', '+84912345678'],
+    ['028 1234 5678', 'VN', '+842812345678'],
+    ['(202) 555-0123', 'US', '+12025550123'],
+    ['1-202-555-0123', 'US', '+12025550123'],
+    [' +84 905 123 456 ', 'VN', '+84905123456'],
+    ['+84 905 123 456', 'US', '+84905123456'],
+    ['+1 (202) 555-0123', 'VN', '+12025550123'],
+  ])('reads %s with country %s as %s', (phone, country, expected) => {
+    expect(normalizePhone(phone, country)).toBe(expected);
+  });
+
+  it('leaves an incomplete local number without a calling code', () => {
+    expect(normalizePhone('0912 345', 'VN')).toBe('0912345');
   });
 });

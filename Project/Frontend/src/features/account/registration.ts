@@ -22,9 +22,24 @@ export const residenceCountries = [
 // Calling codes of one or two digits; every other code has three. The server checks that the code exists.
 const CALLING_CODE = /^\+(1|7|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|[2-9]\d{2})/;
 
-/** "+84 905 123 456" is how people write it (and the Figma example); the API takes digits only. */
-export function normalizePhone(phone: string): string {
-  return phone.replace(/\s/g, '');
+// How people write a full number inside each residence country, and how to turn it into an international one.
+const LOCAL_PHONES: Record<string, { pattern: RegExp; callingCode: string; example: string }> = {
+  // 0 and 9 digits, or 02 and 9 digits for a landline.
+  VN: { pattern: /^0([3-9]\d{8}|2\d{9})$/, callingCode: '+84', example: '0905 123 456' },
+  // 10 digits, with or without a 1 in front.
+  US: { pattern: /^1?([2-9]\d{2}[2-9]\d{6})$/, callingCode: '+1', example: '202 555 0123' },
+};
+
+/**
+ * The number as the API takes it: "+", the calling code and digits. A complete local number gets the calling code of
+ * the country of residence ("0905 123 456" in Vietnam becomes "+84905123456"). A number typed with "+" keeps its own
+ * code, whatever the country. Anything else only loses its separators, and validation refuses it.
+ */
+export function normalizePhone(phone: string, country: string): string {
+  const digits = phone.replace(/[\s().-]/g, '');
+  const local = LOCAL_PHONES[country];
+  const national = local?.pattern.exec(digits)?.[1];
+  return national ? local.callingCode + national : digits;
 }
 
 /** International number: a calling code, then 1 to 12 digits (PP-REG-M03). */
@@ -38,7 +53,7 @@ export function validateRegistration(form: RegistrationForm): RegistrationErrors
   const company = form.companyName.trim();
   const address = form.address.trim();
   const email = form.email.trim();
-  const phone = normalizePhone(form.phone);
+  const phone = normalizePhone(form.phone, form.countryOfResidence);
 
   if (!company || company.length > 255) errors.companyName = 'Enter a company name of up to 255 characters.';
   if (!address || address.length > 1000) errors.address = 'Enter an address of up to 1,000 characters.';
@@ -48,8 +63,13 @@ export function validateRegistration(form: RegistrationForm): RegistrationErrors
   if (email.length > 254 || !/^[a-z0-9_-]+@[a-z0-9_-]+(?:\.[a-z0-9_-]+)+$/i.test(email)) {
     errors.email = 'Enter a valid email address.';
   }
-  if (!isPhone(phone)) {
-    errors.phone = 'Start with the country code, then up to 12 digits, like +84 905 123 456.';
+  const localPhone = LOCAL_PHONES[form.countryOfResidence];
+  // Before a country is chosen, a local number of any of them may still be right; the country error is enough.
+  const awaitsCountry = !localPhone && Object.values(LOCAL_PHONES).some(({ pattern }) => pattern.test(phone));
+  if (!isPhone(phone) && !awaitsCountry) {
+    errors.phone = localPhone && !phone.startsWith('+')
+      ? `Enter the full number, like ${localPhone.example}, or start with the country code, like +84.`
+      : 'Start with the country code, then up to 12 digits, like +84 905 123 456.';
   }
   if (form.password.length > 256 || getPasswordRules(form.password).some(({ met }) => !met)) {
     errors.password = 'Meet the password requirements.';
