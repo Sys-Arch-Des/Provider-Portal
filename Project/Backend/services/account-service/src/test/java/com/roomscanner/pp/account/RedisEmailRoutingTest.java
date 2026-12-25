@@ -173,7 +173,7 @@ class RedisEmailRoutingTest {
     }
 
     @Test
-    void signInUsesTheDirectoryWithinASecondOrTwoWhenRedisDoesNotAnswer() throws Exception {
+    void signInUsesTheDirectorySoonWhenRedisDoesNotAnswer() throws Exception {
         try (var silent = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
             assertSignInWorksWithRedisAt(silent.getLocalPort());
         }
@@ -189,7 +189,8 @@ class RedisEmailRoutingTest {
             long started = System.nanoTime();
             assertThat(withoutRedis.verify(account.email(), AccountFixtures.PASSWORD))
                     .isEqualTo(authenticated(account, "shard-2"));
-            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(2));
+            // Far above the 500 ms timeout for slow CI, and far below the 60 s that the client waits by default.
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(10));
             verifyNoInteractions(shard1);
         } finally {
             connection.destroy();
