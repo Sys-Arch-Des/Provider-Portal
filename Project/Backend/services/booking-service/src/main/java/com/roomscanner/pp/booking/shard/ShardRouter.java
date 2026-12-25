@@ -39,7 +39,7 @@ public class ShardRouter {
                 .orElseThrow(() -> new UnknownRoomException(roomId));
     }
 
-    /** PP-04 names the quote it pays for. */
+    /** PP-04 and PP-10 name the quote. */
     public ShardId shardForQuote(UUID quoteId) {
         return shardForReference(BookingReferenceType.QUOTE, quoteId);
     }
