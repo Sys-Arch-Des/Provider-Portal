@@ -7,7 +7,7 @@ import { ToastProvider } from '../../components/common/Toast';
 import { AccountServiceProvider } from './services/AccountServiceContext';
 import type { AccountService } from './services/accountService';
 import { ProviderSessionProvider } from './services/ProviderSessionContext';
-import type { RegistrationForm } from './registration';
+import type { BusinessDetails, RegistrationForm } from './registration';
 
 export const validForm: RegistrationForm = {
   companyName: 'River Hotel',
@@ -19,6 +19,13 @@ export const validForm: RegistrationForm = {
   confirmPassword: 'Room2026!',
 };
 
+export const validDetails: BusinessDetails = {
+  companyName: validForm.companyName,
+  address: validForm.address,
+  countryOfResidence: validForm.countryOfResidence,
+  phone: validForm.phone,
+};
+
 export function stubService() {
   return {
     register: vi.fn<AccountService['register']>(),
@@ -26,6 +33,9 @@ export function stubService() {
     resend: vi.fn<AccountService['resend']>(),
     signIn: vi.fn<AccountService['signIn']>(),
     refreshSession: vi.fn<AccountService['refreshSession']>(),
+    startGoogle: vi.fn<AccountService['startGoogle']>(),
+    exchangeGoogleCode: vi.fn<AccountService['exchangeGoogleCode']>(),
+    registerWithGoogle: vi.fn<AccountService['registerWithGoogle']>(),
   };
 }
 

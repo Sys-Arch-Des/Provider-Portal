@@ -1,7 +1,7 @@
 // Service layer (FE-L04): registration, activation and sign-in calls to account-service. Hooks depend on the AccountService
 // interface only, so the mock and the HTTP version are interchangeable.
 import { ApiError, type HttpClient } from '../../../services/http/httpClient';
-import type { RegistrationForm } from '../registration';
+import type { BusinessDetails, RegistrationForm } from '../registration';
 
 export interface ActivationLink {
   accountId: string;
@@ -36,12 +36,25 @@ export interface SessionTokens {
   refreshToken: string;
 }
 
+/** Google confirmed someone without an account. The token lets them send the missing details for 30 minutes. */
+export interface GoogleRegistration {
+  registrationToken: string;
+  email: string;
+}
+
 export interface AccountService {
   register(form: RegistrationForm, idempotencyKey: string): Promise<RegistrationResult>;
   activate(link: ActivationLink): Promise<{ status: 'ACTIVE' | 'ALREADY_ACTIVE' }>;
   resend(request: ResendRequest, idempotencyKey: string): Promise<ResendResult>;
   signIn(credentials: Credentials): Promise<SessionTokens>;
   refreshSession(refreshToken: string): Promise<SessionTokens>;
+  /** Address of Google's sign-in page. The server ties the attempt to this browser with a cookie. */
+  startGoogle(): Promise<string>;
+  /** Exchanges the one-time code that the browser brings back from Google. */
+  exchangeGoogleCode(code: string): Promise<SessionTokens | GoogleRegistration>;
+  registerWithGoogle(registrationToken: string, details: BusinessDetails): Promise<SessionTokens>;
+  /** Answers to choose from in place of Google, provided only by the in-browser mock. */
+  sampleGoogleAnswers?: { label: string; hash: string }[];
   /** Ready-to-use account, provided only by the in-browser mock. */
   demoAccount?: Credentials;
   /** Inbox preview, provided only by the in-browser mock. */
@@ -86,6 +99,9 @@ export function createHttpAccountService(http: HttpClient): AccountService {
     activate: (link) => post(`${ACCOUNT}/activate`, link),
     resend: (request, idempotencyKey) => post(`${ACCOUNT}/resend-activation`, request, idempotencyKey),
     signIn: (credentials) => post(`${AUTH}/login`, credentials),
+    startGoogle: async () => (await post<{ authorizationUrl: string }>(`${AUTH}/google/start`, undefined)).authorizationUrl,
+    exchangeGoogleCode: (code) => post(`${AUTH}/google/session`, { code }),
+    registerWithGoogle: (registrationToken, details) => post(`${AUTH}/google/registration`, { registrationToken, ...details }),
     refreshSession: (refreshToken) => post(`${AUTH}/refresh`, { refreshToken }),
   };
 }

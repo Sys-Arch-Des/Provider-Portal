@@ -1,11 +1,13 @@
 // Sign-in session (SRS 2.2, M2-34). Both tokens stay in memory, so a page reload asks for sign-in again.
 import type { SessionStatus, SessionStore } from '../../services/http/sessionStore';
-import type { AccountService, Credentials } from './services/accountService';
+import type { AccountService, Credentials, SessionTokens } from './services/accountService';
 
 export interface ProviderSession {
   getStatus(): SessionStatus;
   subscribe(listener: () => void): () => void;
   signIn(credentials: Credentials): Promise<void>;
+  /** Starts a session with tokens that the server already issued, as after Google sign-in. */
+  start(tokens: SessionTokens): void;
   /** For HttpClient, which shares one call between requests that got a 401 together. */
   refreshAccessToken(): Promise<string | null>;
 }
@@ -20,14 +22,18 @@ export function createProviderSession(
     if (store.getStatus() !== 'active') current = null;
   });
 
+  function start({ accessToken, refreshToken }: SessionTokens) {
+    current = { refreshToken };
+    store.start(accessToken);
+  }
+
   return {
+    start,
     getStatus: () => store.getStatus(),
     subscribe: (listener) => store.subscribe(listener),
 
     async signIn(credentials) {
-      const { accessToken, refreshToken } = await service.signIn(credentials);
-      current = { refreshToken };
-      store.start(accessToken);
+      start(await service.signIn(credentials));
     },
 
     async refreshAccessToken() {
