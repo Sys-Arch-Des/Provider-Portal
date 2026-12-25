@@ -38,8 +38,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.kafka.KafkaContainer;
 
 /**
- * PP-08, PP-04 and PP-06b over a real Kafka: the whole Booking service, asked only through its request topic. The test plays CP and the
- * Discount Service and writes the contract's JSON by hand, so a wrong topic, type or field on our side is not mirrored.
+ * PP-08, PP-04, PP-06b and PP-10 over a real Kafka: the whole Booking service, asked only through its request topic. The
+ * test plays CP and the Discount Service and writes the contract's JSON by hand, so a wrong topic, type or field on our
+ * side is not mirrored.
  * It starts the service itself because one test stops it in the middle of a quote.
  */
 class QuoteKafkaTest extends BookingDatabasesTestSupport {
@@ -423,18 +424,21 @@ class QuoteKafkaTest extends BookingDatabasesTestSupport {
     }
 
     @Test
-    void aPaidOrderDoesNotWaitForQuotesEvenWhenEveryQuoteThreadIsBusy() {
+    void aPaidOrderAndAReleaseDoNotWaitForQuotesEvenWhenEveryQuoteThreadIsBusy() {
         JsonNode quote = quote("qr-first", "c-standard", room);
+        JsonNode abandoned = quote("qr-second", "c-standard-2", room);
         int more = QuoteConfiguration.MAX_RUNNING_QUOTES + 6;
         for (int i = 0; i < more; i++) {
             send("qr-full-" + i, 1, "c-silent-" + i, room.toString());
         }
 
         long sentAt = pay(quote, "o-busy", 1, "c-standard");
+        String release = release(abandoned, "c-standard-2");
 
         Answer order = decision("o-busy", 1);
         assertThat(order.envelope().at("/payload/data/orderDecision").asText()).isEqualTo("ACCEPTED");
         assertThat(time(sentAt, order)).isLessThan(Duration.ofSeconds(1));
+        assertThat(releasedState(release)).isEqualTo("RELEASED");
         long refused = 0;
         for (int i = 0; i < more; i++) {
             refused += answer("qr-full-" + i, 1).envelope().at("/payload/error/message").asText().startsWith("Too busy") ? 1 : 0;
@@ -480,6 +484,69 @@ class QuoteKafkaTest extends BookingDatabasesTestSupport {
         }
         assertThat(count("booking")).isEqualTo(40);
         assertThat(shard.queryForList("SELECT reserved_quantity FROM room_inventory_day", Integer.class)).containsExactly(40, 40);
+    }
+
+    /** PP-10, field for field as CP's HoldReleaseService sends it: without a platformId and with the quote as key. */
+    private static String release(JsonNode quote, String customer) {
+        String id = "release-" + UUID.randomUUID();
+        producer.send(new ProducerRecord<>("rs.pp.booking.request", quote.path("quoteId").asText(), """
+                {"messageId": "%s", "correlationId": "%s", "type": "booking.quote.release.request",
+                 "timestamp": "2026-12-22T02:04:00Z", "attempt": 1, "payload": {
+                 "quoteId": %s, "quoteRequestId": %s, "customerId": "%s", "reasonCode": "CUSTOMER_ABANDONED",
+                 "idempotencyKey": "cp-release-%s"}}
+                """.formatted(UUID.randomUUID(), id, quote.path("quoteId"), quote.path("quoteRequestId"), customer,
+                quote.path("quoteRequestId").asText())));
+        producer.flush();
+        return id;
+    }
+
+    private static String releasedState(String releaseId) {
+        return answerTo(releaseId, 1, Duration.ofSeconds(10)).envelope().at("/payload/data/holdStatus").asText();
+    }
+
+    @Test
+    void anAbandonedQuoteFreesItsRoomsAndALaterPaymentIsRejected() {
+        JsonNode quote = quote("qr-abandoned", "c-standard", room);
+
+        Answer answer = answerTo(release(quote, "c-standard"), 1, Duration.ofSeconds(10));
+
+        assertThat(answer.topic()).isEqualTo("rs.pp.booking.response");
+        assertThat(answer.key()).isEqualTo(quote.path("quoteId").asText());
+        assertThat(answer.envelope().path("type").asText()).isEqualTo("booking.quote.release.response");
+        assertThat(answer.envelope().at("/payload/data/holdStatus").asText()).isEqualTo("RELEASED");
+        assertThat(shard.queryForList("SELECT held_quantity FROM room_inventory_day", Integer.class)).containsExactly(0, 0);
+        pay(quote, "o-abandoned", 1, "c-standard");
+        assertThat(decision("o-abandoned", 1).envelope().at("/payload/data/error/code").asText()).isEqualTo("QUOTE_EXPIRED");
+        assertThat(count("booking")).isZero();
+    }
+
+    @Test
+    void aPaymentAndAReleaseAtTheSameTimeNeverLoseOrDoubleARoom() {
+        int pairs = 20;
+        var quotes = new ArrayList<JsonNode>();
+        for (int i = 0; i < pairs; i++) {
+            quotes.add(quote("qr-race-" + i, "c-standard-" + i, room));
+        }
+        var releases = new ArrayList<String>();
+        for (int i = 0; i < pairs; i++) {
+            if (i % 2 == 0) {
+                pay(quotes.get(i), "o-race-" + i, 1, "c-standard-" + i);
+                releases.add(release(quotes.get(i), "c-standard-" + i));
+            } else {
+                releases.add(release(quotes.get(i), "c-standard-" + i));
+                pay(quotes.get(i), "o-race-" + i, 1, "c-standard-" + i);
+            }
+        }
+        int accepted = 0;
+        for (int i = 0; i < pairs; i++) {
+            boolean paid = decision("o-race-" + i, 1).envelope().at("/payload/data/orderDecision").asText().equals("ACCEPTED");
+            assertThat(releasedState(releases.get(i))).isEqualTo(paid ? "CONVERTED" : "RELEASED");
+            accepted += paid ? 1 : 0;
+        }
+        assertThat(count("booking")).isEqualTo(accepted);
+        assertThat(shard.queryForList("SELECT held_quantity FROM room_inventory_day", Integer.class)).containsExactly(0, 0);
+        assertThat(shard.queryForList("SELECT reserved_quantity FROM room_inventory_day", Integer.class))
+                .containsExactly(accepted, accepted);
     }
 
     @Test

@@ -1,19 +1,32 @@
 // Service layer (FE-L04): all backend communication for bookings. Hooks depend on the BookingService interface only,
 // so the mock and the HTTP version are interchangeable.
 import type { HttpClient } from '../../../services/http/httpClient';
-import type { BookingListItem } from '../types';
+import type { BookingListItem, BookingStatus } from '../types';
+
+/** What the Booking Service answers after an action. */
+export interface BookingChange {
+  bookingId: string;
+  bookingStatus: BookingStatus;
+  /** Goes up with every change, so the newer of two answers is known. */
+  reservationVersion: number;
+}
 
 export interface BookingService {
   /** Every booking of the provider, all properties and statuses. The hook filters and counts. */
   listBookings(signal?: AbortSignal): Promise<BookingListItem[]>;
+  /** Confirms a new request (409 BOOKING_NOT_PENDING when it is not new any more). */
+  approve(bookingId: string): Promise<BookingChange>;
+  /** Cancels a booking for the provider; on a new request this is "Decline". The guest reads the message. */
+  cancel(bookingId: string, message: string): Promise<BookingChange>;
 }
 
-// The client is accepted so the wiring stays the same when the endpoint exists; nothing uses it yet.
 export function createHttpBookingService(http: HttpClient): BookingService {
-  void http;
+  // The Booking Service has no list and no provider cancel yet (Sprint 3). Failing here shows the page's error state
+  // instead of an empty list that would look like "no bookings".
+  const missing = (what: string) => () => Promise.reject(new Error(`The bookings API has no ${what} yet`));
   return {
-    // Booking Service has no list endpoint yet (Sprint 2). Failing here shows the page's error state instead of an
-    // empty list that would look like "no bookings".
-    listBookings: () => Promise.reject(new Error('The bookings API does not exist yet')),
+    listBookings: missing('list'),
+    approve: (bookingId) => http.post<BookingChange>(`/api/v1/bookings/${encodeURIComponent(bookingId)}/approve`),
+    cancel: missing('cancel'),
   };
 }

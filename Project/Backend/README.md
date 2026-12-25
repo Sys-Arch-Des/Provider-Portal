@@ -37,7 +37,7 @@ You need a JDK 21 or newer. Maven is not needed; use the wrapper.
 **Everything in Docker** (from `Project/Infra`):
 
 ```bash
-cp .env.example .env   # set POSTGRES_PASSWORD, REDIS_PASSWORD, EUREKA_USERNAME and EUREKA_PASSWORD
+cp .env.example .env   # set POSTGRES_PASSWORD, REDIS_PASSWORD, ACCOUNT_REVOCATION_REDIS_PASSWORD, EUREKA_USERNAME and EUREKA_PASSWORD
 docker compose up --build
 ```
 
