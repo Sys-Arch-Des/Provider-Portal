@@ -36,8 +36,12 @@ import com.roomscanner.pp.account.ProfileService.ProfileFailure;
  * proportions and transparency, is never cropped, and a smaller one is not enlarged.
  *
  * <p>Adapted from room-service's {@code ImageProcessor}. Memory: a 5 MB file can hold a 50-megapixel image, so it is
- * decoded already shrunk to about twice the stored size, and at most {@value #MAX_CONCURRENT} uploads are processed at
- * once. The next waits {@link #BUSY_WAIT}, then gets a retryable 503.
+ * decoded already shrunk to about four times the stored size, and at most {@value #MAX_CONCURRENT} uploads are processed
+ * at once. The next waits {@link #BUSY_WAIT}, then gets a retryable 503.
+ *
+ * <p>Time: the pixel limit does not limit decoding time. A progressive JPEG can repeat a tiny scan many times, and the
+ * decoder goes over the whole image for each one, so a JPEG with more than {@value #MAX_JPEG_SCANS} scans is refused
+ * before decoding. A normal progressive JPEG has about 10.
  */
 @Component
 class LogoImages {
@@ -45,6 +49,8 @@ class LogoImages {
     static final long MAX_UPLOAD_BYTES = 5L * 1024 * 1024;
     /** Refuses images that would take too much memory to decode, for example a crafted 50000 x 50000 PNG. */
     static final long MAX_PIXELS = 50_000_000L;
+    /** Refuses a JPEG crafted to keep the decoder busy (see the class comment). */
+    static final int MAX_JPEG_SCANS = 20;
     private static final long DECODE_BUDGET_PIXELS = 4_000_000L;
     private static final int MAX_CONCURRENT = 2;
     private static final Duration BUSY_WAIT = Duration.ofSeconds(3);
@@ -63,6 +69,10 @@ class LogoImages {
         if (upload.length > MAX_UPLOAD_BYTES) throw ProfileFailure.imageTooLarge();
         ImageType type = ImageType.sniff(upload);
         if (type == null) throw ProfileFailure.unsupportedImage();
+        if (type == ImageType.JPEG && JpegScans.count(upload, MAX_JPEG_SCANS) > MAX_JPEG_SCANS) {
+            throw ProfileFailure.tooManyJpegScans();
+        }
+        if (type == ImageType.WEBP && ImageType.isAnimatedWebp(upload)) throw ProfileFailure.animatedImage();
         acquire();
         try {
             int orientation = type == ImageType.JPEG ? ExifOrientation.read(upload) : 1;
@@ -82,9 +92,12 @@ class LogoImages {
         }
     }
 
-    /** Every n-th pixel in each direction is read, so the decoded image is about twice the stored size. */
+    /**
+     * Every n-th pixel in each direction is read, so the decoded image is about four times the stored size. With only
+     * twice, thin lines in a large logo came out as dashes. {@link #DECODE_BUDGET_PIXELS} still caps the memory.
+     */
     private static int sampleStep(int width, int height) {
-        int forSize = Math.max(1, Math.max(width, height) / (2 * MAX_SIDE));
+        int forSize = Math.max(1, Math.max(width, height) / (4 * MAX_SIDE));
         int forBudget = (int) Math.ceil(Math.sqrt((double) width * height / DECODE_BUDGET_PIXELS));
         return Math.max(forSize, Math.max(1, forBudget));
     }
@@ -195,6 +208,52 @@ class LogoImages {
                 return WEBP;
             }
             return null;
+        }
+
+        /** A WebP with the animation flag in its VP8X header. Only the first frame would be read, so it is refused. */
+        static boolean isAnimatedWebp(byte[] b) {
+            return b.length >= 21 && b[12] == 'V' && b[13] == 'P' && b[14] == '8' && b[15] == 'X' && (b[20] & 0x02) != 0;
+        }
+    }
+
+    /** Counts the scans (SOS segments) of a JPEG by walking its markers, without decoding anything. */
+    static final class JpegScans {
+        private JpegScans() {}
+
+        /** Stops counting once {@code limit} is passed, so a crafted file is not walked to its end. */
+        static int count(byte[] b, int limit) {
+            int scans = 0;
+            int i = 2; // after SOI
+            while (i + 1 < b.length) {
+                if ((b[i] & 0xFF) != 0xFF) { // not at a marker: look for the next one
+                    i++;
+                    continue;
+                }
+                int marker = b[i + 1] & 0xFF;
+                if (marker == 0xFF) { // fill byte
+                    i++;
+                    continue;
+                }
+                if (marker == 0xD9) break; // EOI: the decoder stops here too
+                if (marker == 0x00 || marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7)) { // no length
+                    i += 2;
+                    continue;
+                }
+                if (i + 3 >= b.length) break;
+                int length = ((b[i + 2] & 0xFF) << 8) | (b[i + 3] & 0xFF);
+                if (length < 2) break;
+                i += 2 + length;
+                if (marker == 0xDA) {
+                    if (++scans > limit) return scans;
+                    // The scan's data runs to the next marker. In it, FF is followed by 00 or a restart marker.
+                    while (i + 1 < b.length) {
+                        int next = b[i + 1] & 0xFF;
+                        if ((b[i] & 0xFF) == 0xFF && next != 0x00 && (next < 0xD0 || next > 0xD7)) break;
+                        i++;
+                    }
+                }
+            }
+            return scans;
         }
     }
 
