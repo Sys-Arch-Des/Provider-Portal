@@ -1,5 +1,5 @@
-import { PagePlaceholder } from '../components/common/PageHeading';
+import { GuestViewSearchPage } from '../features/search';
 
 export function GuestViewPage() {
-  return <PagePlaceholder title="Guest view" feature="2.3 Profile" />;
+  return <GuestViewSearchPage />;
 }

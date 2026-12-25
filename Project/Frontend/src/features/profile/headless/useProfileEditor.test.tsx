@@ -54,7 +54,9 @@ describe('validate', () => {
 
   it.each([
     [{ companyName: ' ' }, 'companyName', 'Enter your company name.'],
-    [{ companyName: 'x'.repeat(121) }, 'companyName', 'Use 120 characters or fewer.'],
+    [{ companyName: 'x'.repeat(256) }, 'companyName', 'Use 255 characters or fewer.'],
+    [{ addressLine: 'x'.repeat(1001) }, 'addressLine', 'Use 1000 characters or fewer.'],
+    [{ city: 'x'.repeat(201) }, 'city', 'Use 200 characters or fewer.'],
     [{ phone: '0905123456' }, 'phone', 'Start with a valid dialling code, for example +84.'],
     [{ phone: '+84' }, 'phone', 'Enter the phone number after the dialling code.'],
     [{ phone: '+84 1234567890123' }, 'phone', 'Use fewer than 13 digits after the dialling code.'],
@@ -63,6 +65,21 @@ describe('validate', () => {
     [{ city: '' }, 'city', 'Enter the city.'],
   ])('rejects %o', (change, field, message) => {
     expect(validate({ ...VALID, ...change }, COUNTRIES)).toEqual({ [field]: message });
+  });
+
+  it('accepts values at the server limits, counted after trimming', () => {
+    expect(
+      validate(
+        {
+          ...VALID,
+          companyName: `  ${'x'.repeat(255)}  `,
+          addressLine: ` ${'x'.repeat(1000)} `,
+          city: ` ${'x'.repeat(200)} `,
+          phone: '+84 123456789012',
+        },
+        COUNTRIES,
+      ),
+    ).toEqual({});
   });
 
   it('splits a phone number on the longest matching dialling code', () => {

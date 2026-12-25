@@ -1,15 +1,21 @@
 // Page for SRS 2.6 "Bookings" (Figma "2.6 New requests", "M · 2.6 New requests"): a property filter, status tabs
-// and the bookings of the open tab. Data comes from useBookings; Confirm and Decline arrive with Sprint 2.
+// and the bookings of the open tab. Data comes from useBookings, Confirm and Decline from useBookingActions; the page
+// adds the Decline dialog (Figma 60:1691) and the messages.
+import { useEffect, useRef } from 'react';
 import { Button } from '../../../components/common/Button';
+import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
 import { EmptyState } from '../../../components/common/EmptyState';
 import { PageHeading } from '../../../components/common/PageHeading';
 import { SelectField } from '../../../components/common/SelectField';
 import { Tabs } from '../../../components/common/Tabs';
+import { useToast } from '../../../components/common/Toast';
+import { useConfirmDialog } from '../../../components/headless/useConfirmDialog';
 import { ALL_PROPERTIES } from '../bookingList';
+import { useBookingActions } from '../headless/useBookingActions';
 import { useBookings, type BookingsState } from '../hooks/useBookings';
-import { BOOKING_TABS, tabOf, type BookingTab } from '../types';
+import { BOOKING_TABS, tabOf, type BookingListItem, type BookingTab } from '../types';
 import { BookingRow } from './BookingRow';
-import { EMPTY_STATE, footerText, leadText } from './bookingText';
+import { EMPTY_STATE, declineDialog, footerText, leadText, outcomeToast } from './bookingText';
 import '../../../components/common/ui.css';
 import './bookings.css';
 
@@ -39,8 +45,23 @@ function Lead({ state, tab }: { state: Ready; tab: BookingTab }) {
 }
 
 export function BookingsOverviewPage({ now }: { now?: Date }) {
-  const { state, tab, setTab, setBranch, reload } = useBookings();
+  const { state, tab, setTab, setBranch, reload, refresh, apply } = useBookings();
+  const { busyIds, confirm, cancel } = useBookingActions({ apply, refresh });
+  const dialog = useConfirmDialog();
+  const toast = useToast();
   const clock = now ?? new Date();
+
+  const onConfirm = async (booking: BookingListItem) => {
+    const outcome = await confirm(booking);
+    if (outcome) toast.show(outcomeToast('confirm', booking, outcome));
+  };
+
+  const onDecline = async (booking: BookingListItem) => {
+    const answer = await dialog.confirm(declineDialog(booking));
+    if (!answer.confirmed) return;
+    const outcome = await cancel(booking, answer.reason ?? '');
+    if (outcome) toast.show(outcomeToast('decline', booking, outcome));
+  };
 
   return (
     <section className="ui-page bk-page" aria-busy={state.status === 'loading'}>
@@ -74,37 +95,95 @@ export function BookingsOverviewPage({ now }: { now?: Date }) {
           value={tab}
           onChange={setTab}
         >
-          <BookingList state={state} tab={tab} now={clock} onSeeConfirmed={() => setTab('confirmed')} />
+          <BookingList
+            state={state}
+            tab={tab}
+            now={clock}
+            busyIds={busyIds}
+            onConfirm={(b) => void onConfirm(b)}
+            onDecline={(b) => void onDecline(b)}
+            onSeeConfirmed={() => setTab('confirmed')}
+          />
         </Tabs>
       )}
+      <ConfirmDialog dialog={dialog} />
     </section>
   );
 }
 
-function BookingList({ state, tab, now, onSeeConfirmed }: { state: Ready; tab: BookingTab; now: Date; onSeeConfirmed: () => void }) {
-  if (state.visible.length === 0) {
-    return (
-      <EmptyState
-        {...EMPTY_STATE[tab]}
-        action={tab === 'new' && <Button onClick={onSeeConfirmed}>See confirmed bookings</Button>}
-      />
-    );
-  }
+interface BookingListProps {
+  state: Ready;
+  tab: BookingTab;
+  now: Date;
+  busyIds: ReadonlySet<string>;
+  onConfirm: (booking: BookingListItem) => void;
+  onDecline: (booking: BookingListItem) => void;
+  onSeeConfirmed: () => void;
+}
+
+function BookingList({ state, tab, now, busyIds, onConfirm, onDecline, onSeeConfirmed }: BookingListProps) {
+  const listRef = useRef<HTMLDivElement>(null);
+  // The request that has focus, and its place in the list. Empty as soon as focus goes anywhere else.
+  const focused = useRef<{ id: string; index: number } | null>(null);
+
+  // A confirmed or declined request leaves the list with the button that had focus. Focus then goes to the request that
+  // took its place: to the row, not to its Confirm button, so a held or repeated Enter can't confirm the next guest too.
+  useEffect(() => {
+    const last = focused.current;
+    if (!last) return;
+    const index = state.visible.findIndex((b) => b.bookingId === last.id);
+    if (index >= 0) {
+      last.index = index;
+      return;
+    }
+    focused.current = null;
+    const rows = listRef.current?.querySelectorAll<HTMLElement>('.bk-row') ?? [];
+    const next = rows[Math.min(last.index, rows.length - 1)] ?? listRef.current;
+    next?.focus();
+  }, [state.visible]);
+
   return (
-    <div className="bk-list">
-      <div className="bk-list__head" aria-hidden="true">
-        <span>Check-in</span>
-        <span>Guest</span>
-        <span>Property</span>
-        <span className="bk-list__head-total">Total</span>
-        <span>{STATE_HEADING[tab]}</span>
-      </div>
-      <ul className="bk-list__rows">
-        {state.visible.map((booking) => (
-          <BookingRow key={booking.bookingId} booking={booking} tab={tab} now={now} />
-        ))}
-      </ul>
-      <p className="bk-footer">{footerText(tab, state.visible.length)}</p>
+    <div
+      ref={listRef}
+      tabIndex={-1}
+      onFocus={(e) => {
+        const index = [...e.currentTarget.querySelectorAll('.bk-row')].findIndex((row) => row.contains(e.target));
+        focused.current = index < 0 ? null : { id: state.visible[index].bookingId, index };
+      }}
+      onBlur={() => {
+        focused.current = null;
+      }}
+    >
+      {state.visible.length === 0 ? (
+        <EmptyState
+          {...EMPTY_STATE[tab]}
+          action={tab === 'new' && <Button onClick={onSeeConfirmed}>See confirmed bookings</Button>}
+        />
+      ) : (
+        <div className="bk-list">
+          <div className="bk-list__head" aria-hidden="true">
+            <span>Check-in</span>
+            <span>Guest</span>
+            <span>Property</span>
+            <span className="bk-list__head-total">Total</span>
+            <span>{STATE_HEADING[tab]}</span>
+          </div>
+          <ul className="bk-list__rows">
+            {state.visible.map((booking) => (
+              <BookingRow
+                key={booking.bookingId}
+                booking={booking}
+                tab={tab}
+                now={now}
+                busy={busyIds.has(booking.bookingId)}
+                onConfirm={() => onConfirm(booking)}
+                onDecline={() => onDecline(booking)}
+              />
+            ))}
+          </ul>
+          <p className="bk-footer">{footerText(tab, state.visible.length)}</p>
+        </div>
+      )}
     </div>
   );
 }

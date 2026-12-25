@@ -62,6 +62,18 @@ The directory commits the identifier reservations and shard placement first. The
 
 If SMTP fails, the API returns a retryable `503`. Retrying the same request reuses the queued challenge. The recovery task also processes pending initial emails for placed accounts while the link remains valid, up to three total send attempts. An ambiguous SMTP result can deliver the same link twice. The link requires confirmation, expires after 24 hours, and activates the account once.
 
+## Profile and countries (M2-28a, M2-28b)
+
+Send requests to the Gateway. The account comes from the `X-Provider-Id` header that the Gateway sets (from `DEV_PROVIDER_ID` with the `dev` profile, from the JWE later). The service never reads it from the path or body.
+
+| Request | Result |
+| --- | --- |
+| `GET /api/v1/providers/me/profile` | `200` with `accountId`, `version`, `authType`, `ssoProvider`, `email`, `companyName`, `phoneCountryCode`, `phoneNumber`, `countryOfResidence`, `addressLine`, `city`, `category`, `displayName`, `logo` (`{ url, width, height, sizeBytes }`) and `editableFields`, read from the shard the directory names. Registration does not collect `city`, `category` or `logo`, so they are `null` until the provider sets them; `displayName` falls back to `companyName`. No or malformed header: `401 UNAUTHENTICATED`. Unknown, not yet active or moved-away account: `404 PROFILE_NOT_FOUND`. Database down: retryable `503 TEMPORARILY_UNAVAILABLE`. |
+| `PATCH /api/v1/providers/me/profile` | Edits any of `companyName`, `phoneCountryCode` + `phoneNumber` (sent together), `countryOfResidence`, `addressLine`, `city`, `category`. Send `If-Match` with the `version` from GET and an `Idempotency-Key` UUID, and keep the key on retries. `200` with the saved profile and the next `version`. A repeat with the same key and body returns the first response without saving again; a different body under that key is `409 IDEMPOTENCY_CONFLICT`. Other errors: no `If-Match` `428 VERSION_REQUIRED`; stale version `409 VERSION_CONFLICT`; invalid value `400 VALIDATION_ERROR` with `fieldErrors`; a read-only field such as `email` `403 FIELD_NOT_EDITABLE`; a phone held by another account `409 PHONE_ALREADY_USED`; account being moved `423 ACCOUNT_MIGRATING` (retryable); a country on another shard `409 ACCOUNT_MOVE_NOT_AVAILABLE` until M2-28c. |
+| `GET /api/v1/reference/countries` | `200` with `[{ "code", "name", "dialCode" }]` from the directory's country table, sorted by name. No sign-in needed. Cached for one hour. |
+
+A repeated `Idempotency-Key` is answered from the stored response before the directory is touched, so a repeat never reserves, frees or restores a phone number. A new phone number is reserved in the directory before the shard saves it, so two accounts can never claim it. After the shard step, the reservation replaces the old number for phone sign-in only if the shard now holds the reserved number; otherwise it is released. If a request stops in between, a task that runs every minute finishes reservations older than five minutes when the shard holds the number, and releases them when it does not.
+
 ## Local verification
 
 Run the module's tests from `Project/Backend` with Java 21 and Docker. The tests use disposable PostgreSQL 17 databases and exercise the service startup path.
@@ -72,7 +84,7 @@ Run the module's tests from `Project/Backend` with Java 21 and Docker. The tests
 
 ## Local credential lookup
 
-Registration and the internal `CredentialLookup` service share email and phone validation and canonicalization. They strip surrounding whitespace, lowercase email with the root locale, and preserve the full international phone number. Both use the same configured shard registry and Spring Security PBKDF2 encoder. The encoder retains the stored hash format from #120.
+Registration and the internal `CredentialLookup` service share email and phone validation and canonicalization. They strip surrounding whitespace, lowercase email with the root locale, and store the phone as its canonical E.164 number, so `+840914000001` registers and signs in as `+84914000001`. Both use the same configured shard registry and Spring Security PBKDF2 encoder. The encoder retains the stored hash format from #120.
 
 `LoginRouteResolver` accepts a canonical identifier and returns one account ID and configured destination, or an empty result. The directory resolver requires a current identifier and placed account. `RedisLoginRouteResolver` wraps it for email. Phone always uses the directory.
 
@@ -80,6 +92,37 @@ Registration and the internal `CredentialLookup` service share email and phone v
 
 A saved route can be up to five minutes old. Nothing changes an account's email or shard yet. Country transfer ([#153](https://github.com/Sys-Arch-Des/Provider-Portal/issues/153)) must handle this: after a move, an old route leads to the previous shard, which rejects the correct password until the route expires.
 
-The selected shard checks identifier ownership, the serving guard and active local account state. Each valid attempt that reaches a credential outcome makes one password comparison. Eligible accounts use their stored hash. Generic rejections use a dummy hash. A checked wrong password for an eligible account carries its internal route for account-level lockout in #159.
+The selected shard checks identifier ownership, the serving guard and active local account state. Each valid attempt that reaches a credential outcome makes one password comparison. Eligible accounts use their stored hash. Generic rejections use a dummy hash. A checked wrong password for an eligible account carries its internal route for the account-level lockout below.
 
-A fenced account or stale route returns a generic rejection without attributing a password failure. This preserves the one-shard boundary and keeps account state out of the credential result. Storage errors propagate separately as availability failures. The account move and availability policies are tracked in [#153](https://github.com/Sys-Arch-Des/Provider-Portal/issues/153) and [#165](https://github.com/Sys-Arch-Des/Provider-Portal/issues/165). HTTP and session handling are downstream of this component. See [credential lookup #158](https://github.com/Sys-Arch-Des/Provider-Portal/issues/158) and [Redis email routing #164](https://github.com/Sys-Arch-Des/Provider-Portal/issues/164).
+A fenced account or stale route returns a generic rejection without attributing a password failure. This preserves the one-shard boundary and keeps account state out of the credential result. Storage errors propagate separately as availability failures. The account move and availability policies are tracked in [#153](https://github.com/Sys-Arch-Des/Provider-Portal/issues/153) and [#165](https://github.com/Sys-Arch-Des/Provider-Portal/issues/165). HTTP and session handling are described below. See [credential lookup #158](https://github.com/Sys-Arch-Des/Provider-Portal/issues/158) and [Redis email routing #164](https://github.com/Sys-Arch-Des/Provider-Portal/issues/164).
+
+## Sign-in lockout
+
+Five wrong passwords within 60 seconds block password sign-in for that account for five minutes. Failures through email and phone count together, because `failed_login` stores the account ID. Each decision locks the account row, so concurrent failures trigger one block. The fifth failure sets `blocked_until`. Attempts during the block are not counted and do not move its end, and the correct password is refused too. Sign-in works again when the five minutes end, and no manual step is needed. A successful sign-in does not clear earlier failures. Sessions that are already open keep working, so a stranger who guesses passwords cannot sign the provider out.
+
+An unknown account, a wrong password, a blocked account and an account that cannot use password sign-in return the same `401 SIGN_IN_REJECTED` body and headers. The message always mentions the five-minute wait, so it does not reveal a block or whether the account exists. Response time still differs, because a checked wrong password also writes to the shard. In the review of #207, the median on local PostgreSQL was 26.2 ms for an unknown account, 27.5 ms for a pending one, 28.8 ms for a blocked one and 32.2 ms for a wrong password on an active one. Repeated requests can therefore show that an account is active or blocked. A database outage returns `503` and adds no failure.
+
+## Sessions
+
+| Request | Input | Result |
+| --- | --- | --- |
+| `POST /api/v1/auth/login` | JSON with `identifier` (email or international phone) and `password` | `200` with `tokenType`, `accessToken`, `accessExpiresAt`, `refreshToken` and `refreshExpiresAt` |
+| `POST /api/v1/auth/refresh` | JSON with `refreshToken` | `200` with a new pair in the same format. The old refresh token and the old access token stop working. |
+| `POST /api/v1/auth/logout` | JSON with `refreshToken` | `204`. Both tokens of the session stop working. A repeated logout also returns `204`. |
+| `GET /api/v1/auth/session` | `Authorization: Bearer <accessToken>` | `200` with `accountId`, `role`, `sessionId` and `expiresAt` for a usable access token |
+
+A missing, expired, altered or revoked token returns `401 INVALID_SESSION`. When a store cannot be checked, or the account is being moved between shards, the result is a retryable `503 TEMPORARILY_UNAVAILABLE`. Errors use the same envelope as registration.
+
+**Tokens.** Both tokens are JWEs with `alg` `dir` and `enc` `A256GCM`. Access lasts 15 minutes, or until the refresh deadline if that is sooner. The refresh deadline is seven days after sign-in and does not move. The access token has the claims `iss`, `sub` (account ID), `role`, `sid`, `jti`, `iat` and `exp`. `ACCOUNT_ACCESS_TOKEN_KEY` and `ACCOUNT_REFRESH_TOKEN_KEY` must be two different 32-byte Base64 keys. Whoever holds a key can also create tokens with it, so share only the access key, and only with a service that must read access tokens. There is one active key of each kind, so changing it ends all sessions.
+
+**Rotation.** A refresh token works once. `app_session` stores only the SHA-256 hash of its ID. Using a rotated token again ends the whole session, because someone holds a copy. A client must therefore send one refresh at a time. If a refresh response is lost, the provider signs in again.
+
+**Revocation.** The dedicated Redis (`ACCOUNT_REVOCATION_REDIS_*`) holds `pp:revoked:session:<sid>` after logout or reuse, and `pp:revoked:access:<jti>` for an access token replaced by a refresh. Each marker expires with the access token it blocks. An access token is valid only if neither key exists and `app_session.revoked_at` is empty.
+
+- Logout saves `revoked_at` first and then writes the marker. If Redis fails, the response is `503`, the saved logout still applies, and a repeated logout writes the marker.
+- Reuse of a rotated token saves `revoked_at` first too. The response is `401` even if Redis fails, because the saved revocation already ends the session.
+- Refresh writes the marker before its database commit. If Redis fails, nothing changes and the same refresh token can be retried.
+
+Redis calls time out after 300 ms, because a refresh waits for Redis while it holds a database connection.
+
+Redis is not part of the service health check, so registration and activation keep working when it is down.

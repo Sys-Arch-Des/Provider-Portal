@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
@@ -23,10 +24,12 @@ import com.roomscanner.pp.booking.room.RoomSnapshotProjector;
 import com.roomscanner.pp.booking.room.RoomUpserted;
 import com.roomscanner.pp.booking.shard.ShardId;
 import com.roomscanner.pp.booking.shard.ShardRouter;
+import com.roomscanner.pp.messaging.Reply;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.TransientDataAccessResourceException;
@@ -49,7 +52,7 @@ class QuoteServiceTest extends BookingDatabasesTestSupport {
     private QuoteService.DiscountLookup discounts = (roomId, provider) -> {
         throw new AssertionError("unexpected discount lookup");
     };
-    private final Clock clock = Clock.fixed(Instant.parse("2026-12-22T03:00:00Z"), ZoneOffset.UTC);
+    private Clock clock = at("2026-12-22T03:00:00Z");
     private final JdbcTemplate shard = DATABASES_UNDER_TEST.shard(SHARD_1);
     private final QuoteRequest request = request("c-9", 0);
 
@@ -532,5 +535,75 @@ class QuoteServiceTest extends BookingDatabasesTestSupport {
         };
         assertThat(service(this::hold).handle(guests(1, 2, 0)).error().code()).isEqualTo("GUESTS_EXCEED_CAPACITY");
         assertNothingStoredAndNoWrite();
+    }
+
+    private static Clock at(String instant) {
+        return Clock.fixed(Instant.parse(instant), ZoneOffset.UTC);
+    }
+
+    private void assertPastCheckIn(Reply<QuoteResponse> reply) {
+        assertThat(reply.error().code()).isEqualTo("VALIDATION_ERROR");
+        assertThat(reply.error().retryable()).isFalse();
+        assertNothingStoredAndNoWrite();
+    }
+
+    /** Check-in is 10 January. New York is UTC-5 and Vietnam is UTC+7. */
+    @ParameterizedTest
+    @CsvSource({
+        "America/New_York, 2027-01-11T04:59:59Z", // UTC is already on the 11th
+        "Asia/Ho_Chi_Minh, 2027-01-09T17:00:00Z", // UTC is still on the 9th
+        "Asia/Ho_Chi_Minh, 2027-01-10T16:59:59Z"
+    })
+    void checkInTodayAtThePropertyIsAllowed(String timezone, String now) {
+        shard.update("UPDATE room_snapshot SET timezone = ?", timezone);
+        clock = at(now);
+        assertThat(service(this::hold).handle(request).data()).isNotNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "America/New_York, 2027-01-11T05:00:00Z",
+        "Asia/Ho_Chi_Minh, 2027-01-10T17:00:00Z" // UTC is still on the 10th
+    })
+    void aCheckInBeforeTodayAtThePropertyIsAFinalErrorAndHoldsNothing(String timezone, String now) {
+        shard.update("UPDATE room_snapshot SET timezone = ?", timezone);
+        clock = at(now);
+        assertPastCheckIn(service(this::hold).handle(request));
+        assertThat(lookups.get()).isZero();
+    }
+
+    @Test
+    void aStoredQuoteIsStillReturnedAfterItsCheckInDay() {
+        var original = service(this::hold).handle(request);
+        assertThat(original.data()).isNotNull();
+        clock = at("2027-01-12T12:00:00Z");
+        assertThat(service(this::hold).handle(request)).isEqualTo(original);
+        assertThat(calls.get()).isOne();
+    }
+
+    @Test
+    void aCheckInDayThatEndsWhileCpAnswersIsNotHeld() {
+        var now = new AtomicReference<>(Instant.parse("2027-01-11T04:59:59Z"));
+        clock = new Clock() {
+            @Override
+            public Instant instant() {
+                return now.get();
+            }
+
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+        };
+        cp = customer -> {
+            now.set(Instant.parse("2027-01-11T05:00:00Z"));
+            return standard.lookUp(customer);
+        };
+        assertPastCheckIn(service(this::hold).handle(request));
     }
 }

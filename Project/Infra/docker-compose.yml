@@ -90,6 +90,22 @@ services:
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
 
+  # Session revocation only (2.2 Login). Kept apart from the cache Redis so that eviction or a cache flush
+  # cannot bring back an ended session. The append-only file keeps the markers across a restart.
+  account-revocation-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${ACCOUNT_REVOCATION_REDIS_PASSWORD:?set ACCOUNT_REVOCATION_REDIS_PASSWORD in .env}", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - account-revocation-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    environment:
+      REDIS_PASSWORD: ${ACCOUNT_REVOCATION_REDIS_PASSWORD}
+
   mailhog:
     image: mailhog/mailhog:v1.0.1
     platform: linux/amd64
@@ -137,6 +153,10 @@ services:
       ACCOUNT_REGISTRATION_KEY: ${ACCOUNT_REGISTRATION_KEY:-}
       ACCOUNT_ACTIVATION_BASE_URL: ${ACCOUNT_ACTIVATION_BASE_URL:-http://localhost:${GATEWAY_PORT:-8080}}
       ACCOUNT_MAIL_FROM: ${ACCOUNT_MAIL_FROM:-provider-portal@example.test}
+      ACCOUNT_ACCESS_TOKEN_KEY: ${ACCOUNT_ACCESS_TOKEN_KEY:-}
+      ACCOUNT_REFRESH_TOKEN_KEY: ${ACCOUNT_REFRESH_TOKEN_KEY:-}
+      ACCOUNT_REVOCATION_REDIS_HOST: account-revocation-redis
+      ACCOUNT_REVOCATION_REDIS_PASSWORD: ${ACCOUNT_REVOCATION_REDIS_PASSWORD}
     depends_on:
       discovery:
         condition: service_healthy
@@ -145,6 +165,8 @@ services:
       redis:
         condition: service_started # Only a cache here. Sign-in reads the directory without it.
       postgres:
+        condition: service_healthy
+      account-revocation-redis:
         condition: service_healthy
       mailhog:
         condition: service_started
@@ -252,3 +274,4 @@ services:
 volumes:
   kafka-data:
   postgres-data:
+  account-revocation-data:
