@@ -52,6 +52,19 @@ EUREKA_USERNAME=pp EUREKA_PASSWORD=<letters-and-digits> ./mvnw -pl infrastructur
 
 Each service reads these environment variables (with local defaults): `PORT`, `EUREKA_URL` (`http://localhost:8761/eureka`, add the login as above), `KAFKA_BOOTSTRAP_SERVERS` (`localhost:9092`). Kafka is only contacted once a service sends or listens.
 
+## Sign-in when a copy of Account Service is down
+
+The gateway keeps one circuit breaker for each registered copy of `account-service`, for `POST /api/v1/auth/login` only (PP-LOGIN-U06, BE-U08). Settings are under `pp.gateway.login-circuit`.
+
+| What happens | What the gateway does |
+|---|---|
+| A copy refuses the connection, or accepts none within 2 seconds | Sends the sign-in to the next copy. It reached nobody, so this is safe. |
+| A copy accepts the connection but does not answer within 5 seconds, or the connection breaks | Answers `503`. It does not try another copy, because this one may already have counted a wrong password. |
+| Three sign-ins in a row get no answer from a copy | Opens its circuit: the copy is skipped for 10 seconds. Then one sign-in probes it. An answer closes the circuit, and no answer opens it for another 10 seconds. |
+| No copy can take the sign-in | Answers `503 TEMPORARILY_UNAVAILABLE` with `Retry-After` at once. |
+
+Every HTTP answer counts as working. A wrong password (`401`) never opens a circuit. Neither does a `503` from Account Service, which can mean that one database shard is down while accounts on the other can still sign in. Account Service gives up on a database connection after 3 seconds, so that `503` arrives before the gateway's 5 seconds end. An outage adds no password failure, because only Account Service counts them, after it has checked a password.
+
 ## Adding a service
 
 1. Copy a folder under `services/`, rename the module, package and application class, and pick the next port.

@@ -1,5 +1,7 @@
 package com.roomscanner.pp.account;
 
+import java.time.Duration;
+
 import javax.sql.DataSource;
 
 import com.zaxxer.hikari.HikariDataSource;
@@ -12,6 +14,9 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(AccountDatabaseProperties.class)
 class AccountDatabaseConfiguration {
+
+    /** Below the gateway's 5 seconds for a sign-in, so a database outage is answered with 503 and not with silence. */
+    private static final Duration CONNECTION_TIMEOUT = Duration.ofSeconds(3);
 
     @Bean
     HikariDataSource directoryDataSource(AccountDatabaseProperties properties) {
@@ -50,6 +55,7 @@ class AccountDatabaseConfiguration {
         dataSource.setJdbcUrl(settings.url());
         dataSource.setUsername(settings.username());
         dataSource.setPassword(settings.password());
+        dataSource.setConnectionTimeout(CONNECTION_TIMEOUT.toMillis());
         return dataSource;
     }
 }
