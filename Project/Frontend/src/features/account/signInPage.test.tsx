@@ -3,9 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { RequireSession, SignInPage } from './index';
-import { AccountError, type AccountService, type SessionTokens } from './services/accountService';
+import { AccountError, readActivationLink, type AccountService, type SessionTokens } from './services/accountService';
 import { createMockAccountService } from './services/accountService.mock';
-import { stubService, withService } from './testing';
+import { stubService, validForm, withService } from './testing';
 
 const TOKENS: SessionTokens = { accessToken: 'access', refreshToken: 'refresh' };
 
@@ -55,26 +55,44 @@ describe('sign-in page', () => {
     expect(router.state.location.pathname).toBe('/');
   });
 
-  it.each([' +84 905 123 456 ', '+84 90-512-3456', '+84 (905) 123456'])('accepts the phone number %s', async (typed) => {
+  it.each([
+    [' +84 905 123 456 ', '+84905123456'],
+    ['+84 (90) 512-3456', '+84905123456'],
+    ['0905 123 456', '+84905123456'],
+    ['(202) 555-0123', '+12025550123'],
+    ['+44 20 7946 0958', '+442079460958'],
+  ])('sends the phone number %s as %s', async (typed, sent) => {
     const service = stubService();
     service.signIn.mockResolvedValue(TOKENS);
     renderAt('/sign-in', service);
 
     await signIn(typed);
 
-    expect(service.signIn.mock.calls[0][0].identifier).toBe('+84905123456');
+    expect(service.signIn.mock.calls[0][0].identifier).toBe(sent);
   });
 
-  it('asks for the country code instead of sending a local phone number', async () => {
+  it.each(['0905 123', '555-0123', 'frontdesk'])('refuses %s before sending anything', async (typed) => {
     const service = stubService();
+    renderAt('/sign-in', service);
+
+    await signIn(typed);
+
+    expect(screen.getByText('Enter an email address or a full phone number, for example 0905 123 456 or +84 905 123 456.'))
+      .toBeTruthy();
+    expect(document.activeElement).toBe(identifier());
+    expect(service.signIn).not.toHaveBeenCalled();
+  });
+
+  it('signs in with the local number used to register', async () => {
+    const service = createMockAccountService();
+    const { accountId } = await service.register({ ...validForm, phone: '0905 123 456' }, 'registration-key');
+    const link = new URL(service.previewActivation!(accountId)!, 'http://localhost').searchParams;
+    await service.activate(readActivationLink(link)!);
     renderAt('/sign-in', service);
 
     await signIn('0905 123 456');
 
-    expect(screen.getByText('Enter an email address, or a phone number with its country code, for example +84 905 123 456.'))
-      .toBeTruthy();
-    expect(document.activeElement).toBe(identifier());
-    expect(service.signIn).not.toHaveBeenCalled();
+    await screen.findByRole('heading', { name: 'Portal' });
   });
 
   it('keeps a dash in an email address', async () => {

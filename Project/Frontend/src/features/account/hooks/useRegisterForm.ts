@@ -35,6 +35,8 @@ export function useRegisterForm() {
       ...current,
       [field]: undefined,
       ...(field === 'password' && { confirmPassword: undefined }),
+      // The country decides how a local phone number is read.
+      ...(field === 'countryOfResidence' && { phone: undefined }),
     }));
     setError('');
   }
@@ -56,7 +58,7 @@ export function useRegisterForm() {
     inFlight.current = true;
     setBusy(true);
     try {
-      const result = await service.register({ ...values, phone: normalizePhone(values.phone) }, registrationKey);
+      const result = await service.register({ ...values, phone: normalizePhone(values.phone, values.countryOfResidence) }, registrationKey);
       setSubmitted({ ...result, email: values.email.trim(), registrationKey });
       setValues((current) => ({ ...current, password: '', confirmPassword: '' }));
     } catch (failure) {
