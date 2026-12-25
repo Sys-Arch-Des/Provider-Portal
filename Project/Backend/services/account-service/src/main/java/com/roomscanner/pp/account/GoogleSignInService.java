@@ -14,7 +14,9 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import javax.sql.DataSource;
 
-import com.roomscanner.pp.account.SessionService.IssuedTokens;
+import com.roomscanner.pp.account.GoogleClient.GoogleUser;
+import com.roomscanner.pp.account.GoogleRegistration.Finished;
+import com.roomscanner.pp.account.GoogleRegistration.Next;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -36,16 +38,19 @@ final class GoogleSignInService {
     private final GoogleClient google;
     private final SessionTokens tokens;
     private final SessionService sessions;
+    private final GoogleRegistration registrations;
     private final RegistrationSecrets secrets;
     private final JdbcTemplate directory;
     private final TransactionTemplate directoryTx;
     private final Clock clock;
 
-    GoogleSignInService(GoogleClient google, SessionTokens tokens, SessionService sessions, RegistrationSecrets secrets,
+    GoogleSignInService(GoogleClient google, SessionTokens tokens, SessionService sessions,
+                        GoogleRegistration registrations, RegistrationSecrets secrets,
                         @Qualifier("directoryDataSource") DataSource directory, Clock clock) {
         this.google = google;
         this.tokens = tokens;
         this.sessions = sessions;
+        this.registrations = registrations;
         this.secrets = secrets;
         this.directory = new JdbcTemplate(directory);
         directoryTx = new TransactionTemplate(new JdbcTransactionManager(directory));
@@ -67,9 +72,11 @@ final class GoogleSignInService {
 
     /** Checks Google's answer and returns the one-time code for the web app. */
     String confirm(String browser, String googleCode) {
-        ExternalIdentity identity = google.identify(googleCode, derive(browser, "verifier"), derive(browser, "nonce"));
+        GoogleUser user = google.identify(googleCode, derive(browser, "verifier"), derive(browser, "nonce"));
+        ExternalIdentity identity = user.identity();
         String code = secrets.newToken();
         Instant now = clock.instant();
+        registrations.open(identity, user.email());
         directory.update("DELETE FROM sso_sign_in_code WHERE expires_at <= ?", Timestamp.from(now));
         directory.update("""
                 INSERT INTO sso_sign_in_code (code_hash, browser_hash, issuer, subject, expires_at) VALUES (?, ?, ?, ?, ?)
@@ -78,7 +85,8 @@ final class GoogleSignInService {
         return code;
     }
 
-    IssuedTokens exchange(String browser, String code) {
+    /** Signs in a returning user, or says what a new one still has to do. */
+    Next exchange(String browser, String code) {
         google.requireConfigured();
         if (browser == null) throw GoogleFailures.expired();
         // The code is used up only if the session is saved. After a 503 the web app can send the same code again.
@@ -89,7 +97,7 @@ final class GoogleSignInService {
                     """, (rs, row) -> new ExternalIdentity(rs.getString("issuer"), rs.getString("subject")),
                     RegistrationSecrets.hash(code), RegistrationSecrets.hash(browser), Timestamp.from(clock.instant()))
                     .stream().findFirst().orElseThrow(GoogleFailures::expired);
-            return sessions.signIn(identity).orElseThrow(GoogleFailures::accountNotFound);
+            return sessions.signIn(identity).<Next>map(Finished::new).orElseGet(() -> registrations.resume(identity));
         });
     }
 
