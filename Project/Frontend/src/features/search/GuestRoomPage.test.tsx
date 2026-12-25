@@ -38,6 +38,7 @@ describe('Room as guests see it', () => {
       'Private bathroom',
       'Air conditioning',
     ]);
+    expect(screen.getByRole('list', { name: 'Photos' }).tabIndex).toBe(0); // the row scrolls sideways on phones
     expect(screen.getAllByRole('img').map((i) => i.getAttribute('alt'))).toEqual([1, 2, 3].map((n) => `Deluxe Double, photo ${n} of 3`));
     for (const text of ['₫1,200,000', '18–21 Jan · 3 nights', '2 rooms · 3 adults, 1 child', '4 rooms left on these dates']) {
       expect(screen.getByText(text)).toBeTruthy();
@@ -71,7 +72,7 @@ describe('Room as guests see it', () => {
     renderRoom('no-such-room');
 
     expect(await screen.findByRole('heading', { name: 'We can’t find this room' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Go to Guest view' }).getAttribute('href')).toBe('/guest-view');
+    expect(screen.getByRole('link', { name: 'Go to Guest view' }).getAttribute('href')).toBe(`/guest-view?${STAY}`);
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(screen.queryByText(/^Preview/)).toBeNull();
   });

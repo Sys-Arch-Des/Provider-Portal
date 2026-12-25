@@ -36,7 +36,7 @@ export function GuestRoomPage({ today = localToday() }: { today?: string }) {
   } else if (state.status === 'loading') {
     content = <p role="status">Loading room…</p>;
   } else if (state.status === 'not-found') {
-    content = <Message title="We can’t find this room" text="It may be archived, or the link is wrong." to="/guest-view" />;
+    content = <Message title="We can’t find this room" text="It may be archived, or the link is wrong." to={results} />;
   } else if (state.status === 'error') {
     content = (
       <div role="alert">
@@ -149,7 +149,8 @@ function Preview({ room, stay }: { room: GuestRoom; stay: Stay }) {
 function Photos({ room }: { room: GuestRoom }) {
   if (room.images.length === 0) return <div className="gr-photos gr-photos--none">No photos yet</div>;
   return (
-    <ul className="gr-photos" aria-label="Photos">
+    // Safari lets the keyboard scroll the row only if the row can take focus.
+    <ul className="gr-photos" aria-label="Photos" tabIndex={room.images.length > 1 ? 0 : undefined}>
       {room.images.map((url, i) => (
         <li key={i} className="gr-photo">
           <img src={url} alt={`${room.name}, photo ${i + 1} of ${room.images.length}`} />
