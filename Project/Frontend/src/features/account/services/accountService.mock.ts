@@ -1,3 +1,4 @@
+import { ApiError } from '../../../services/http/httpClient';
 import { AccountError, type AccountService, type ActivationLink, type Credentials, type ResendResult } from './accountService';
 import { normalizePhone, validateRegistration } from '../registration';
 
@@ -167,7 +168,7 @@ export function createMockAccountService(now: () => number = () => Date.now()): 
 
     async refreshSession(refreshToken) {
       if (!refreshTokens.delete(refreshToken)) {
-        throw new AccountError(401, 'Sign in again.', [], 'INVALID_SESSION');
+        throw new ApiError(401, { code: 'INVALID_SESSION', message: 'Sign in again.', retryable: false });
       }
       return issueTokens();
     },

@@ -50,6 +50,10 @@ export class SessionStore {
     onExpired?.();
   }
 
+  /**
+   * Resolves to null when the session is over. Rejects when the token could not be renewed for now: the session stays,
+   * and the next call tries again.
+   */
   refresh(
     session: Session,
     rejectedToken: string,
@@ -63,7 +67,6 @@ export class SessionStore {
 
     active.pendingRefresh ??= Promise.resolve()
       .then(() => this.active === active ? refreshAccessToken() : null)
-      .catch(() => null)
       .then((token) => {
         if (this.active !== active) return null;
         if (!token) {
@@ -72,6 +75,9 @@ export class SessionStore {
         }
         active.accessToken = token;
         return token;
+      }, (error: unknown) => {
+        if (this.active !== active) return null;
+        throw error;
       })
       .finally(() => {
         active.pendingRefresh = undefined;

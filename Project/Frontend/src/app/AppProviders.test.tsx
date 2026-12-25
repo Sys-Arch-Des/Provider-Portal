@@ -51,8 +51,13 @@ describe('sign-in against a mocked backend', () => {
   const rejected = (code: string, message: string) =>
     Response.json({ error: { code, message, retryable: false, fieldErrors: [] } }, { status: 401 });
 
-  /** Only `validAccess` opens portal data; the refresh endpoint answers with `refresh`. */
-  async function openPromotions(validAccess: string, refresh: () => Response) {
+  /** Portal requests need the token that `accepted` names; the refresh endpoint answers with `refresh`. */
+  async function openPortal(
+    page: string,
+    accepted: () => string,
+    refresh: () => Response,
+    data: (path: string, init?: RequestInit) => unknown = () => [],
+  ) {
     vi.stubEnv('VITE_USE_MOCK_API', 'false');
     vi.resetModules();
     const fetch = vi.fn<typeof globalThis.fetch>(async (url, init) => {
@@ -61,17 +66,20 @@ describe('sign-in against a mocked backend', () => {
         return String(init?.body).includes('Room2026!') ? pair(1) : rejected('SIGN_IN_REJECTED', 'Check your details.');
       }
       if (path === '/api/v1/auth/refresh') return refresh();
-      const authorized = new Headers(init?.headers).get('Authorization') === `Bearer ${validAccess}`;
-      return authorized ? Response.json([]) : rejected('INVALID_SESSION', 'Sign in again.');
+      const authorized = new Headers(init?.headers).get('Authorization') === `Bearer ${accepted()}`;
+      return authorized ? Response.json(data(path, init)) : rejected('INVALID_SESSION', 'Sign in again.');
     });
     vi.stubGlobal('fetch', fetch);
     const { AppProviders } = await import('./AppProviders');
     const { routes } = await import('./routes');
-    const router = createMemoryRouter(routes, { initialEntries: ['/promotions'] });
+    const router = createMemoryRouter(routes, { initialEntries: [page] });
     render(<AppProviders><RouterProvider router={router} /></AppProviders>);
     const calls = (path: string) => fetch.mock.calls.filter(([url]) => url === path);
     return { fetch, router, calls };
   }
+
+  const openPromotions = (validAccess: string, refresh: () => Response) =>
+    openPortal('/promotions', () => validAccess, refresh);
 
   async function signIn(password: string) {
     await userEvent.type(screen.getByLabelText('Email or phone'), 'frontdesk@example.com');
@@ -116,6 +124,64 @@ describe('sign-in against a mocked backend', () => {
     expect((await screen.findByRole('status')).textContent).toBe('Your session has ended. Sign in again to continue.');
     expect(router.state.location.pathname).toBe('/sign-in');
     expect(calls('/api/v1/auth/refresh')).toHaveLength(1);
+  });
+
+  it('keeps an unsaved form open while the session cannot be renewed, then saves it', async () => {
+    const profile = {
+      accountId: 'a', version: 3, authType: 'LOCAL', ssoProvider: null, email: 'frontdesk@example.com',
+      companyName: 'River Hotel', phoneCountryCode: '+84', phoneNumber: '912345678', countryOfResidence: 'VN',
+      addressLine: '21 River Road', city: 'Hanoi', category: 'HOTEL', displayName: 'River Hotel', logo: null,
+      editableFields: ['companyName', 'phone', 'countryOfResidence', 'addressLine', 'city', 'category'],
+    };
+    const profilePath = '/api/v1/providers/me/profile';
+    let accepted = 'access-1';
+    const refresh = vi.fn<() => Response>()
+      .mockImplementationOnce(() => Response.json({
+        error: { code: 'TEMPORARILY_UNAVAILABLE', message: 'Try again shortly.', retryable: true, fieldErrors: [] },
+      }, { status: 503 }))
+      .mockImplementationOnce(() => { throw new TypeError('Failed to fetch'); })
+      .mockImplementation(() => pair(2));
+    const { router, calls } = await openPortal('/profile', () => accepted, refresh, (path, init) => {
+      if (path === profilePath) return { ...profile, ...JSON.parse(String(init?.body ?? '{}')) };
+      return path.endsWith('/countries') ? [{ code: 'VN', name: 'Vietnam', dialCode: '+84' }] : null;
+    });
+    await signIn('Room2026!');
+    const company = await screen.findByLabelText<HTMLInputElement>(/^Company name/);
+    await userEvent.clear(company);
+    await userEvent.type(company, 'Lake Hotel');
+    accepted = 'access-2'; // The access token expires while the provider types.
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Try again shortly.');
+    expect(router.state.location.pathname).toBe('/profile');
+    expect(company.isConnected).toBe(true);
+    expect(company.value).toBe('Lake Hotel');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not reach the server.');
+    expect(company.value).toBe('Lake Hotel');
+    expect(refresh).toHaveBeenCalledTimes(2);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByText('Changes saved.');
+    expect(company.value).toBe('Lake Hotel');
+    expect(calls('/api/v1/auth/refresh').map(([, init]) => JSON.parse(String(init?.body)).refreshToken))
+      .toEqual(['refresh-1', 'refresh-1', 'refresh-1']);
+    const saves = calls(profilePath).filter(([, init]) => init?.method === 'PATCH');
+    expect(new Set(saves.map(([, init]) => new Headers(init?.headers).get('Idempotency-Key'))).size).toBe(1);
+  });
+
+  it('returns to sign-in when a refresh whose answer was lost is refused the second time', async () => {
+    const refresh = vi.fn<() => Response>()
+      .mockImplementationOnce(() => { throw new TypeError('Failed to fetch'); })
+      .mockImplementation(() => rejected('INVALID_SESSION', 'Sign in again.'));
+    const { router } = await openPromotions('never', refresh);
+
+    await signIn('Room2026!');
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+
+    expect((await screen.findByRole('status')).textContent).toBe('Your session has ended. Sign in again to continue.');
+    expect(router.state.location.pathname).toBe('/sign-in');
   });
 
   it('keeps the tokens out of browser storage', async () => {

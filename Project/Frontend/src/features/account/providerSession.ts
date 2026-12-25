@@ -1,4 +1,5 @@
 // Sign-in session (SRS 2.2, M2-34). Both tokens stay in memory, so a page reload asks for sign-in again.
+import { ApiError } from '../../services/http/httpClient';
 import type { SessionStatus, SessionStore } from '../../services/http/sessionStore';
 import type { AccountService, Credentials } from './services/accountService';
 
@@ -6,7 +7,10 @@ export interface ProviderSession {
   getStatus(): SessionStatus;
   subscribe(listener: () => void): () => void;
   signIn(credentials: Credentials): Promise<void>;
-  /** For HttpClient, which shares one call between requests that got a 401 together. */
+  /**
+   * For HttpClient, which shares one call between requests that got a 401 together. Resolves to null when the server
+   * refuses the refresh token. Rejects on a temporary failure and keeps the refresh token for the next call.
+   */
   refreshAccessToken(): Promise<string | null>;
 }
 
@@ -33,9 +37,14 @@ export function createProviderSession(
     async refreshAccessToken() {
       const session = current;
       if (!session) return null;
-      const { accessToken, refreshToken } = await service.refreshSession(session.refreshToken);
-      session.refreshToken = refreshToken;
-      return accessToken;
+      try {
+        const { accessToken, refreshToken } = await service.refreshSession(session.refreshToken);
+        session.refreshToken = refreshToken;
+        return accessToken;
+      } catch (error) {
+        if (error instanceof ApiError && !error.retryable) return null;
+        throw error;
+      }
     },
   };
 }

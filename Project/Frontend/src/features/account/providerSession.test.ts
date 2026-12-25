@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../services/http/httpClient';
 import { SessionStore } from '../../services/http/sessionStore';
 import { createProviderSession } from './providerSession';
 import type { AccountService, SessionTokens } from './services/accountService';
@@ -27,6 +28,31 @@ describe('provider session', () => {
     await expect(session.refreshAccessToken()).resolves.toBe('access-3');
 
     expect(service.refreshSession.mock.calls).toEqual([['refresh-1'], ['refresh-2']]);
+  });
+
+  it.each([
+    ['a 503', new ApiError(503, { code: 'TEMPORARILY_UNAVAILABLE', message: 'Try again shortly.', retryable: true })],
+    ['a proxy error page', new ApiError(502, null)],
+    ['no response', new TypeError('Failed to fetch')],
+  ])('keeps the refresh token after %s, so the next refresh can use it', async (_name, failure) => {
+    const { service, session } = setup();
+    service.refreshSession.mockRejectedValueOnce(failure).mockResolvedValueOnce(tokens('2'));
+    await session.signIn(credentials);
+
+    await expect(session.refreshAccessToken()).rejects.toBe(failure);
+    await expect(session.refreshAccessToken()).resolves.toBe('access-2');
+
+    expect(service.refreshSession.mock.calls).toEqual([['refresh-1'], ['refresh-1']]);
+  });
+
+  it.each([400, 401])('reports no token when the server refuses the refresh with %i', async (status) => {
+    const { service, session } = setup();
+    service.refreshSession.mockRejectedValue(
+      new ApiError(status, { code: 'INVALID_SESSION', message: 'Sign in again.', retryable: false }),
+    );
+    await session.signIn(credentials);
+
+    await expect(session.refreshAccessToken()).resolves.toBeNull();
   });
 
   it('forgets the refresh token when the session ends', async () => {

@@ -37,7 +37,11 @@ export interface HttpClientConfig {
   /** Returns the current access token (JWE). The gateway decrypts it. */
   getAccessToken?: () => string | null | Promise<string | null>;
   sessionStore?: SessionStore;
-  /** Renews the active session. The exchange itself must use skipAuth or a separate transport. */
+  /**
+   * Renews the active session. The exchange itself must use skipAuth or a separate transport.
+   * Resolve to null when renewal is refused: the session ends. Reject when it is unavailable for now: the session stays
+   * and the request fails with that error.
+   */
   refreshAccessToken?: () => Promise<string | null>;
   /** The app uses this callback to navigate to sign-in when the session expires. */
   onSessionExpired?: () => void;
@@ -101,8 +105,8 @@ export class HttpClient {
     let res = await send(token);
     if (res.status === 401 && sessionStore && session && token && refreshAccessToken) {
       opts.signal?.throwIfAborted();
-      const renewed = await sessionStore.refresh(session, token, refreshAccessToken, onSessionExpired);
-      opts.signal?.throwIfAborted();
+      const renewed = await sessionStore.refresh(session, token, refreshAccessToken, onSessionExpired)
+        .finally(() => opts.signal?.throwIfAborted());
 
       if (renewed && sessionStore.getSession() === session) {
         const retryToken = session.accessToken;

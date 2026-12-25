@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HttpClient } from '../../../services/http/httpClient';
+import { ApiError, HttpClient } from '../../../services/http/httpClient';
 import { SessionStore } from '../../../services/http/sessionStore';
 import { validForm } from '../testing';
 import { AccountError, createHttpAccountService, readActivationLink } from './accountService';
@@ -53,6 +53,15 @@ describe('http account service', () => {
     expect(failure).toMatchObject({ status: 409, code: 'IDENTIFIER_IN_USE', message: 'In use.', fieldErrors });
   });
 
+  it('reports a failed refresh as the ApiError that portal pages already handle', async () => {
+    reply(503, { error: { code: 'TEMPORARILY_UNAVAILABLE', message: 'Try again shortly.', retryable: true } });
+
+    const failure = await httpService().refreshSession('r-1').catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ApiError);
+    expect(failure).toMatchObject({ status: 503, code: 'TEMPORARILY_UNAVAILABLE', retryable: true });
+  });
+
   it('leaves a reply without an error body to the caller', async () => {
     vi.stubGlobal('fetch', async () => new Response('<h1>Bad gateway</h1>', { status: 502 }));
 
@@ -102,6 +111,8 @@ describe('mock account service', () => {
     const second = await service.refreshSession(first.refreshToken);
 
     expect(second.refreshToken).not.toBe(first.refreshToken);
-    await expect(service.refreshSession(first.refreshToken)).rejects.toMatchObject({ status: 401 });
+    const refused = service.refreshSession(first.refreshToken);
+    await expect(refused).rejects.toBeInstanceOf(ApiError);
+    await expect(refused).rejects.toMatchObject({ status: 401, retryable: false });
   });
 });
