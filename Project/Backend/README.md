@@ -25,7 +25,7 @@ Every service and infrastructure app exposes `/actuator/health` (plus `/health/l
 
 ## Access through the gateway
 
-Every route needs `Authorization: Bearer <access token>`, except `/api/account/**`, `/api/v1/auth/**` (registration, activation and sign-in) and `/api/v1/reference/countries`. The gateway asks Account Service (`GET /api/v1/auth/session`) on each request, so it holds no token key, and a logout applies to the next request.
+Every route needs `Authorization: Bearer <access token>`, except `/api/account/**`, `/api/v1/auth/**` (registration, activation and sign-in), `/api/v1/reference/countries` and reading a stored logo (`GET /api/v1/providers/{accountId}/logo/{file}`). The gateway asks Account Service (`GET /api/v1/auth/session`) on each request, so it holds no token key, and a logout applies to the next request.
 
 | Session check | What the caller gets |
 |---|---|

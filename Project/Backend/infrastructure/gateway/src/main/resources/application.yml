@@ -18,6 +18,14 @@ spring:
                 - Path=/api/account/**,/api/v1/auth/**,/api/v1/reference/countries
               metadata:
                 public: true
+            # A stored logo, which listings show without a token (M2-28d). Uploading one is still protected.
+            - id: account-logo
+              uri: lb://account-service
+              predicates:
+                - Path=/api/v1/providers/{accountId}/logo/{file}
+                - Method=GET
+              metadata:
+                public: true
             - id: account-service
               uri: lb://account-service
               predicates:

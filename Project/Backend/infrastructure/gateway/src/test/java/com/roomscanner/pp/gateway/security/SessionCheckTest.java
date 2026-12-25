@@ -38,6 +38,7 @@ class SessionCheckTest {
     private static final String SESSION = "/api/v1/auth/session";
     private static final String ACCOUNT_ID = "22222222-2222-2222-2222-222222222222";
     private static final String SPOOFED_ID = "99999999-9999-9999-9999-999999999999";
+    private static final String LOGO = "/api/v1/providers/" + ACCOUNT_ID + "/logo/44444444-4444-4444-4444-444444444444.webp";
     private static final String VALID_SESSION = """
             {"accountId":"%s","role":"RECEPTIONIST","sessionId":"33333333-3333-3333-3333-333333333333",\
             "expiresAt":"2026-12-23T05:00:00Z"}""".formatted(ACCOUNT_ID);
@@ -161,9 +162,19 @@ class SessionCheckTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/api/v1/providers/me/profile", "/api/v1/reference/anything-else"})
+    @ValueSource(strings = {"/api/v1/providers/me/profile", "/api/v1/providers/me/logo",
+            "/api/v1/reference/anything-else"})
     void theOtherRoutesOfAccountServiceAreCheckedToo(String path) throws Exception {
         assertInvalidSession(get(path, null));
+
+        assertThat(account.received).isEmpty();
+    }
+
+    /** Only reading a stored logo is public, because an img tag cannot send a token. */
+    @ParameterizedTest
+    @ValueSource(strings = {"PUT", "POST", "DELETE"})
+    void changingALogoNeedsAToken(String method) throws Exception {
+        assertInvalidSession(rest.exchange(LOGO, HttpMethod.valueOf(method), HttpEntity.EMPTY, String.class));
 
         assertThat(account.received).isEmpty();
     }
@@ -171,7 +182,7 @@ class SessionCheckTest {
     /** Needed before anyone is signed in. Account Service documents the country list as open too (#151). */
     @ParameterizedTest
     @ValueSource(strings = {"/api/account/register", "/api/account/activate", "/api/v1/auth/login", "/api/v1/auth/refresh",
-            "/api/v1/reference/countries"})
+            "/api/v1/reference/countries", LOGO})
     void publicRoutesNeedNoTokenAndCarryNoProvider(String path) {
         var response = get(path, null, "X-Provider-Id", SPOOFED_ID);
 
