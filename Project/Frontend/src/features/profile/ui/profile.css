@@ -21,7 +21,10 @@
   width: 92px; height: 92px; flex: none; display: grid; place-items: center;
   background: var(--pp-ink); color: var(--pp-ink-inverse); font-size: 1.7rem; border-radius: var(--pp-radius); overflow: hidden;
 }
-.pp-logo__tile img { width: 100%; height: 100%; object-fit: contain; } /* a wide or tall logo is shown whole */
+.pp-logo__tile img {
+  width: 100%; height: 100%; object-fit: contain; /* a wide or tall logo is shown whole */
+  background: var(--pp-surface-muted); /* light behind the logo: a dark logo on a transparent background stays visible */
+}
 .pp-logo__body { display: flex; flex-direction: column; gap: 0.35rem; align-items: flex-start; min-width: 0; }
 .pp-logo__error { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--pp-space-xs) var(--pp-space-sm); }
 .pp-logo__title { font-size: var(--e-type-body-size); font-weight: 600; color: var(--pp-ink); margin: 0; }
