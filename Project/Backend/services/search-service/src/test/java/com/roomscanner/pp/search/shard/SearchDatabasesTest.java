@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 
+import java.io.IOException;
+import java.net.ServerSocket;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
@@ -96,6 +98,20 @@ class SearchDatabasesTest extends SearchDatabasesTestSupport {
                     docker.unpauseContainerCmd(vietnam.getContainerId()).exec();
                 }
             }
+        }
+    }
+
+    @Test
+    void databasesThatHangAtStartAreWaitedForTogether() throws IOException {
+        // Accepts connections and never answers, so each one costs the 5 s login limit.
+        try (var silent = new ServerSocket(0)) {
+            var hangs = new Connection("jdbc:postgresql://localhost:" + silent.getLocalPort() + "/search", "a", "b");
+
+            assertTimeout(Duration.ofSeconds(9), () -> {
+                try (var databases = with(Map.of("JP", hangs, "KR", hangs, "US", connection("search_us")))) {
+                    assertThat(new SearchShardRouter(databases).forCountry("US")).isNotNull();
+                }
+            });
         }
     }
 

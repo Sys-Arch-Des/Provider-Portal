@@ -58,6 +58,16 @@ class SearchSchemaTest extends SearchDatabasesTestSupport {
     }
 
     @Test
+    void keepsASaleWindowThatIsOpenOnOneSideAndRefusesOneThatEndsBeforeItStarts() {
+        UUID roomId = addRoom(vietnam, "VN", "Lotus");
+        vietnam.update("UPDATE search_listing SET available_from = DATE '2027-01-13' WHERE room_id = ?", roomId);
+
+        assertThatThrownBy(() -> vietnam.update(
+                "UPDATE search_listing SET available_until = DATE '2027-01-12' WHERE room_id = ?", roomId))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
     void removingARoomRemovesItsNights() {
         UUID roomId = addRoom(vietnam, "VN", "Lotus");
         vietnam.update("INSERT INTO search_availability VALUES (?, DATE '2027-01-13', 0)", roomId);

@@ -65,9 +65,9 @@ public abstract class SearchDatabasesTestSupport {
         database.update("""
                 INSERT INTO search_listing (room_id, provider_id, branch_id, country_code, city_code, provider_name,
                     provider_category, room_name, room_type, amenities, price_amount, currency, quantity, capacity,
-                    description, source_version)
+                    bookable, description, source_version)
                 VALUES (?, ?, ?, ?, 'da-nang', ?, ?, 'Garden room', ?, string_to_array(?, ','), 45000000, 'VND', 3, 2,
-                    ?, 1)
+                    true, ?, 1)
                 """, roomId, UUID.randomUUID(), UUID.randomUUID(), country, providerName, category, roomType,
                 amenities, description);
         return roomId;

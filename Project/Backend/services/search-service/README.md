@@ -4,7 +4,7 @@ A read model of the rooms, with one database per country (PP-SEARCH-U01). A sear
 
 | Database | Schema | Tables |
 |---|---|---|
-| One per country (`VN`, `US`) | `src/main/resources/db/country` | `search_listing` (one row per active room), `search_availability` (free rooms per night), `search_provider_rating` |
+| One per country (`VN`, `US`) | `src/main/resources/db/country` | `search_listing` (one row per active room), `search_availability` (free rooms per night; the sale window and `bookable` are in `search_listing`), `search_provider_rating` |
 | Search Directory | `src/main/resources/db/directory` | `room_route` (room → country) |
 
 Flyway creates the tables at start. PostgreSQL fills `provider_name_norm` and `search_vector` itself, without case and accents (`search_plain`, `search_words`).
@@ -20,7 +20,7 @@ A database that is down at start, or a country in the directory that this instan
 
 ## Which rooms match (contract §3.1)
 
-`SearchRepository.findRooms(ListingQuery)` reads the city's rooms in the country's database. The keyword and every filter group must match the same room; inside a group any value will do.
+`SearchRepository.findRooms(ListingQuery)` reads the city's rooms in the country's database. Only bookable rooms match. The keyword and every filter group must match the same room; inside a group any value will do.
 
 A keyword matches in one of three ways:
 
@@ -34,7 +34,7 @@ Dates, guests, order and pages come with PP-01, PP-02 and PP-03 (M2-36).
 
 ## When a database is down
 
-The others keep working. A database that was down at start is tried again every 10 s (`search.databases.retry-interval`). `/actuator/health` is UP while at least one country can be searched; the log names the database that is down.
+The others keep working. A database that was down at start is tried again every 10 s (`search.databases.retry-interval`). `/actuator/health` is UP while at least one country can be searched, even if the directory is down: then only the lookup by room ID (PP-03) fails; the log names the database that is down.
 
 ## Adding a country
 

@@ -43,11 +43,16 @@ CREATE TABLE search_listing (
     currency            char(3)       NOT NULL,
     quantity            int           NOT NULL CHECK (quantity > 0),
     capacity            int           NOT NULL CHECK (capacity > 0),
-    images              text[]        NOT NULL DEFAULT '{}',
+    bookable            boolean       NOT NULL,
+    -- The sale window, both days included. Null: open on that side, which nightly rows could not say.
+    available_from      date,
+    available_until     date,
+    images              text[]        NOT NULL DEFAULT '{}', -- full-size URLs, the cover first
     description         text          NOT NULL,
     branch_address      varchar(500),
     source_version      bigint        NOT NULL CHECK (source_version >= 1), -- skip older room events
     updated_at          timestamptz   NOT NULL DEFAULT now(),
+    CHECK (available_from IS NULL OR available_until IS NULL OR available_until >= available_from),
     -- PostgreSQL fills both, so no writer can forget them.
     provider_name_norm  text          GENERATED ALWAYS AS (search_plain(provider_name)) STORED,
     search_vector       tsvector      NOT NULL GENERATED ALWAYS AS (
@@ -65,7 +70,8 @@ CREATE INDEX search_listing_vector_idx ON search_listing USING gin (search_vecto
 CREATE INDEX search_listing_amenities_idx ON search_listing USING gin (amenities);
 CREATE INDEX search_listing_provider_name_idx ON search_listing USING gin (provider_name_norm gin_trgm_ops); -- part of a name
 
--- Free rooms per night. No row means all rooms are free; 0 means the night cannot be booked.
+-- Free rooms per night, as Booking's inventory events report them. No row means that every room is free, if the listing
+-- is bookable and the night is inside its sale window.
 CREATE TABLE search_availability (
     room_id             uuid  NOT NULL REFERENCES search_listing (room_id) ON DELETE CASCADE,
     stay_date           date  NOT NULL,

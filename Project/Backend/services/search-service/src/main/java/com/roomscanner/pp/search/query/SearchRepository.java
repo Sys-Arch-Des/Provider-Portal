@@ -24,12 +24,12 @@ public class SearchRepository {
 
     /**
      * The rooms that match the keyword and every filter group; inside a group any value will do (contract §3.1).
-     * Dates, guests, order and pages are not applied here (M2-36).
+     * A room that is not bookable has no free night, so it never matches. Dates, guests, order and pages are not applied here (M2-36).
      */
     public List<UUID> findRooms(ListingQuery query) {
         JdbcTemplate database = router.forCountry(query.country());
         MapSqlParameterSource params = new MapSqlParameterSource("city", query.city());
-        List<String> conditions = new ArrayList<>(List.of("city_code = :city"));
+        List<String> conditions = new ArrayList<>(List.of("city_code = :city", "bookable"));
         if (!query.roomTypes().isEmpty()) {
             conditions.add("room_type = ANY (:roomTypes)");
             params.addValue("roomTypes", codes(query.roomTypes()));

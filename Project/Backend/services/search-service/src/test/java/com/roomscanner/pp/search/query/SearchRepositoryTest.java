@@ -119,6 +119,15 @@ class SearchRepositoryTest extends SearchDatabasesTestSupport {
     }
 
     @Test
+    void aRoomThatIsNotBookableIsNeverFound() {
+        UUID room = addRoom(vietnam, "VN", "Lotus");
+        vietnam.update("UPDATE search_listing SET bookable = false WHERE room_id = ?", room);
+
+        assertThat(search("lotus")).isEmpty();
+        assertThat(search("")).isEmpty();
+    }
+
+    @Test
     void anArchivedRoomIsNeverFound() {
         UUID room = addRoom(vietnam, "VN", "Lotus");
         vietnam.update("DELETE FROM search_listing WHERE room_id = ?", room); // archiving removes the row

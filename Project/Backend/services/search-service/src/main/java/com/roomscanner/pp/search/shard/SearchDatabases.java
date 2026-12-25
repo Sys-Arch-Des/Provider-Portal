@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -30,11 +32,13 @@ public class SearchDatabases implements AutoCloseable {
         startMissing();
     }
 
-    /** Tries again every database that is not ready yet. */
+    /** Opens every database that is not ready yet, all at once: one that hangs must not make the others wait. */
     @Scheduled(initialDelayString = "${search.databases.retry-interval:10s}",
             fixedDelayString = "${search.databases.retry-interval:10s}")
     public void startMissing() {
-        all().forEach(SearchDatabase::startIfNeeded);
+        try (ExecutorService threads = Executors.newCachedThreadPool()) { // close() waits until all have finished
+            all().forEach(database -> threads.execute(database::startIfNeeded));
+        }
     }
 
     public JdbcTemplate directory() {
