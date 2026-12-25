@@ -18,6 +18,7 @@ import {
   createProviderSession,
 } from '../features/account';
 import { RatingServiceProvider, createHttpRatingService, createMockRatingService } from '../features/reviews';
+import { SearchServiceProvider, createHttpSearchService, createMockSearchService } from '../features/search';
 import { HttpClient } from '../services/http/httpClient';
 import { sessionStore } from '../services/http/sessionStore';
 import { ToastProvider } from '../components/common/Toast';
@@ -67,6 +68,10 @@ const ratingService = env.useMockApi
   ? createMockRatingService()
   : createHttpRatingService(httpClient);
 
+const searchService = env.useMockApi
+  ? createMockSearchService()
+  : createHttpSearchService(httpClient);
+
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <ProfileApiProvider api={profileApi}>
@@ -76,7 +81,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
             <RatingServiceProvider service={ratingService}>
               <AccountServiceProvider service={accountService}>
                 <ProviderSessionProvider session={providerSession}>
-                  <ToastProvider>{children}</ToastProvider>
+                  <SearchServiceProvider service={searchService}>
+                    <ToastProvider>{children}</ToastProvider>
+                  </SearchServiceProvider>
                 </ProviderSessionProvider>
               </AccountServiceProvider>
             </RatingServiceProvider>

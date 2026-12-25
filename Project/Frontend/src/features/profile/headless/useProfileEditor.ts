@@ -70,11 +70,19 @@ export function countryName(countries: Country[], code: string): string {
   return NAMES_WITH_THE.has(code) ? `the ${name}` : name;
 }
 
-/** Same rules as registration (PP-REG-M03 via design §5.1). */
+/**
+ * Maximum lengths after trimming, the same as the Account Service
+ * (ProfileEdit.java, PATCH /api/v1/providers/me/profile) and registration (2.1).
+ */
+export const MAX_LENGTH = { companyName: 255, addressLine: 1000, city: 200 } as const;
+
+/** Same rules as registration (PP-REG-M03 via design §5.1). Lengths count the trimmed value, as the server does. */
 export function validate(values: ProfileFormValues, countries: Country[]): FieldErrors {
   const errors: FieldErrors = {};
-  if (!values.companyName.trim()) errors.companyName = 'Enter your company name.';
-  else if (values.companyName.length > 120) errors.companyName = 'Use 120 characters or fewer.';
+  const companyName = values.companyName.trim();
+  if (!companyName) errors.companyName = 'Enter your company name.';
+  else if (companyName.length > MAX_LENGTH.companyName)
+    errors.companyName = `Use ${MAX_LENGTH.companyName} characters or fewer.`;
 
   const phone = parsePhone(values.phone, countries);
   if (!phone) errors.phone = 'Start with a valid dialling code, for example +84.';
@@ -84,8 +92,14 @@ export function validate(values: ProfileFormValues, countries: Country[]): Field
   if (countries.length > 0 && !countries.some((c) => c.code === values.countryOfResidence)) {
     errors.countryOfResidence = 'Choose a country from the list.';
   }
-  if (!values.addressLine.trim()) errors.addressLine = 'Enter the address.';
-  if (!values.city.trim()) errors.city = 'Enter the city.';
+  const addressLine = values.addressLine.trim();
+  if (!addressLine) errors.addressLine = 'Enter the address.';
+  else if (addressLine.length > MAX_LENGTH.addressLine)
+    errors.addressLine = `Use ${MAX_LENGTH.addressLine} characters or fewer.`;
+
+  const city = values.city.trim();
+  if (!city) errors.city = 'Enter the city.';
+  else if (city.length > MAX_LENGTH.city) errors.city = `Use ${MAX_LENGTH.city} characters or fewer.`;
   return errors;
 }
 
