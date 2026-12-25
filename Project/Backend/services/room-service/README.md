@@ -93,12 +93,12 @@ Discovery refuses clients without its login, so the `EUREKA_URL` default can't r
 
 ### Try it through the Gateway
 
-The Gateway removes any `X-Provider-Id` a client sends, and Compose runs it without the `dev` profile, so a call without an access token gets `401`. To try the API without signing in, replace it with a dev Gateway that treats every request as one test provider. From `Project/Infra`, with `.env` filled in:
+The Gateway removes any `X-Provider-Id` a client sends, and Compose checks tokens by default, so a call without an access token gets `401`. To try the API without signing in, replace it with a dev Gateway that treats every request as one test provider. From `Project/Infra`, with `.env` filled in:
 
 ```bash
 docker compose up -d --build --wait room-service gateway
 docker compose stop gateway
-docker compose run --rm --service-ports -e SPRING_PROFILES_ACTIVE=dev \
+docker compose run --rm --service-ports -e SPRING_PROFILES_ACTIVE=dev -e DEV_IDENTITY_ENABLED=true \
   -e DEV_PROVIDER_ID=11111111-1111-1111-1111-111111111111 gateway
 ```
 
