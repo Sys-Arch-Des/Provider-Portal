@@ -19,7 +19,12 @@ export function useGoogleRegistrationForm(registrationToken: string, onStop: (st
   function change(field: keyof BusinessDetails, value: string) {
     if (inFlight.current) return;
     setValues((current) => ({ ...current, [field]: value }));
-    setErrors((current) => ({ ...current, [field]: undefined }));
+    setErrors((current) => ({
+      ...current,
+      [field]: undefined,
+      // The country decides how a local phone number is read.
+      ...(field === 'countryOfResidence' && { phone: undefined }),
+    }));
     setError('');
   }
 
@@ -39,7 +44,8 @@ export function useGoogleRegistrationForm(registrationToken: string, onStop: (st
     setBusy(true);
     try {
       // The same token on a retry makes the server finish the first submission instead of starting a second one.
-      session.start(await service.registerWithGoogle(registrationToken, { ...values, phone: normalizePhone(values.phone) }));
+      const phone = normalizePhone(values.phone, values.countryOfResidence);
+      session.start(await service.registerWithGoogle(registrationToken, { ...values, phone }));
     } catch (failure) {
       const stop = stopForFailure(failure);
       if (stop) {

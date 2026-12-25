@@ -1,13 +1,14 @@
 import { useRef, useState } from 'react';
+import { normalizePhone, phoneCountry } from '../registration';
 import { useAccountService } from '../services/AccountServiceContext';
 import { useProviderSession } from '../services/ProviderSessionContext';
 import { AccountError, type Credentials } from '../services/accountService';
 
 type CredentialErrors = Partial<Record<keyof Credentials, string>>;
 
-/** An email as typed, or a phone number without the spaces, dashes and brackets people write in it. */
+/** An email as typed, or the international form of a phone number. No country is chosen here, so its form tells it. */
 function readIdentifier(typed: string): string {
-  return typed.includes('@') ? typed.trim() : typed.replace(/[\s()-]/g, '');
+  return typed.includes('@') ? typed.trim() : normalizePhone(typed, phoneCountry(typed) ?? '');
 }
 
 export function useSignInForm() {
@@ -39,8 +40,8 @@ export function useSignInForm() {
     const invalid: CredentialErrors = {};
     if (!identifier) invalid.identifier = 'Enter your email address or phone number.';
     else if (!/@|^\+/.test(identifier)) {
-      // Accounts store the full international number, so a local one would only get the general refusal.
-      invalid.identifier = 'Enter an email address, or a phone number with its country code, for example +84 905 123 456.';
+      // Accounts store the full international number, so an incomplete one would only get the general refusal.
+      invalid.identifier = 'Enter an email address or a full phone number, for example 0905 123 456 or +84 905 123 456.';
     }
     if (!values.password) invalid.password = 'Enter your password.';
     rejectFields(invalid);

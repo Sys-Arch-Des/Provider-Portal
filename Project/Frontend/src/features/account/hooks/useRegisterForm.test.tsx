@@ -42,6 +42,31 @@ describe('useRegisterForm', () => {
     expect(register.mock.calls[0][0].phone).toBe('+84905123456');
   });
 
+  it('sends a local number with the calling code of the chosen country', async () => {
+    const { register, result, fill, submit } = setUp();
+    register.mockResolvedValue(pending);
+    fill({ phone: '0912 345 678' });
+
+    await submit();
+
+    expect(register.mock.calls[0][0].phone).toBe('+84912345678');
+    expect(result.current.values.phone).toBe('0912 345 678');
+  });
+
+  it('checks the phone number again when the country changes', async () => {
+    const { register, result, fill, submit } = setUp();
+    register.mockResolvedValue(pending);
+    fill({ countryOfResidence: 'US', phone: '0912 345 678' });
+    await submit();
+    expect(result.current.errors.phone).toBeDefined();
+
+    act(() => result.current.change('countryOfResidence', 'VN'));
+    expect(result.current.errors.phone).toBeUndefined();
+    await submit();
+
+    expect(register.mock.calls[0][0].phone).toBe('+84912345678');
+  });
+
   it('sends once when submitted twice in a row', async () => {
     const { register, result, fill } = setUp();
     register.mockResolvedValue(pending);

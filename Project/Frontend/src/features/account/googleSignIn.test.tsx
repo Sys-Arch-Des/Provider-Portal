@@ -31,10 +31,10 @@ const heading = (name: string) => screen.findByRole('heading', { level: 1, name 
 const click = (name: string) => userEvent.click(screen.getByRole('button', { name }));
 const refusal = (status: number, code: string, message = 'Server words.') => new AccountError(status, message, [], code);
 
-async function fillDetails() {
+async function fillDetails(phone = '+84 912 345 678', country = validDetails.countryOfResidence) {
   await userEvent.type(screen.getByLabelText('Company name'), validDetails.companyName);
-  await userEvent.type(screen.getByLabelText('Phone'), '+84 912 345 678');
-  await userEvent.selectOptions(screen.getByLabelText('Country of residence'), validDetails.countryOfResidence);
+  await userEvent.type(screen.getByLabelText('Phone'), phone);
+  await userEvent.selectOptions(screen.getByLabelText('Country of residence'), country);
   await userEvent.type(screen.getByLabelText('Address'), validDetails.address);
 }
 
@@ -177,6 +177,22 @@ describe('registering with Google', () => {
     expect(screen.queryByLabelText('Email')).toBeNull();
     expect(screen.queryByLabelText(/password/i)).toBeNull();
     await fillDetails();
+    await click('Create account');
+
+    await heading('Portal');
+    expect(service.registerWithGoogle).toHaveBeenCalledExactlyOnceWith('token-1', validDetails);
+  });
+
+  it('sends a local phone number with the calling code of the chosen country', async () => {
+    const service = stubService();
+    service.registerWithGoogle.mockResolvedValue(TOKENS);
+    await openForm(service);
+    await fillDetails('0912 345 678', 'US');
+
+    await click('Create account');
+    expect(screen.getByText(/^Enter the full number, like 202 555 0123/)).toBeTruthy();
+    await userEvent.selectOptions(screen.getByLabelText('Country of residence'), 'VN');
+    expect(screen.queryByText(/^Enter the full number/)).toBeNull();
     await click('Create account');
 
     await heading('Portal');
