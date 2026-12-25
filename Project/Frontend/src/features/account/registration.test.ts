@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizePhone, validateRegistration, type RegistrationField } from './registration';
+import { normalizePhone, phoneCountry, validateRegistration, type RegistrationField } from './registration';
 import { validForm } from './testing';
 
 describe('validateRegistration', () => {
@@ -89,5 +89,19 @@ describe('normalizePhone', () => {
 
   it('leaves an incomplete local number without a calling code', () => {
     expect(normalizePhone('0912 345', 'VN')).toBe('0912345');
+  });
+});
+
+describe('phoneCountry', () => {
+  it.each([
+    ['0912 345 678', 'VN'],
+    ['028 1234 5678', 'VN'],
+    ['(202) 555-0123', 'US'],
+    ['1 202 555 0123', 'US'],
+    ['0912 345', undefined],
+    ['+84 912 345 678', undefined],
+    ['frontdesk@example.com', undefined],
+  ])('reads the country of %s as %s', (phone, country) => {
+    expect(phoneCountry(phone)).toBe(country);
   });
 });

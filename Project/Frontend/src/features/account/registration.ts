@@ -30,13 +30,26 @@ const LOCAL_PHONES: Record<string, { pattern: RegExp; callingCode: string; examp
   US: { pattern: /^1?([2-9]\d{2}[2-9]\d{6})$/, callingCode: '+1', example: '202 555 0123' },
 };
 
+function withoutSeparators(phone: string): string {
+  return phone.replace(/[\s().-]/g, '');
+}
+
+/**
+ * The country whose local form the number has, for when none is chosen: with 0 in front it is Vietnamese, 10 digits
+ * without it are from the US. This holds only for VN and US. Another country may share a form, so check before adding one.
+ */
+export function phoneCountry(phone: string): string | undefined {
+  const digits = withoutSeparators(phone);
+  return Object.keys(LOCAL_PHONES).find((country) => LOCAL_PHONES[country].pattern.test(digits));
+}
+
 /**
  * The number as the API takes it: "+", the calling code and digits. A complete local number gets the calling code of
  * the country of residence ("0905 123 456" in Vietnam becomes "+84905123456"). A number typed with "+" keeps its own
  * code, whatever the country. Anything else only loses its separators, and validation refuses it.
  */
 export function normalizePhone(phone: string, country: string): string {
-  const digits = phone.replace(/[\s().-]/g, '');
+  const digits = withoutSeparators(phone);
   const local = LOCAL_PHONES[country];
   const national = local?.pattern.exec(digits)?.[1];
   return national ? local.callingCode + national : digits;
@@ -65,7 +78,7 @@ export function validateRegistration(form: RegistrationForm): RegistrationErrors
   }
   const localPhone = LOCAL_PHONES[form.countryOfResidence];
   // Before a country is chosen, a local number of any of them may still be right; the country error is enough.
-  const awaitsCountry = !localPhone && Object.values(LOCAL_PHONES).some(({ pattern }) => pattern.test(phone));
+  const awaitsCountry = !localPhone && phoneCountry(phone) !== undefined;
   if (!isPhone(phone) && !awaitsCountry) {
     errors.phone = localPhone && !phone.startsWith('+')
       ? `Enter the full number, like ${localPhone.example}, or start with the country code, like +84.`
