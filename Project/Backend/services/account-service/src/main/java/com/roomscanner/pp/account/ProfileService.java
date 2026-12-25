@@ -543,6 +543,16 @@ final class ProfileService {
                     "The image is too large to process. Use one under 50 megapixels.");
         }
 
+        static ProfileFailure tooManyJpegScans() {
+            return new ProfileFailure(HttpStatus.UNPROCESSABLE_ENTITY, "IMAGE_UNREADABLE",
+                    "The JPEG has too many scans to process. Save it again as a standard JPEG, or use a PNG.");
+        }
+
+        static ProfileFailure animatedImage() {
+            return new ProfileFailure(HttpStatus.UNPROCESSABLE_ENTITY, "IMAGE_UNREADABLE",
+                    "Animated images are not supported. Use a still JPEG, PNG or WebP image.");
+        }
+
         static ProfileFailure logoBusy() {
             return new ProfileFailure(HttpStatus.SERVICE_UNAVAILABLE, "TEMPORARILY_UNAVAILABLE",
                     "Logo uploads are busy right now. Try again.", true, List.of());

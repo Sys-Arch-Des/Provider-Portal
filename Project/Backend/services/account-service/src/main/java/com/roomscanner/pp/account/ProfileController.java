@@ -23,8 +23,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.multipart.MaxUploadSizeExceededException;
-import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.roomscanner.pp.account.ProfileService.CountryView;
@@ -112,6 +110,11 @@ final class ProfileController {
 
     @ExceptionHandler(ProfileFailure.class)
     ResponseEntity<ErrorEnvelope> failure(ProfileFailure failure) {
+        return respond(failure);
+    }
+
+    /** Also used by {@link UploadErrorHandler}, for errors raised before a controller is chosen. */
+    static ResponseEntity<ErrorEnvelope> respond(ProfileFailure failure) {
         return ResponseEntity.status(failure.status).contentType(MediaType.APPLICATION_JSON)
                 .cacheControl(CacheControl.noStore())
                 .body(new ErrorEnvelope(new ApiError(failure.code, failure.getMessage(), failure.retryable,
@@ -121,17 +124,6 @@ final class ProfileController {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ResponseEntity<ErrorEnvelope> invalidBody() {
         return failure(ProfileFailure.validation(List.of(new FieldError("body", "Send a valid JSON object."))));
-    }
-
-    /** The servlet refuses a body over {@code spring.servlet.multipart.max-file-size} before the controller runs. */
-    @ExceptionHandler(MaxUploadSizeExceededException.class)
-    ResponseEntity<ErrorEnvelope> uploadTooLarge() {
-        return failure(ProfileFailure.imageTooLarge());
-    }
-
-    @ExceptionHandler(MultipartException.class)
-    ResponseEntity<ErrorEnvelope> unreadableUpload() {
-        return failure(ProfileFailure.logoMissing());
     }
 
     @ExceptionHandler({DataAccessException.class, TransactionException.class})
