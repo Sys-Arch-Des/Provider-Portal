@@ -74,7 +74,7 @@ export function createMockAccountService(now: () => number = () => Date.now()): 
       if (fieldErrors.length) throw new AccountError(400, 'Check the highlighted fields.', fieldErrors);
 
       const email = form.email.trim().toLowerCase();
-      const phone = normalizePhone(form.phone);
+      const phone = normalizePhone(form.phone, form.countryOfResidence);
       const previous = attempts.get(registrationKey);
       if (previous) {
         if (previous.email !== email || previous.phone !== phone) {
