@@ -9,14 +9,23 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.UUID;
 import java.util.zip.CRC32;
 
+import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageOutputStream;
 import javax.sql.DataSource;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -189,6 +198,111 @@ class ProfileLogoTest {
         assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
         assertThat(code(refused)).isEqualTo("IMAGE_TOO_LARGE");
         assertCurrentLogo(id, current);
+    }
+
+    @Test
+    void refusesAFileOverTheMultipartLimitWithTheSameError() throws IOException, InterruptedException {
+        UUID id = seed("SERVING", "+84901000714");
+        JsonNode current = upload(id.toString(), png(solid(400, 400, Color.BLUE)), "logo.png").getBody();
+        // Over spring.servlet.multipart.max-file-size (6 MB): refused before any controller runs.
+        byte[] huge = Arrays.copyOf(png(solid(10, 10, Color.RED)), 6 * 1024 * 1024 + 512 * 1024);
+
+        // A complete request with a Content-Length, as Nginx sends it after buffering the body. Tomcat closes the
+        // connection after a 413, so a client still streaming the body (RestTemplate here) may lose the answer.
+        String boundary = "logo-" + UUID.randomUUID();
+        var body = new ByteArrayOutputStream();
+        body.writeBytes(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"huge.png\"\r\n"
+                + "Content-Type: image/png\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        body.writeBytes(huge);
+        body.writeBytes(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.US_ASCII));
+        var request = HttpRequest.newBuilder(URI.create(rest.getRootUri() + UPLOAD))
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .header(ProfileController.PROVIDER_HEADER, id.toString())
+                .PUT(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray())).build();
+        HttpResponse<String> refused;
+        try (var client = HttpClient.newHttpClient()) {
+            refused = client.send(request, HttpResponse.BodyHandlers.ofString());
+        }
+
+        assertThat(refused.statusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE.value());
+        assertThat(refused.body()).contains("\"code\":\"IMAGE_TOO_LARGE\"");
+        assertCurrentLogo(id, current);
+    }
+
+    @Test
+    void refusesAMultipartBodyWithoutABoundary() {
+        UUID id = seed("SERVING", "+84901000715");
+        var headers = new HttpHeaders();
+        headers.set(HttpHeaders.CONTENT_TYPE, "multipart/form-data");
+        headers.set(ProfileController.PROVIDER_HEADER, id.toString());
+
+        var refused = rest.exchange(UPLOAD, HttpMethod.PUT, new HttpEntity<>("not multipart", headers), JsonNode.class);
+
+        assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(code(refused)).isEqualTo("VALIDATION_ERROR");
+        assertThat(refused.getBody().at("/error/fieldErrors/0/field").asText()).isEqualTo("file");
+    }
+
+    @Test
+    void refusesAJpegWithTooManyScansBeforeDecodingIt() throws IOException {
+        UUID id = seed("SERVING", "+84901000716");
+        JsonNode current = upload(id.toString(), png(solid(400, 400, Color.BLUE)), "logo.png").getBody();
+        byte[] crafted = repeatLastScan(jpeg(solid(400, 400, Color.RED)), LogoImages.MAX_JPEG_SCANS);
+        assertThat(LogoImages.JpegScans.count(crafted, 100)).isEqualTo(LogoImages.MAX_JPEG_SCANS + 1);
+
+        var refused = upload(id.toString(), crafted, "crafted.jpg");
+
+        assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+        assertThat(code(refused)).isEqualTo("IMAGE_UNREADABLE");
+        assertThat(refused.getBody().at("/error/message").asText()).contains("too many scans");
+        assertCurrentLogo(id, current);
+    }
+
+    @Test
+    void acceptsANormalProgressiveJpeg() throws IOException {
+        UUID id = seed("SERVING", "+84901000717");
+        byte[] progressive = progressiveJpeg(solid(600, 400, Color.GREEN));
+        assertThat(LogoImages.JpegScans.count(progressive, 100)).isBetween(2, LogoImages.MAX_JPEG_SCANS);
+
+        var uploaded = upload(id.toString(), progressive, "progressive.jpg");
+
+        assertThat(uploaded.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(uploaded.getBody().path("width").asInt()).isEqualTo(256);
+    }
+
+    @Test
+    void turnsAJpegUprightFromItsExifOrientation() throws IOException {
+        UUID id = seed("SERVING", "+84901000718");
+        // Stored 400 x 200, left half red, right half blue. Orientation 6: turn 90 degrees clockwise to show it,
+        // so it is 200 x 400 upright, red on top and blue below.
+        BufferedImage stored = solid(400, 200, Color.RED);
+        fill(stored, 200, 0, 200, 200, Color.BLUE);
+
+        var uploaded = upload(id.toString(), withExifOrientation(jpeg(stored), 6), "phone.jpg");
+
+        assertThat(uploaded.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(uploaded.getBody().path("width").asInt()).isEqualTo(128);
+        assertThat(uploaded.getBody().path("height").asInt()).isEqualTo(256);
+        BufferedImage logo = ImageIO.read(new ByteArrayInputStream(
+                rest.getForEntity(uploaded.getBody().path("url").asText(), byte[].class).getBody()));
+        Color top = new Color(logo.getRGB(64, 64));
+        Color bottom = new Color(logo.getRGB(64, 192));
+        assertThat(top.getRed()).isGreaterThan(200);
+        assertThat(top.getBlue()).isLessThan(60);
+        assertThat(bottom.getBlue()).isGreaterThan(200);
+        assertThat(bottom.getRed()).isLessThan(60);
+    }
+
+    @Test
+    void refusesAnAnimatedWebpWithAClearMessage() throws IOException {
+        UUID id = seed("SERVING", "+84901000719");
+
+        var refused = upload(id.toString(), animatedWebpHeader(), "animated.webp");
+
+        assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+        assertThat(code(refused)).isEqualTo("IMAGE_UNREADABLE");
+        assertThat(refused.getBody().at("/error/message").asText()).contains("Animated images are not supported");
+        assertThat(logoRows(id)).isZero();
     }
 
     @Test
@@ -368,6 +482,64 @@ class ProfileLogoTest {
             throw new UncheckedIOException(e);
         }
         return out.toByteArray();
+    }
+
+    /** A JPEG whose last scan (SOS up to EOI) is repeated {@code extra} more times: tiny, but slow to decode. */
+    private static byte[] repeatLastScan(byte[] jpeg, int extra) {
+        int sos = -1;
+        for (int i = 2; i + 1 < jpeg.length; i++) {
+            if ((jpeg[i] & 0xFF) == 0xFF && (jpeg[i + 1] & 0xFF) == 0xDA) sos = i;
+        }
+        int eoi = jpeg.length - 2;
+        byte[] scan = Arrays.copyOfRange(jpeg, sos, eoi);
+        var out = new ByteArrayOutputStream();
+        out.write(jpeg, 0, eoi);
+        for (int n = 0; n < extra; n++) out.write(scan, 0, scan.length);
+        out.write(0xFF);
+        out.write(0xD9);
+        return out.toByteArray();
+    }
+
+    private static byte[] progressiveJpeg(BufferedImage image) throws IOException {
+        ImageWriter writer = ImageIO.getImageWritersByFormatName("jpeg").next();
+        var bytes = new ByteArrayOutputStream();
+        try (ImageOutputStream out = ImageIO.createImageOutputStream(bytes)) {
+            ImageWriteParam param = writer.getDefaultWriteParam();
+            param.setProgressiveMode(ImageWriteParam.MODE_DEFAULT);
+            writer.setOutput(out);
+            writer.write(null, new IIOImage(image, null, null), param);
+        } finally {
+            writer.dispose();
+        }
+        return bytes.toByteArray();
+    }
+
+    /** Puts an EXIF APP1 segment with only the orientation tag right after the JFIF APP0 segment. */
+    private static byte[] withExifOrientation(byte[] jpeg, int orientation) {
+        int app0End = 4 + (((jpeg[4] & 0xFF) << 8) | (jpeg[5] & 0xFF));
+        ByteBuffer app1 = ByteBuffer.allocate(36)
+                .put((byte) 0xFF).put((byte) 0xE1).putShort((short) 34)
+                .put("Exif".getBytes(StandardCharsets.US_ASCII)).put((byte) 0).put((byte) 0)
+                .put("MM".getBytes(StandardCharsets.US_ASCII)).putShort((short) 42).putInt(8) // TIFF, big-endian
+                .putShort((short) 1) // one IFD entry
+                .putShort((short) 0x0112).putShort((short) 3).putInt(1).putShort((short) orientation).putShort((short) 0)
+                .putInt(0); // no next IFD
+        var out = new ByteArrayOutputStream();
+        out.write(jpeg, 0, app0End);
+        out.write(app1.array(), 0, app1.capacity());
+        out.write(jpeg, app0End, jpeg.length - app0End);
+        return out.toByteArray();
+    }
+
+    /** RIFF and a VP8X chunk with the animation flag: enough to be recognised, nothing to decode. */
+    private static byte[] animatedWebpHeader() {
+        return ByteBuffer.allocate(30).order(ByteOrder.LITTLE_ENDIAN)
+                .put("RIFF".getBytes(StandardCharsets.US_ASCII)).putInt(22)
+                .put("WEBP".getBytes(StandardCharsets.US_ASCII))
+                .put("VP8X".getBytes(StandardCharsets.US_ASCII)).putInt(10)
+                .put((byte) 0x02).put(new byte[3]) // flags: animation
+                .put(new byte[] {99, 0, 0, 99, 0, 0}) // canvas 100 x 100
+                .array();
     }
 
     /** Only the signature and a valid IHDR chunk: enough for a reader to report the size, nothing to decode. */
