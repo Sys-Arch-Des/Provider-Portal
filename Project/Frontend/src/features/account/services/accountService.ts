@@ -40,6 +40,8 @@ export interface AccountService {
   register(form: RegistrationForm, idempotencyKey: string): Promise<RegistrationResult>;
   activate(link: ActivationLink): Promise<{ status: 'ACTIVE' | 'ALREADY_ACTIVE' }>;
   resend(request: ResendRequest, idempotencyKey: string): Promise<ResendResult>;
+  /** Ends the session that the refresh token belongs to, with its access token. Safe to repeat. Fails with ApiError. */
+  signOut(refreshToken: string): Promise<void>;
   signIn(credentials: Credentials): Promise<SessionTokens>;
   refreshSession(refreshToken: string): Promise<SessionTokens>;
   /** Ready-to-use account, provided only by the in-browser mock. */
@@ -85,6 +87,7 @@ export function createHttpAccountService(http: HttpClient): AccountService {
     register: (form, idempotencyKey) => post(`${ACCOUNT}/register`, form, idempotencyKey),
     activate: (link) => post(`${ACCOUNT}/activate`, link),
     resend: (request, idempotencyKey) => post(`${ACCOUNT}/resend-activation`, request, idempotencyKey),
+    signOut: (refreshToken) => http.post(`${AUTH}/logout`, { body: { refreshToken }, skipAuth: true }),
     signIn: (credentials) => post(`${AUTH}/login`, credentials),
     refreshSession: (refreshToken) => post(`${AUTH}/refresh`, { refreshToken }),
   };
