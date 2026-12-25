@@ -79,6 +79,11 @@ public class HoldExpiry {
                 || !TransactionSynchronizationManager.hasResource(shard.getDataSource())) {
             throw new IllegalStateException("Payment requires a transaction on the quote shard");
         }
+        return lock(shard, quote);
+    }
+
+    /** Locks the quote for the caller's transaction and expires it when its time is over. PP-10 uses it too. */
+    Decision lock(JdbcTemplate shard, UUID quote) {
         return check(shard, quote, false);
     }
 

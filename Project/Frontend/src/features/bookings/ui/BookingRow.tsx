@@ -6,8 +6,15 @@ import { formatMoney } from '../../../utils/money';
 import type { BookingListItem, BookingTab } from '../types';
 import { checkInDay, guestName, moneyNote, roomText, stayText, timeAgo } from './bookingText';
 
-// Confirm, Decline and Unarchive are built, but there is no endpoint behind them until Sprint 2 (approve and decline).
-const SOON = 'Available in Sprint 2';
+// Unarchive is drawn but does nothing until #241.
+const SOON = 'Not available yet';
+
+export interface RowActions {
+  /** An action on this booking is running, so neither button works. */
+  busy: boolean;
+  onConfirm: () => void;
+  onDecline: () => void;
+}
 
 function State({ booking, tab, now }: { booking: BookingListItem; tab: BookingTab; now: Date }) {
   switch (tab) {
@@ -29,14 +36,15 @@ function State({ booking, tab, now }: { booking: BookingListItem; tab: BookingTa
   }
 }
 
-function Actions({ tab, guest }: { tab: BookingTab; guest: string }) {
+function Actions({ tab, guest, busy, onConfirm, onDecline }: { tab: BookingTab; guest: string } & RowActions) {
   if (tab === 'new') {
     return (
       <>
-        <Button variant="primary" disabled title={SOON} aria-label={`Confirm ${guest}`}>
+        {/* aria-disabled instead of disabled, so focus stays on the button while it works. */}
+        <Button variant="primary" aria-disabled={busy || undefined} aria-label={`Confirm ${guest}`} onClick={busy ? undefined : onConfirm}>
           Confirm
         </Button>
-        <Button className="bk-decline" disabled title={SOON} aria-label={`Decline ${guest}`}>
+        <Button className="bk-decline" aria-disabled={busy || undefined} aria-label={`Decline ${guest}`} onClick={busy ? undefined : onDecline}>
           Decline
         </Button>
       </>
@@ -52,9 +60,9 @@ function Actions({ tab, guest }: { tab: BookingTab; guest: string }) {
   return null;
 }
 
-export function BookingRow({ booking, tab, now }: { booking: BookingListItem; tab: BookingTab; now: Date }) {
+export function BookingRow({ booking, tab, now, ...actions }: { booking: BookingListItem; tab: BookingTab; now: Date } & RowActions) {
   return (
-    <li className={['bk-row', `bk-row--${tab}`].join(' ')}>
+    <li className={['bk-row', `bk-row--${tab}`].join(' ')} tabIndex={-1} aria-busy={actions.busy || undefined}>
       <div className="bk-row__date">
         <span className="bk-row__day">{checkInDay(booking)}</span>
         <span className="bk-row__span">{stayText(booking)}</span>
@@ -78,7 +86,7 @@ export function BookingRow({ booking, tab, now }: { booking: BookingListItem; ta
       {/* Only rows with buttons get the area, so the other rows have no empty space under them. */}
       {(tab === 'new' || tab === 'archived') && (
         <div className="bk-row__actions">
-          <Actions tab={tab} guest={guestName(booking)} />
+          <Actions tab={tab} guest={guestName(booking)} {...actions} />
         </div>
       )}
     </li>
