@@ -1,0 +1,18 @@
+{
+  "messageId": "{{messageId}}", "correlationId": "order-{{orderId}}", "type": "booking.create.request",
+  "timestamp": "{{now}}", "attempt": {{attempt}},
+  "payload": {
+    "orderId": "{{orderId}}", "quoteId": "{{quoteId}}", "quoteRequestId": "{{quoteRequestId}}",
+    "customerId": "{{customerId}}", "customerName": "Example Customer", "customerEmail": "customer@example.com",
+    "platformId": "platform-14", "providerId": "{{providerId}}", "branchId": "{{branchId}}", "roomId": "{{roomId}}",
+    "membership": "{{membership}}", "checkIn": "{{checkIn}}", "checkOut": "{{checkOut}}",
+    "quantity": 1, "adults": 2, "children": 0,
+    "totalAmount": {{totalAmount}},
+    "paymentProvider": "PAYPAL", "cpPaymentId": "{{cpPaymentId}}", "paymentStatus": "SUCCEEDED",
+    "captureReference": "{{captureReference}}", "merchantReference": "{{orderId}}",
+    "baseAmount": {{totalAmount}},
+    "gatewayAmount": {{totalAmount}},
+    "fxQuoteId": null, "fxRate": null, "paidAt": "{{paidAt}}",
+    "idempotencyKey": "booking-{{orderId}}-v1"
+  }
+}
