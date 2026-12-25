@@ -28,14 +28,14 @@ const refused: Reply = {
 
 /**
  * A fake Gateway. Each route answers with the replies queued for it, in order, and keeps answering with the last one.
- * Every request is recorded with its URL and Authorization header.
+ * Every request is recorded with its method, URL and Authorization header.
  */
 function fakeGateway(routes: Record<'summary' | 'reviews', Reply[]>) {
-  const calls: Array<{ url: string; auth: string | undefined }> = [];
+  const calls: Array<{ method: string; url: string; auth: string | undefined }> = [];
   const left = { summary: [...routes.summary], reviews: [...routes.reviews] };
   const fetchMock = vi.fn((url: string, init?: RequestInit) => {
     const headers = (init?.headers ?? {}) as Record<string, string>;
-    calls.push({ url, auth: headers.Authorization });
+    calls.push({ method: init?.method ?? 'GET', url, auth: headers.Authorization });
     const route = url.startsWith('/api/v1/ratings/summary') ? 'summary' : url.startsWith('/api/v1/ratings/reviews') ? 'reviews' : null;
     if (!route) return Promise.resolve(new Response('{}', { status: 404 }));
     const reply = left[route].length > 1 ? left[route].shift()! : left[route][0];
@@ -82,10 +82,10 @@ describe('Reviews over HTTP', () => {
     expect(await screen.findByRole('heading', { name: MOCK_REVIEWS[0].customerName })).toBeTruthy();
 
     expect(gateway.urls().sort()).toEqual(['/api/v1/ratings/reviews?limit=2', '/api/v1/ratings/summary']);
-    expect(gateway.calls.every((c) => c.auth === 'Bearer token-of-the-provider')).toBe(true);
+    expect(gateway.calls.every((c) => c.method === 'GET' && c.auth === 'Bearer token-of-the-provider')).toBe(true);
   });
 
-  it('tells "no ratings yet" apart from "CP is not answering"', async () => {
+  it('shows zero ratings as "No reviews yet", with no error', async () => {
     fakeGateway({ summary: [ok(emptySummary())], reviews: [page([], null)] });
     renderPages('/reviews');
     expect(await screen.findByRole('heading', { name: 'No reviews yet' })).toBeTruthy();
@@ -98,6 +98,7 @@ describe('Reviews over HTTP', () => {
 
     const alert = await screen.findByRole('alert');
     expect(within(alert).getByRole('heading', { name: 'We couldn’t get your scores' })).toBeTruthy();
+    expect(alert.textContent).toContain('Your scores didn’t arrive in time');
     expect(screen.queryByText('No reviews yet')).toBeNull();
     expect(screen.queryByText(/^0(\.0)?$/)).toBeNull();
 
@@ -133,7 +134,7 @@ describe('Reviews over HTTP', () => {
       `/api/v1/ratings/reviews?cursor=${encodeURIComponent(CURSOR_2)}&limit=10`,
       `/api/v1/ratings/reviews?cursor=${encodeURIComponent(CURSOR_3)}&limit=10`,
     ]);
-    expect(gateway.calls.every((c) => c.auth === 'Bearer token-of-the-provider')).toBe(true);
+    expect(gateway.calls.every((c) => c.method === 'GET' && c.auth === 'Bearer token-of-the-provider')).toBe(true);
   });
 
   it('keeps the loaded reviews when the next page gets a 503, and Try again asks for the same cursor', async () => {
@@ -147,7 +148,7 @@ describe('Reviews over HTTP', () => {
     const firstPage = reviewIds();
     await user.click(screen.getByRole('button', { name: 'Next page' }));
 
-    expect((await screen.findByRole('alert')).textContent).toMatch(/^We couldn’t load more reviews\./);
+    expect((await screen.findByRole('alert')).textContent).toBe('We couldn’t load more reviews. They didn’t arrive in time.');
     expect(reviewIds()).toEqual(firstPage);
 
     await user.click(screen.getByRole('button', { name: 'Try again' }));
