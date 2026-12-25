@@ -38,6 +38,16 @@ account:
       host: ${ACCOUNT_REVOCATION_REDIS_HOST:localhost}
       port: ${ACCOUNT_REVOCATION_REDIS_PORT:6379}
       password: ${ACCOUNT_REVOCATION_REDIS_PASSWORD:}
+  google:
+    # Google sign-in returns 503 while any of these three is blank. Password sign-in does not need them.
+    client-id: ${ACCOUNT_GOOGLE_CLIENT_ID:}
+    client-secret: ${ACCOUNT_GOOGLE_CLIENT_SECRET:}
+    # On the web app's own address, because the cookie and the return to the web app depend on it.
+    callback-url: ${ACCOUNT_GOOGLE_CALLBACK_URL:}
+    # From https://accounts.google.com/.well-known/openid-configuration
+    authorization-url: https://accounts.google.com/o/oauth2/v2/auth
+    token-url: https://oauth2.googleapis.com/token
+    keys-url: https://www.googleapis.com/oauth2/v3/certs
 
 eureka:
   client:

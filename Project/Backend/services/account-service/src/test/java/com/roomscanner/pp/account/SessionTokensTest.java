@@ -18,7 +18,7 @@ class SessionTokensTest {
     private final String accessKey = TestKeys.random();
     private final String refreshKey = TestKeys.random();
     private final SessionTokens.Access access = new SessionTokens.Access(UUID.randomUUID(), UUID.randomUUID(),
-            UUID.randomUUID(), "RECEPTIONIST", NOW.plusSeconds(900));
+            UUID.randomUUID(), "RECEPTIONIST", null, NOW.plusSeconds(900));
 
     @Test
     void readsBackAnAccessTokenUntilItExpires() {

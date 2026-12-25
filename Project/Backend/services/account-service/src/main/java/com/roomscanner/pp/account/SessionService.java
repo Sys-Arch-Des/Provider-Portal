@@ -10,6 +10,7 @@ import java.util.UUID;
 
 import javax.sql.DataSource;
 
+import com.roomscanner.pp.account.LoginRouteResolver.Route;
 import com.roomscanner.pp.account.SessionTokens.Access;
 import com.roomscanner.pp.account.SessionTokens.Refresh;
 
@@ -52,7 +53,7 @@ final class SessionService {
         return switch (credentials.verify(identifier, password)) {
             // The block is checked in the transaction that saves the session, after any earlier failure has committed.
             case CredentialLookup.Authenticated account -> lockout.unlessBlocked(account.route(),
-                    shard -> start(shard, account.route().accountId(), account.role()))
+                    shard -> start(shard, account.route().accountId(), account.role(), null))
                     .orElseThrow(SessionFailures::signInRejected);
             case CredentialLookup.IncorrectPassword account -> {
                 lockout.recordFailure(account.route());
@@ -62,9 +63,27 @@ final class SessionService {
         };
     }
 
+    /** Starts a session for the completed account of an external identity. Empty if there is none. */
+    Optional<IssuedTokens> signIn(ExternalIdentity identity) {
+        tokens.requireConfigured();
+        return directory.query("""
+                SELECT placement.account_id, shard.destination_ref
+                  FROM sso_identity
+                  JOIN account_placement placement USING (account_id)
+                  JOIN shard USING (shard_id)
+                 WHERE sso_identity.issuer = ? AND sso_identity.subject = ? AND placement.status = 'PLACED'
+                """, (rs, row) -> new Route(rs.getObject("account_id", UUID.class), rs.getString("destination_ref")),
+                identity.issuer(), identity.subject()).stream().findFirst()
+                .flatMap(route -> shards.on(route.destinationRef(),
+                        shard -> lockExternalAccount(shard, route.accountId())
+                                .map(role -> start(shard, route.accountId(), role, identity))));
+    }
+
     IssuedTokens refresh(String refreshToken) {
         Refresh credential = tokens.readRefresh(refreshToken).orElseThrow(SessionFailures::invalidSession);
-        Rotation rotation = shards.on(destination(credential.accountId()), shard -> rotate(shard, credential));
+        Placement placement = placement(credential.accountId());
+        Rotation rotation = shards.on(placement.destination(),
+                shard -> rotate(shard, credential, placement.identity()));
         return switch (rotation) {
             case Rotated rotated -> rotated.issued();
             case Reused reused -> {
@@ -78,7 +97,7 @@ final class SessionService {
     void logout(String refreshToken) {
         Refresh credential = tokens.readRefresh(refreshToken).orElseThrow(SessionFailures::invalidSession);
         // Any refresh token of the session may end it, including one that was already rotated.
-        Instant latestAccessExpiry = shards.on(destination(credential.accountId()), shard -> {
+        Instant latestAccessExpiry = shards.on(placement(credential.accountId()).destination(), shard -> {
             SavedSession session = lockSession(shard, credential).orElseThrow(SessionFailures::invalidSession);
             saveRevocation(shard, credential.sessionId());
             return session.latestAccessExpiresAt();
@@ -91,26 +110,42 @@ final class SessionService {
     Access authenticate(String accessToken) {
         Access access = tokens.readAccess(accessToken).orElseThrow(SessionFailures::invalidSession);
         if (revocations.isRevoked(access.sessionId(), access.tokenId())) throw SessionFailures.invalidSession();
-        SavedSession session = shards.on(destination(access.accountId()),
+        SavedSession session = shards.on(placement(access.accountId()).destination(),
                 shard -> findSession(shard, access.sessionId(), access.accountId(), ""))
                 .orElseThrow(SessionFailures::invalidSession);
         if (session.revoked()) throw SessionFailures.invalidSession();
         return access;
     }
 
-    private IssuedTokens start(JdbcTemplate shard, UUID accountId, String role) {
+    /** Password blocks do not apply here. The locks keep the account in place until its session is saved. */
+    private static Optional<String> lockExternalAccount(JdbcTemplate shard, UUID accountId) {
+        return shard.query("""
+                SELECT account.role, guard.mode
+                  FROM provider_account account
+                  JOIN shard_account_guard guard USING (account_id)
+                 WHERE account.account_id = ? AND account.auth_method = 'SSO' AND account.account_status = 'ACTIVE'
+                   FOR SHARE
+                """, (rs, row) -> {
+                    if (!"SERVING".equals(rs.getString("mode"))) throw SessionFailures.unavailable();
+                    return rs.getString("role");
+                }, accountId).stream().findFirst();
+    }
+
+    private IssuedTokens start(JdbcTemplate shard, UUID accountId, String role, ExternalIdentity identity) {
         Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
-        IssuedTokens issued = issue(UUID.randomUUID(), accountId, role, now, now.plus(REFRESH_LIFETIME));
+        IssuedTokens issued = issue(UUID.randomUUID(), accountId, role, identity, now,
+                now.plus(REFRESH_LIFETIME));
         shard.update("""
                 INSERT INTO app_session (session_id, account_id, auth_method, issued_at, refresh_secret_hash,
                     refresh_expires_at, latest_access_expires_at)
-                VALUES (?, ?, 'LOCAL', ?, ?, ?, ?)
-                """, issued.access().sessionId(), accountId, Timestamp.from(now), hash(issued.refresh()),
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, issued.access().sessionId(), accountId, identity == null ? "LOCAL" : "SSO",
+                Timestamp.from(now), hash(issued.refresh()),
                 Timestamp.from(issued.refresh().expiresAt()), Timestamp.from(issued.access().expiresAt()));
         return issued;
     }
 
-    private Rotation rotate(JdbcTemplate shard, Refresh credential) {
+    private Rotation rotate(JdbcTemplate shard, Refresh credential, ExternalIdentity identity) {
         SavedSession session = lockSession(shard, credential).orElse(null);
         if (session == null || session.revoked()) return new Refused();
         if (!RegistrationSecrets.matches(session.refreshHash(), credential.tokenId().toString())) {
@@ -121,8 +156,8 @@ final class SessionService {
         }
 
         Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
-        IssuedTokens issued = issue(credential.sessionId(), credential.accountId(), session.role(), now,
-                credential.expiresAt());
+        IssuedTokens issued = issue(credential.sessionId(), credential.accountId(), session.role(), identity,
+                now, credential.expiresAt());
         shard.update("""
                 UPDATE app_session SET refresh_secret_hash = ?, latest_access_expires_at = ? WHERE session_id = ?
                 """, hash(issued.refresh()), Timestamp.from(issued.access().expiresAt()), credential.sessionId());
@@ -140,20 +175,25 @@ final class SessionService {
         }
     }
 
-    private IssuedTokens issue(UUID sessionId, UUID accountId, String role, Instant now, Instant refreshDeadline) {
+    private IssuedTokens issue(UUID sessionId, UUID accountId, String role, ExternalIdentity identity, Instant now,
+                               Instant refreshDeadline) {
         Instant accessExpiry = now.plus(ACCESS_LIFETIME);
         // Access never outlives the session's refresh deadline, so logout always covers a usable access token.
         if (accessExpiry.isAfter(refreshDeadline)) accessExpiry = refreshDeadline;
-        var access = new Access(UUID.randomUUID(), sessionId, accountId, role, accessExpiry);
+        var access = new Access(UUID.randomUUID(), sessionId, accountId, role, identity, accessExpiry);
         var refresh = new Refresh(UUID.randomUUID(), sessionId, accountId, access.tokenId(), refreshDeadline);
         return new IssuedTokens(access, tokens.encrypt(access), refresh, tokens.encrypt(refresh));
     }
 
-    private String destination(UUID accountId) {
+    private Placement placement(UUID accountId) {
         return directory.query("""
-                SELECT shard.destination_ref FROM account_placement placement JOIN shard USING (shard_id)
-                 WHERE placement.account_id = ? AND placement.status = 'PLACED'
-                """, (rs, row) -> rs.getString("destination_ref"), accountId).stream().findFirst()
+                SELECT shard.destination_ref, identity.issuer, identity.subject
+                  FROM account_placement placement
+                  JOIN shard USING (shard_id)
+                  LEFT JOIN sso_identity identity USING (account_id)
+                 WHERE account_id = ? AND placement.status = 'PLACED'
+                """, (rs, row) -> new Placement(rs.getString("destination_ref"), rs.getString("issuer") == null ? null
+                : new ExternalIdentity(rs.getString("issuer"), rs.getString("subject"))), accountId).stream().findFirst()
                 .orElseThrow(SessionFailures::invalidSession);
     }
 
@@ -189,6 +229,8 @@ final class SessionService {
     }
 
     record IssuedTokens(Access access, String accessToken, Refresh refresh, String refreshToken) {}
+
+    private record Placement(String destination, ExternalIdentity identity) {}
 
     private sealed interface Rotation permits Rotated, Reused, Refused {}
 

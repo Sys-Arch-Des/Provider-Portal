@@ -109,7 +109,7 @@ An unknown account, a wrong password, a blocked account and an account that cann
 
 A missing, expired, altered or revoked token returns `401 INVALID_SESSION`. When a store cannot be checked, or the account is being moved between shards, the result is a retryable `503 TEMPORARILY_UNAVAILABLE`. Errors use the same envelope as registration.
 
-**Tokens.** Both tokens are JWEs with `alg` `dir` and `enc` `A256GCM`. Access lasts 15 minutes, or until the refresh deadline if that is sooner. The refresh deadline is seven days after sign-in and does not move. The access token has the claims `iss`, `sub` (account ID), `role`, `sid`, `jti`, `iat` and `exp`. `ACCOUNT_ACCESS_TOKEN_KEY` and `ACCOUNT_REFRESH_TOKEN_KEY` must be two different 32-byte Base64 keys. Whoever holds a key can also create tokens with it, so share only the access key, and only with a service that must read access tokens. There is one active key of each kind, so changing it ends all sessions.
+**Tokens.** Both tokens are JWEs with `alg` `dir` and `enc` `A256GCM`. Access lasts 15 minutes, or until the refresh deadline if that is sooner. The refresh deadline is seven days after sign-in and does not move. The access token has the claims `iss`, `sub` (account ID), `role`, `sid`, `jti`, `iat` and `exp`. An account created with Google also has `idp_iss` and `idp_sub`, Google's issuer and user ID, before and after a refresh. `ACCOUNT_ACCESS_TOKEN_KEY` and `ACCOUNT_REFRESH_TOKEN_KEY` must be two different 32-byte Base64 keys. Whoever holds a key can also create tokens with it, so share only the access key, and only with a service that must read access tokens. There is one active key of each kind, so changing it ends all sessions.
 
 **Rotation.** A refresh token works once. `app_session` stores only the SHA-256 hash of its ID. Using a rotated token again ends the whole session, because someone holds a copy. A client must therefore send one refresh at a time. If a refresh response is lost, the provider signs in again.
 
@@ -122,3 +122,48 @@ A missing, expired, altered or revoked token returns `401 INVALID_SESSION`. When
 Redis calls time out after 300 ms, because a refresh waits for Redis while it holds a database connection.
 
 Redis is not part of the service health check, so registration and activation keep working when it is down.
+
+## Google sign-in
+
+| Request | Input | Result |
+| --- | --- | --- |
+| `POST /api/v1/auth/google/start` | None | `200` with `authorizationUrl` and a cookie for this browser. The web app sends the browser to that address. |
+| `GET /api/v1/auth/google/callback` | Google's `state` with `code` or `error`, and the cookie | `302` to `/sign-in/google` on the web app, with `#code=<code>` or `#error=<error code>` |
+| `POST /api/v1/auth/google/session` | JSON with `code`, and the cookie | `200` with the same body as `/login` |
+
+```mermaid
+sequenceDiagram
+    participant B as Browser (web app)
+    participant A as Account Service
+    participant G as Google
+    B->>A: POST /google/start
+    A-->>B: Google address, cookie
+    B->>G: Sign in
+    G-->>B: Redirect to /google/callback
+    B->>A: Google's code, state, cookie
+    A->>G: Exchange the code (server to server)
+    G-->>A: ID token
+    A-->>B: Redirect to /sign-in/google#code
+    B->>A: POST /google/session with code, cookie
+    A-->>B: Access and refresh tokens
+```
+
+| Error code | Meaning |
+| --- | --- |
+| `GOOGLE_SIGN_IN_CANCELLED` | The user cancelled at Google. |
+| `GOOGLE_SIGN_IN_EXPIRED` | The attempt or code is too old, was already used, or belongs to another browser. Start again. |
+| `GOOGLE_SIGN_IN_FAILED` | Google's ID token was refused. |
+| `GOOGLE_SIGN_IN_UNAVAILABLE` | Google sign-in is not set up, or Google cannot be reached. |
+| `GOOGLE_ACCOUNT_NOT_FOUND` | `404` from `/session`: no completed provider account uses this Google account. |
+
+`/session` returns `401`, `404` or `503`. After a `503` the same code can be sent again while it is valid.
+
+**Browser binding.** The cookie holds one random secret for ten minutes (`HttpOnly`, `SameSite=Lax`, and `Secure` when the callback uses HTTPS). The state, nonce and PKCE verifier are derived from it, so the service stores nothing until Google confirms the user. Starting again in another tab replaces the cookie, and only the latest attempt can finish.
+
+**ID token.** It is accepted only with Google's RS256 signature, a Google issuer, our client ID as audience, the nonce of this attempt and an expiry that has not passed. As in the library's default, clocks may differ by up to 60 seconds.
+
+**Account.** The account is found by issuer and subject in `sso_identity`. An account with the same email is never opened or linked.
+
+**One-time code.** The code lasts one minute and works once, only in the browser that started. The directory table `sso_sign_in_code` stores its hash, so the requests can reach different copies of the service. It travels after `#`, which browsers do not send to servers. No token appears in an address.
+
+**Setup.** Set `ACCOUNT_GOOGLE_CLIENT_ID`, `ACCOUNT_GOOGLE_CLIENT_SECRET` and `ACCOUNT_GOOGLE_CALLBACK_URL` in `Project/Infra/.env`. The callback must be on the web app's own address, because the cookie and the way back to the web app depend on it. With any of the three blank, Google sign-in returns `503` and password sign-in still works.
