@@ -1,4 +1,3 @@
-import { StrictMode } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -23,7 +22,8 @@ function renderAt(path: string, service: AccountService) {
     { path: '/sign-in/google', element: <GoogleSignInPage /> },
     { element: <RequireSession />, children: [{ path: '*', element: <h1>Portal</h1> }] },
   ], { initialEntries: [path] });
-  render(<StrictMode><RouterProvider router={router} /></StrictMode>, { wrapper: withService(service) });
+  // As in main.tsx, around everything: further in, React does not run the first effects twice.
+  render(<RouterProvider router={router} />, { wrapper: withService(service), reactStrictMode: true });
   return router;
 }
 
@@ -96,7 +96,8 @@ describe('returning from Google', () => {
     const { pathname, search, hash } = router.state.location;
     expect(pathname + search + hash).toBe('/rooms/deluxe/edit?tab=photos#top');
     expect(service.exchangeGoogleCode).toHaveBeenCalledExactlyOnceWith('code-1');
-    expect(JSON.stringify({ ...sessionStorage, ...localStorage })).not.toMatch(/access|refresh/);
+    // Neither tokens nor the page to return to stay behind.
+    expect({ ...sessionStorage, ...localStorage }).toEqual({});
   });
 
   it('takes the code out of the address and the history', async () => {

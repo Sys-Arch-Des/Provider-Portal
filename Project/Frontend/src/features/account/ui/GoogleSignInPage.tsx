@@ -1,6 +1,6 @@
 // The page Account Service opens after Google (SRS 2.1 and 2.2). Figma has no frames for it, so the form follows
 // "2.1 Register" and the messages follow "2.1 Activation link expired".
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router';
 import { Button } from '../../../components/common/Button';
 import type { GoogleStop } from '../googleStops';
@@ -8,7 +8,7 @@ import { useGoogleAnswer, type GoogleAnswer } from '../hooks/useGoogleAnswer';
 import { useGoogleSignIn } from '../hooks/useGoogleSignIn';
 import { useSampleGoogleAnswers } from '../hooks/useSampleGoogleAnswers';
 import { useSessionStatus } from '../hooks/useSessionStatus';
-import { readGoogleReturnTo } from '../hooks/useStartGoogle';
+import { forgetGoogleReturnTo, readGoogleReturnTo } from '../hooks/useStartGoogle';
 import { AccountScreen } from './AccountScreen';
 import { GoogleButton } from './GoogleButton';
 import { GoogleRegistrationForm } from './GoogleRegistrationForm';
@@ -20,6 +20,10 @@ export function GoogleSignInPage() {
   const answer = useGoogleAnswer();
   const samples = useSampleGoogleAnswers();
   const [returnTo] = useState(readGoogleReturnTo);
+
+  useEffect(() => {
+    if (status === 'active') forgetGoogleReturnTo();
+  }, [status]);
 
   if (status === 'active') return <Navigate to={returnTo} replace />;
   if (!answer && samples) return <SampleAnswers answers={samples} />;

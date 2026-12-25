@@ -10,6 +10,11 @@ export function readGoogleReturnTo(): string {
   return sessionStorage.getItem(RETURN_TO) ?? '/';
 }
 
+/** Once signed in. Until then a reload of the registration form still needs it. */
+export function forgetGoogleReturnTo() {
+  sessionStorage.removeItem(RETURN_TO);
+}
+
 export function useStartGoogle(returnTo: string) {
   const service = useAccountService();
   const toast = useToast();
