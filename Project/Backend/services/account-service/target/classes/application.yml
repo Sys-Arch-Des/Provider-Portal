@@ -1,0 +1,62 @@
+# account-service: 2.1 Registration, 2.2 Login and session, 2.3 Profile
+server:
+  port: ${PORT:8081}
+
+spring:
+  application:
+    name: account-service
+  flyway:
+    enabled: false # AccountDatabaseMigrator runs Flyway once per configured database.
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+  jackson:
+    parser:
+      strict-duplicate-detection: true
+  data:
+    redis:
+      repositories:
+        enabled: false
+  mail:
+    host: ${ACCOUNT_SMTP_HOST:localhost}
+    port: ${ACCOUNT_SMTP_PORT:1025}
+    properties:
+      mail.smtp.connectiontimeout: 3000
+      mail.smtp.timeout: 3000
+      mail.smtp.writetimeout: 3000
+
+account:
+  registration:
+    key: ${ACCOUNT_REGISTRATION_KEY:}
+    activation-base-url: ${ACCOUNT_ACTIVATION_BASE_URL:http://localhost:8080}
+    mail-from: ${ACCOUNT_MAIL_FROM:provider-portal@example.test}
+  session:
+    # Two different random 32-byte keys in Base64. Sign-in returns 503 while either is blank.
+    access-key: ${ACCOUNT_ACCESS_TOKEN_KEY:}
+    refresh-key: ${ACCOUNT_REFRESH_TOKEN_KEY:}
+    # Holds only revocation markers. Routing and caches use other Redis instances.
+    revocation-redis:
+      host: ${ACCOUNT_REVOCATION_REDIS_HOST:localhost}
+      port: ${ACCOUNT_REVOCATION_REDIS_PORT:6379}
+      password: ${ACCOUNT_REVOCATION_REDIS_PASSWORD:}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    prefer-ip-address: true
+
+management:
+  health:
+    mail:
+      enabled: false # An SMTP outage leaves queued mail retryable without taking down other Account Service APIs.
+    redis:
+      enabled: false # Session checks return 503 without the revocation store. Registration and activation keep working.
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true  # adds /actuator/health/liveness and /actuator/health/readiness
