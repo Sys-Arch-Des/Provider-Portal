@@ -3,6 +3,7 @@
 // backend error mapping. Renders nothing; any UI can sit on top of it.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useShowAccountName } from '../services/AccountNameContext';
 import { useProfileApi } from '../services/ProfileApiContext';
 import { toProfileApiError } from '../services/profileApi';
 import type {
@@ -162,6 +163,7 @@ function noticeFor(err: ProfileApiError): Notice {
 
 export function useProfileEditor() {
   const api = useProfileApi();
+  const showAccountName = useShowAccountName();
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [saved, setSaved] = useState<ProfileView | null>(null);
   const [values, setValues] = useState<ProfileFormValues | null>(null);
@@ -202,6 +204,12 @@ export function useProfileEditor() {
     void load(ctrl.signal);
     return () => ctrl.abort();
   }, [load]);
+
+  // Keep the name in the portal header in step with the profile, including after a save.
+  const displayName = saved?.displayName;
+  useEffect(() => {
+    if (displayName) showAccountName(displayName);
+  }, [displayName, showAccountName]);
 
   const clientErrors = useMemo<FieldErrors>(() => (values ? validate(values, countries) : {}), [values, countries]);
 
