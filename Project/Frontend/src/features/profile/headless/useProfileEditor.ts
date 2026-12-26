@@ -21,7 +21,8 @@ export interface ProfileFormValues {
   countryOfResidence: string;
   addressLine: string;
   city: string;
-  category: ProviderCategory;
+  /** Null until the provider chooses one. */
+  category: ProviderCategory | null;
 }
 
 export type ProfileFormField = keyof ProfileFormValues;
@@ -41,7 +42,7 @@ const toValues = (p: ProfileView): ProfileFormValues => ({
   phone: p.phoneNumber ? formatPhone(p.phoneCountryCode, p.phoneNumber) : '',
   countryOfResidence: p.countryOfResidence,
   addressLine: p.addressLine,
-  city: p.city,
+  city: p.city ?? '',
   category: p.category,
 });
 
@@ -109,7 +110,7 @@ function buildPatch(saved: ProfileView, values: ProfileFormValues, countries: Co
   if (values.companyName.trim() !== base.companyName) patch.companyName = values.companyName.trim();
   if (values.addressLine.trim() !== base.addressLine) patch.addressLine = values.addressLine.trim();
   if (values.city.trim() !== base.city) patch.city = values.city.trim();
-  if (values.category !== base.category) patch.category = values.category;
+  if (values.category && values.category !== base.category) patch.category = values.category;
   if (values.countryOfResidence !== base.countryOfResidence)
     patch.countryOfResidence = values.countryOfResidence;
   const phone = parsePhone(values.phone, countries);
