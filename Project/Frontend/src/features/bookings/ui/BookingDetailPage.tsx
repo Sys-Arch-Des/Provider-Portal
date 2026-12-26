@@ -1,19 +1,39 @@
-// One booking (SRS 2.6; Figma "2.6 Booking detail" 9:1006, phone 67:1360): the stay, the price and the payment history.
+// One booking (SRS 2.6; Figma "2.6 Booking detail" 9:1006, phone 67:1360): the stay, the price and the payment history,
+// and Cancel for a confirmed booking (dialog 9:1102, phone 67:1438).
+import { useRef, type RefObject } from 'react';
 import { Link, useParams } from 'react-router';
 import { Button } from '../../../components/common/Button';
+import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
 import { PageHeading } from '../../../components/common/PageHeading';
 import { Status } from '../../../components/common/Status';
+import { useToast } from '../../../components/common/Toast';
+import { useConfirmDialog } from '../../../components/headless/useConfirmDialog';
 import { formatMoney } from '../../../utils/money';
+import { useBookingActions } from '../headless/useBookingActions';
 import { useBooking } from '../hooks/useBooking';
 import type { BookingDetail } from '../types';
 import { BACK_LABEL, bookingNumber, momentText, paymentSteps, priceText, reviewText, roomsText, stayDate, statusOf } from './bookingDetailText';
-import { guestName, guestsText } from './bookingText';
+import { cancelDialog, cancelToast, guestName, guestsText } from './bookingText';
 import '../../../components/common/ui.css';
 import './booking-detail.css';
 
 export function BookingDetailPage({ now }: { now?: Date }) {
   const { bookingId = '' } = useParams();
-  const { state, tab, retry } = useBooking(bookingId);
+  const { state, tab, retry, apply, refresh } = useBooking(bookingId);
+  const { busyIds, cancel } = useBookingActions({ apply, refresh });
+  const dialog = useConfirmDialog();
+  const toast = useToast();
+  const guest = useRef<HTMLHeadingElement>(null);
+
+  const onCancel = async (booking: BookingDetail) => {
+    const answer = await dialog.confirm(cancelDialog(booking));
+    if (!answer.confirmed) return;
+    const outcome = await cancel(booking, answer.reason ?? '');
+    if (!outcome) return;
+    toast.show(cancelToast(booking, outcome));
+    // The button goes away with the focus on it, so focus moves to the guest's name.
+    if (outcome.kind === 'done' || outcome.kind === 'changed') guest.current?.focus();
+  };
 
   return (
     <section className="bd-page" aria-busy={state.status === 'loading'}>
@@ -31,27 +51,52 @@ export function BookingDetailPage({ now }: { now?: Date }) {
           lede={<>We can’t find a booking at this address. <Link to="/bookings">Go to Bookings</Link></>}
         />
       )}
-      {state.status === 'ready' && <Detail booking={state.booking} now={now ?? new Date()} />}
+      {state.status === 'ready' && (
+        <Detail
+          booking={state.booking}
+          now={now ?? new Date()}
+          guestRef={guest}
+          busy={busyIds.has(state.booking.bookingId)}
+          onCancel={() => void onCancel(state.booking)}
+        />
+      )}
+      <ConfirmDialog dialog={dialog} />
     </section>
   );
 }
 
-function Detail({ booking, now }: { booking: BookingDetail; now: Date }) {
+interface DetailProps {
+  booking: BookingDetail;
+  now: Date;
+  guestRef: RefObject<HTMLHeadingElement | null>;
+  busy: boolean;
+  onCancel: () => void;
+}
+
+function Detail({ booking, now, guestRef, busy, onCancel }: DetailProps) {
   const status = statusOf(booking, now);
   const review = reviewText(booking);
   const active = booking.bookingStatus === 'PENDING' || booking.bookingStatus === 'APPROVED';
 
   return (
-    <>
+    <div className="bd-detail">
       <header className="bd-head">
         {/* The booking has no room photo yet, so this is the placeholder of the Figma frame. */}
         <div className="bd-head__photo" aria-hidden="true">Room</div>
         <div className="bd-head__text">
           <p className="bd-head__number">Booking number {bookingNumber(booking.bookingId)}</p>
-          <h1 className="bd-head__guest">{guestName(booking)}</h1>
+          <h1 ref={guestRef} tabIndex={-1} className="bd-head__guest">{guestName(booking)}</h1>
           <Status tone={status.tone}>{status.text}</Status>
         </div>
       </header>
+      {booking.bookingStatus === 'APPROVED' && (
+        <div className="bd-action">
+          {/* aria-disabled instead of disabled, so focus stays on the button while it works. */}
+          <Button className="bd-cancel" aria-disabled={busy || undefined} onClick={busy ? undefined : onCancel}>
+            Cancel booking
+          </Button>
+        </div>
+      )}
 
       <div className="bd-columns">
         <section className="bd-stay" aria-label="Stay">
@@ -94,7 +139,7 @@ function Detail({ booking, now }: { booking: BookingDetail; now: Date }) {
           )}
         </section>
       </div>
-    </>
+    </div>
   );
 }
 

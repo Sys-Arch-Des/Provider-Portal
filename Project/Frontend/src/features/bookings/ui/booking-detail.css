@@ -11,9 +11,14 @@
 .bd-page p { margin: 0; }
 .bd-back { color: var(--pp-text); text-decoration: none; }
 .bd-back:hover { text-decoration: underline; text-underline-offset: 3px; }
-.bd-back:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+.bd-back:focus-visible, .bd-head__guest:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
 
-.bd-head { display: flex; align-items: flex-end; gap: 20px; box-sizing: border-box; width: 100%; padding-bottom: 20px; border-bottom: 1px solid var(--pp-border-subtle); }
+/* The Cancel button is beside the guest on wide screens and under everything on phones. */
+.bd-detail { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 22px; width: 100%; }
+.bd-head { display: flex; align-items: flex-end; gap: 20px; grid-column: 1; padding-bottom: 20px; border-bottom: 1px solid var(--pp-border-subtle); }
+.bd-head:not(:has(+ .bd-action)) { grid-column: 1 / -1; }
+.bd-action { display: flex; align-items: flex-end; padding: 0 0 20px 20px; border-bottom: 1px solid var(--pp-border-subtle); }
+.bd-cancel { color: var(--pp-danger); }
 .bd-head__photo {
   display: grid; place-items: center; flex: none; width: 132px; height: 99px; border-radius: var(--pp-radius);
   background: var(--pp-media-placeholder); font-size: var(--e-type-caption-size); line-height: var(--e-type-caption-line);
@@ -25,7 +30,7 @@
   font-size: var(--e-type-title-size); line-height: var(--e-type-title-line); letter-spacing: var(--e-type-title-tracking);
 }
 
-.bd-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 56px; width: 100%; }
+.bd-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 56px; grid-column: 1 / -1; }
 .bd-stay { display: flex; flex-direction: column; gap: 20px; }
 .bd-dates { display: flex; align-items: flex-end; gap: 26px; }
 .bd-dates__arrow { font-family: var(--pp-font-ui); font-size: var(--e-type-section-size); line-height: var(--e-type-section-line); font-weight: 600; color: var(--pp-ink-soft); }
@@ -69,7 +74,10 @@
 @media (max-width: 767px) {
   .bd-page { gap: 16px; padding: 20px var(--pp-gutter) 32px; }
   .bd-back { font-weight: 600; line-height: 1.4; color: var(--pp-accent-ink); }
+  .bd-detail { grid-template-columns: minmax(0, 1fr); row-gap: 16px; }
   .bd-head { padding-bottom: 0; border-bottom: 0; }
+  .bd-action { order: 1; padding: 0; border-bottom: 0; }
+  .bd-cancel { flex: 1; }
   .bd-head__photo { display: none; }
   .bd-head__text { gap: 16px; }
   .bd-head__guest { font-size: var(--e-type-dialog-title-size); line-height: var(--e-type-dialog-title-line); letter-spacing: var(--e-type-dialog-title-tracking); }

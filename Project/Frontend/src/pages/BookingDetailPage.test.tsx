@@ -4,6 +4,7 @@ import { RouterProvider, createMemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ToastProvider } from '../components/common/Toast';
 import { BookingDetailPage, BookingServiceProvider, BookingsOverviewPage, createMockBookingService, type BookingDetail, type BookingService } from '../features/bookings';
+import { HttpError } from '../services/http/httpClient';
 import { bookingFilterStore } from '../stores/bookingFilterStore';
 
 const NOW = new Date('2027-01-08T09:00:00Z');
@@ -119,5 +120,168 @@ describe('Booking page', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('We could not load this booking.');
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Ngo Thi Lan' })).toBeTruthy();
+  });
+});
+
+describe('Cancel booking', () => {
+  const cancelButton = () => screen.findByRole('button', { name: 'Cancel booking' });
+  const dialog = () => screen.getByRole('alertdialog', { name: 'Cancel Ngo Thi Lan’s stay?' });
+
+  async function cancelWith(user: ReturnType<typeof userEvent.setup>, message: string) {
+    await user.click(await cancelButton());
+    await user.type(within(dialog()).getByLabelText(/Message to the guest/), message);
+    await user.click(within(dialog()).getByRole('button', { name: 'Cancel and return money' }));
+  }
+
+  /** One mock for the whole test, so an action changes what is read later. */
+  function lanWith(methods: (service: BookingService) => Partial<BookingService> = () => ({})) {
+    const service = mock();
+    return renderAt('/bookings/bk-8', { ...service, ...methods(service) });
+  }
+
+  it('cancels with a message to the guest: the page shows it, Cancel is gone and focus is on the guest', async () => {
+    const user = userEvent.setup();
+    const sent: string[] = [];
+    lanWith((service) => ({
+      cancel: (id, message) => {
+        sent.push(id, message);
+        return service.cancel(id, message);
+      },
+    }));
+
+    await user.click(await cancelButton());
+    expect(
+      within(dialog()).getByText('18–21 Jan · Courtyard Twin. The room becomes free again, and the guest gets ₫2,700,000 back as a separate transfer from your account.'),
+    ).toBeTruthy();
+    const accept = within(dialog()).getByRole('button', { name: 'Cancel and return money' }) as HTMLButtonElement;
+    expect(accept.disabled).toBe(true);
+    await user.type(within(dialog()).getByLabelText(/Message to the guest/), '   ');
+    expect(accept.disabled).toBe(true);
+    await user.type(within(dialog()).getByLabelText(/Message to the guest/), 'A pipe burst.');
+    await user.click(accept);
+
+    expect(await screen.findByText('Booking cancelled. Ngo Thi Lan gets ₫2,700,000 back.')).toBeTruthy();
+    expect(sent).toEqual(['bk-8', 'A pipe burst.']);
+    expect(screen.getByText('Cancelled by you')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Cancel booking' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+  });
+
+  it('changes nothing with "Keep booking", and gives focus back', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    lanWith((service) => ({ cancel: (...args) => (calls++, service.cancel(...args)) }));
+
+    await user.click(await cancelButton());
+    await user.click(within(dialog()).getByRole('button', { name: 'Keep booking' }));
+
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(calls).toBe(0);
+    expect(screen.getByText('Confirmed on 4 Jan')).toBeTruthy();
+    expect(document.activeElement).toBe(await cancelButton());
+  });
+
+  it.each([['bk-1', 'a new request'], ['bk-10', 'a cancelled booking'], ['bk-12', 'a past stay']])('is not offered on %s, %s', async (id) => {
+    renderAt(`/bookings/${id}`);
+
+    await screen.findByText('Total paid');
+    expect(screen.queryByRole('button', { name: 'Cancel booking' })).toBeNull();
+  });
+
+  it('works once: a second click while it runs does nothing', async () => {
+    const user = userEvent.setup();
+    let finish: () => void = () => {};
+    lanWith((service) => ({
+      cancel: async (id, message) => {
+        await new Promise<void>((resolve) => (finish = resolve));
+        return service.cancel(id, message);
+      },
+    }));
+
+    await cancelWith(user, 'Sorry');
+    expect((await cancelButton()).getAttribute('aria-disabled')).toBe('true');
+    await user.click(await cancelButton());
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    finish();
+    expect(await screen.findByText('Cancelled by you')).toBeTruthy();
+  });
+
+  it('says so when the guest cancelled first, and shows the booking as it is now', async () => {
+    const user = userEvent.setup();
+    let guestCancelled = false;
+    lanWith((service) => ({
+      getBooking: async (id) => {
+        const booking = await service.getBooking(id);
+        return guestCancelled ? { ...booking, bookingStatus: 'CANCELLED_BY_CUSTOMER', reservationVersion: 2 } : booking;
+      },
+      cancel: () => {
+        guestCancelled = true;
+        return Promise.reject(new HttpError(409, { code: 'BOOKING_NOT_CANCELLABLE', message: 'x', retryable: false }));
+      },
+    }));
+
+    await cancelWith(user, 'Sorry');
+
+    expect(await screen.findByText('This booking just changed: Ngo Thi Lan cancelled it. We’ve updated the page.')).toBeTruthy();
+    expect(screen.getByText('Cancelled by guest')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Cancel booking' })).toBeNull();
+  });
+
+  it('counts as cancelled when only the answer got lost', async () => {
+    const user = userEvent.setup();
+    lanWith((service) => ({
+      cancel: async (id, message) => {
+        await service.cancel(id, message);
+        throw new Error('connection lost');
+      },
+    }));
+
+    await cancelWith(user, 'Sorry');
+
+    expect(await screen.findByText(/^Booking cancelled\./)).toBeTruthy();
+    expect(screen.getByText('Cancelled by you')).toBeTruthy();
+  });
+
+  it('keeps the booking and the button when cancelling failed', async () => {
+    const user = userEvent.setup();
+    lanWith(() => ({ cancel: () => Promise.reject(new Error('down')) }));
+
+    await cancelWith(user, 'Sorry');
+
+    expect((await screen.findByRole('alert')).textContent).toBe('We couldn’t cancel the stay of Ngo Thi Lan. Please try again.');
+    expect(screen.getByText('Confirmed on 4 Jan')).toBeTruthy();
+    expect((await cancelButton()).getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('says it can’t tell when the booking can’t be read either', async () => {
+    const user = userEvent.setup();
+    let down = false;
+    lanWith((service) => ({
+      getBooking: (id) => (down ? Promise.reject(new Error('down')) : service.getBooking(id)),
+      cancel: () => {
+        down = true;
+        return Promise.reject(new Error('down'));
+      },
+    }));
+
+    await cancelWith(user, 'Sorry');
+
+    expect(await screen.findByText(/We can’t tell if the stay of Ngo Thi Lan was cancelled/)).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Ngo Thi Lan' })).toBeTruthy();
+  });
+});
+
+describe('the message after Confirm in the list', () => {
+  it('opens the booking with "View booking"', async () => {
+    const user = userEvent.setup();
+    const service = mock();
+    renderAt('/bookings', service);
+
+    await user.click(await screen.findByRole('button', { name: 'Confirm Nguyen Thi Mai' }));
+    await user.click(await screen.findByRole('button', { name: 'View booking' }));
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Nguyen Thi Mai' })).toBeTruthy();
+    expect(screen.getByText('Confirmed on 8 Jan')).toBeTruthy();
   });
 });
