@@ -17,17 +17,21 @@
 .bk-list__head { padding: 22px 0 10px; font-size: var(--e-type-caption-size); line-height: var(--e-type-caption-line); color: var(--pp-ink-soft); }
 .bk-list__head-total { text-align: right; }
 .bk-list__rows { list-style: none; margin: 0; padding: 0; }
-.bk-row { padding: 14px 0; border-top: 1px solid var(--pp-border-subtle); }
+.bk-row { position: relative; padding: 14px 0; border-top: 1px solid var(--pp-border-subtle); }
 
 .bk-row__date, .bk-row__guest, .bk-row__total { display: flex; flex-direction: column; min-width: 0; }
 .bk-row__guest { gap: 2px; }
 .bk-row__day { font-family: var(--pp-font-display); font-size: var(--e-type-row-date-size); line-height: 1; letter-spacing: -0.6px; font-weight: 500; color: var(--pp-ink); }
 .bk-row__span, .bk-row__note { font-size: 13px; line-height: 1.35; color: var(--pp-ink-soft); white-space: nowrap; }
-.bk-row__name { font-size: var(--e-type-body-size); line-height: 1.4; font-weight: 600; color: var(--pp-ink); overflow-wrap: anywhere; }
+.bk-row__name { font-size: var(--e-type-body-size); line-height: 1.4; font-weight: 600; color: var(--pp-ink); overflow-wrap: anywhere; text-decoration: none; }
+.bk-row__name::after { content: ''; position: absolute; inset: 0; }
+.bk-row:hover .bk-row__name { text-decoration: underline; text-underline-offset: 3px; }
+.bk-row__name:focus-visible { outline: 0; }
+.bk-row__name:focus-visible::after { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
 .bk-row__room, .bk-row__property { font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--e-body, var(--pp-text)); }
 .bk-row__total { align-items: flex-end; white-space: nowrap; }
 .bk-row__amount { font-size: var(--e-type-body-size); line-height: 1.4; font-weight: 600; color: var(--pp-ink); }
-.bk-row__actions { display: flex; gap: var(--e-space-xs, 8px); }
+.bk-row__actions { position: relative; z-index: 1; display: flex; gap: var(--e-space-xs, 8px); }
 .bk-row__actions .ui-btn { height: 40px; padding: 0 16px; }
 .bk-decline { color: var(--e-danger, #a33326); }
 .bk-lead__paid { font-weight: 600; color: var(--pp-ink); }

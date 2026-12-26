@@ -42,6 +42,8 @@
   --e-type-title-size: 42px;      --e-type-title-line: 1;      --e-type-title-tracking: -0.035em;
   --e-type-dialog-title-size: 30px; --e-type-dialog-title-line: 1.1; --e-type-dialog-title-tracking: -0.02em;
   --e-type-row-date-size: 30px;   --e-type-row-date-line: 1.1; --e-type-row-date-tracking: -0.02em;
+  --e-type-big-date-size: 72px;   --e-type-big-date-line: 0.9; --e-type-big-date-tracking: -0.04em;
+  --e-type-figure-size: 32px;     --e-type-figure-line: 1;     --e-type-figure-tracking: -0.01em;
   /* Funnel Sans */
   --e-type-body-size: 16px;       --e-type-body-line: 1.45;
   --e-type-body-sm-size: 14px;    --e-type-body-sm-line: 1.4;

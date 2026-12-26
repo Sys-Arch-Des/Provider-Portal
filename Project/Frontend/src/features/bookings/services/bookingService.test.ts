@@ -34,6 +34,7 @@ describe('http booking service', () => {
     const { fetchMock, service } = setUp(answer(200, {}));
 
     await expect(service.listBookings()).rejects.toThrow('no list yet');
+    await expect(service.getBooking('b')).rejects.toThrow('no detail yet');
     await expect(service.cancel('b', 'Sorry')).rejects.toThrow('no cancel yet');
     expect(fetchMock).not.toHaveBeenCalled();
   });

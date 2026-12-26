@@ -42,6 +42,20 @@ export interface BookingListItem extends BookingSummary {
   archivedAt: string | null;
 }
 
+/** One booking with what its own page shows. The Booking Service stores all of it; its detail endpoint is Sprint 3. */
+export interface BookingDetail extends BookingListItem {
+  membership: 'STANDARD' | 'PREMIUM';
+  /** The price before the discount. `totalAmount` is what the guest paid. */
+  subtotalAmount: Money;
+  /** 10 means 10%. Null when there was no discount. */
+  discountPercent: number | null;
+  paymentProvider: 'PAYPAL' | 'VNPAY';
+  /** When the provider confirmed (ISO 8601). Stays set when the booking is cancelled later. */
+  approvedAt: string | null;
+  /** From when the guest can review the stay (ISO 8601). Null when the booking gives no review. */
+  reviewEligibleFrom: string | null;
+}
+
 export type BookingTab = 'new' | 'confirmed' | 'cancelled' | 'checked-out' | 'archived';
 
 /** Tab names are Figma's (they replace the design doc's Pending / Approved / … names). */
