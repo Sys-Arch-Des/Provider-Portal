@@ -14,7 +14,7 @@ Flyway migrates the directory and every shard at startup. Shards are listed unde
 | Call | Path |
 |---|---|
 | `shardForRoom(roomId)` | `room_locator` → `branch_shard_map` (PP-08 sends only `roomId`). Unknown room → `UnknownRoomException` (PP-08 `ROOM_NOT_FOUND`) |
-| `shardForQuote(quoteId)`, `shardForBooking(bookingId)` | `booking_locator` (PP-04, approve, cancel, PP-05). Unknown → `UnknownBookingReferenceException` |
+| `shardForQuote(quoteId)`, `shardForBooking(bookingId)` | `booking_locator` (PP-04, PP-10, approve, cancel, PP-05). Unknown → `UnknownBookingReferenceException` |
 | `assignShard(branchId)` | Existing shard, or the shard with the fewest branches for a new branch (ties: lowest id). A branch never moves |
 
 A directory row that names a shard this instance has no database for gives `ShardUnavailableException` (to be answered as the retryable `TEMPORARILY_UNAVAILABLE`), not an internal error.
@@ -79,6 +79,7 @@ The quote freezes the package, percentage, amounts and currency, so later change
 - **Own threads.** A quote can wait about 3 s for CP-04 and the Discount Service, so it runs on a pool of at most 64 threads (`QuoteConfiguration`) and not on the Kafka listener thread. Other requests on the topic go on, and slow quotes cannot make the consumer miss its poll limit.
 - **No queue.** A queued quote could answer after CP's 5 s. When all 64 threads are busy, CP gets `TEMPORARILY_UNAVAILABLE` at once.
 - **A resend during the first attempt** can also ask CP. An advisory lock lets one of them write; the other returns the same quote.
+- **A past check-in** (before today in the property's time zone, CP contract D27) is a final `VALIDATION_ERROR` and holds nothing. Check-in today is allowed. A stored quote is still returned after its check-in day.
 - **On stop,** new quotes are refused with `TEMPORARILY_UNAVAILABLE`. Running quotes finish before the databases close (at most 30 s, Spring's shutdown phase limit). A quote still waiting for CP or Discount can end as `TEMPORARILY_UNAVAILABLE`. A request read but not answered, for example after a crash, comes back when CP resends it (D1). A quote that was stored is returned again and never holds twice.
 
 - **A stuck shard** gives `TEMPORARILY_UNAVAILABLE` for its own rooms; the other shard goes on. One case can pass 5 s: a shard that gets stuck after slow lookups. CP's resend then gets the answer.
@@ -91,9 +92,9 @@ The quote freezes the package, percentage, amounts and currency, so later change
 
 **First start on a broker:** the group `rs.pp.booking` is new and reads from the beginning, so Booking answers every old request still on `rs.pp.booking.request`. Check that the topic is empty before the first start on Machine 4.
 
-## Paid orders (PP-04, #143)
+## Paid orders (PP-04, #143, #144)
 
-`OrderService` decides each `(platformId, orderId)` once. It is not on Kafka yet: turning the hold into a booking (`BookingWriter`) comes with #144.
+`OrderResponder` answers `booking.create.request` from `rs.pp.booking.request` on `rs.pp.booking.response`. `OrderService` decides each `(platformId, orderId)` once.
 
 - **Order of the checks (contract §4.5):** stored decision, stay against the quote, payment against the quote, payment not used before, hold still valid. The hold is checked under the quote's lock.
 - **A rejection is a decision.** It is stored and sent as `data`, because CP returns the money for it. A resend gets the same answer, also after the quote expired.
@@ -105,6 +106,18 @@ The quote freezes the package, percentage, amounts and currency, so later change
 - **The directory must not lose a committed locator.** A standby that takes over without the newest `QUOTE` rows would make PP reject paid orders, so its replication must be synchronous.
 - **A resend may not change the order,** except the customer's name and email (`OrderRequest.requestHash`).
 
+**An accepted order** is written by `ReservationWriter` in one transaction on the branch's shard: every night moves from held to reserved in one statement, then the `PENDING` booking (version 1), the `ACCEPTED` decision, the payment copy, the first history row, and the quote as `CONVERTED`. If one part fails, all of it rolls back and the rooms stay held.
+
+- **A pending booking does not expire.** The expiry job only looks at `HELD` quotes.
+- **The price comes from the quote.** A room taken off sale after the hold is still booked, because the customer already paid.
+- **The `BOOKING` locator is stored last, just before the commit.** Approve, cancel and PP-05 find the shard with it. If that write fails, the whole order rolls back, the rooms stay held and CP's resend tries again. If only the commit fails, the locator points to no booking, which harms nothing.
+- **Own threads.** Orders, their lookups (PP-06b) and releases (PP-10) run on `orderPool` (at most 64, no queue), so quotes that wait for CP cannot block a paid order, and a stuck shard cannot hold the Kafka listener.
+
+| Shown by | What |
+|---|---|
+| `OrderServiceTest` | Every rejection, resends, two instances at once, rollback, the nights, the hold deadline |
+| `QuoteKafkaTest` (real Kafka) | Quote then order, a resend, a late payment, an order while every quote thread is busy, a stuck shard, a burst of 40 orders |
+
 | Code | When |
 |---|---|
 | `QUOTE_NOT_FOUND` | PP never issued this `quoteId` |
@@ -113,6 +126,72 @@ The quote freezes the package, percentage, amounts and currency, so later change
 | `CAPTURE_ALREADY_USED` | `cpPaymentId` or `captureReference` already pays for another booking on this shard |
 | `QUOTE_EXPIRED` | The hold expired or was released. A hold past its time is expired here and its nights are freed |
 | `QUOTE_ALREADY_USED` | Another order converted the quote |
+
+## Approve a booking (#209)
+
+`POST /api/v1/bookings/{bookingId}/approve`, through the Gateway, without a body. The provider comes from the `X-Provider-Id` header that the Gateway sets. The booking becomes `APPROVED` with the next version, and the history row and the message to CP are stored in the same transaction.
+
+| Answer | When |
+|---|---|
+| `200` `{bookingId, bookingStatus, reservationVersion}` | Approved now |
+| `404 BOOKING_NOT_FOUND` | No such booking, or it belongs to another provider (the same answer on purpose) |
+| `409 BOOKING_NOT_PENDING` | Already approved, cancelled or completed. A repeated approval ends here |
+| `409 PAYMENT_NOT_RECEIVED` | Escrow: CP still holds the money (`CAPTURED_HELD`). Approving then also needs `RELEASE` (PP-09), which is not built |
+| `400 VALIDATION_ERROR` / `401 UNAUTHORIZED` | The booking ID is not a UUID / no `X-Provider-Id` |
+| `503 TEMPORARILY_UNAVAILABLE` | A database did not answer. After a timeout the approval may have been saved, so a retry can get `409` |
+
+- **Two approvals at once** wait for each other on the booking row; the second one gets `409`.
+- **Reviews open** at midnight of the check-in day in the property's time zone (`review_eligible_from`).
+
+Tests: `ApproveBookingTest` (every answer, two instances, rollback).
+
+## Booking outcomes for CP (CP-01, #145)
+
+After a booking changes, `BookingOutcomes.enqueue` stores its whole current state in the shard's `outbox_event`, in the transaction of the change. A relay per shard (`OutboxConfiguration`) publishes it to `rs.pp.booking.outcome` as `booking.outcome.changed`, with the booking as the key.
+
+- **The change and its message commit together.** A rolled-back change sends nothing, and a change made while Kafka is down is sent later.
+- **The caller raises `booking.version` first.** CP ignores a snapshot whose `reservationVersion` is not higher than the one it has.
+- **CP can get a message twice** (a stop between sending and marking it sent), with the same `messageId`. Versions of one booking arrive in order.
+- **PP-04 sends no CP-01.** Its reply already carries version 1.
+- **While Kafka is down and messages wait, each relay keeps one of its shard's 5 connections almost all the time.** The other four still serve quotes, orders and approvals.
+
+Tests: `BookingOutcomesTest` (contract fields, rollback) and `BookingOutcomeKafkaTest` (real Kafka, both shards, order, an approval over HTTP).
+
+## Order lookup (PP-06b, #146)
+
+When CP loses a PP-04 reply, it asks for the decision with `booking.lookup.request` (`platformId`, `customerId`, `orderId`). `OrderLookup` only reads, so it never creates a booking or a decision.
+
+| Answer | When |
+|---|---|
+| `ACCEPTED` | The order has a booking. It is returned as it is now, with its current status and `reservationVersion` |
+| `REJECTED` | The stored rejection, with the same error as in PP-04 |
+| `UNKNOWN` | No decision is stored yet, or this customer and platform have no such order. CP resends the same PP-04 or asks again later, and never returns money for it. If PP-04 never arrived, only the resend helps |
+| `TEMPORARILY_UNAVAILABLE` | PP cannot tell now: a database does not answer or its data is incomplete, every order thread is busy, or the service is stopping. This is not a decision |
+| `VALIDATION_ERROR` | An identifier is missing, empty, not text, or longer than PP-04 allows |
+
+- **The shard comes from PP-04's claim** in `command_dispatch`, which exists before the decision. `order_locator` is not used.
+- **`providerName` and `branchAddress` are null:** no event brings them to Booking yet.
+
+Shown by the PP-06b tests in `OrderServiceTest` and by `QuoteKafkaTest.aLostReplyIsRecoveredWithoutASecondBooking`.
+
+## Release of an unused hold (PP-10, #147)
+
+CP sends `booking.quote.release.request` when the customer abandons a quote or CP closes an order that cannot be paid. `HoldRelease` frees the rooms before the ten minutes are over. A declined payment alone releases nothing: CP does not send PP-10 for it.
+
+| Quote | What happens | Reply |
+|---|---|---|
+| Held, before `expiresAt` | Its nights are freed and `reasonCode` is stored as `release_reason` | `RELEASED` |
+| Held, at or after `expiresAt` | It expires here and its nights are freed, as the expiry job would do | `EXPIRED` |
+| Released, expired or converted | Nothing changes, so a resend is safe and a booking stays | Its state |
+| Unknown, or another customer or `quoteRequestId` | Nothing changes | `QUOTE_NOT_FOUND`, final |
+
+- **One lock.** PP-04, PP-10 and the expiry job lock the quote first and then its nights (`HoldExpiry`). Only the one that moves the quote off `HELD` changes the nights.
+- **CP sends no `platformId`,** so the customer and `quoteRequestId` must match the quote.
+- **`reasonCode`** is `CUSTOMER_ABANDONED`, `ORDER_CLOSED_NO_PAYMENT` or `ADMIN_ABORTED`; anything else is `VALIDATION_ERROR`. The first reason stays.
+- **A technical failure** is `TEMPORARILY_UNAVAILABLE`, and a resend is safe. If CP gives up, the expiry job still frees the rooms.
+- **Runs on `orderPool`,** because `quotePool` can be full of quotes that wait for CP.
+
+Shown by `HoldReleaseTest` (every state, the races) and `QuoteKafkaTest` (a payment after a release, 20 payments and releases at the same time).
 
 ## Run and test
 

@@ -127,6 +127,13 @@
   /* Add a property and Add a room (2.4, "2.4 Add a property" and its mobile frame) */
   --pp-add-side-width: 380px;           /* side column (note, facilities), desktop */
 
+  /* Room as guests see it (2.5, "2.5 Room as guests see it" and its mobile frame) */
+  --pp-room-card-width: 360px;          /* price card, desktop */
+  --pp-room-photo-row: 200px;           /* one row of the photo grid, desktop */
+  --pp-room-photo-height-phone: 220px;
+  --pp-room-fact-label-width: 150px;    /* names in the list of facts, phones */
+  --pp-room-display-size: 32px;         /* price on desktop, room name on phones */
+
   /* Password and sign-in (2.3, "2.3 Password and sign-in" and its mobile frame) */
   --pp-subnav-width: 220px;             /* profile side nav column, desktop */
   --pp-subnav-gap: 48px;                /* between side nav and content, desktop */

@@ -1,0 +1,4 @@
+{
+  "correlationId": "quote-{{quoteRequestId}}", "type": "booking.quote.response", "attempt": 1,
+  "payload": { "error": { "code": "ROOM_NOT_AVAILABLE", "message": "*", "retryable": false } }
+}

@@ -1,8 +1,10 @@
 // In-memory BookingService with the people and properties of the Figma frame "2.6 New requests".
 // Dates are relative to `now`, so the list always has requests that "just arrived" and stays still to come.
+import { HttpError } from '../../../services/http/httpClient';
 import type { BookingListItem, BookingStatus } from '../types';
-import type { BookingService } from './bookingService';
+import type { BookingChange, BookingService } from './bookingService';
 
+const refusal = (status: number, code: string) => new HttpError(status, { code, message: code, retryable: false });
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 const RIVERSIDE = { branchId: 'b-riverside', branchAddress: 'Riverside, Da Nang' };
@@ -73,12 +75,30 @@ function bookingsAt(now: Date): BookingListItem[] {
   });
 }
 
-/** `latencyMs` is the pause before each answer and `now` the moment the data is relative to; tests pass 0 and a fixed date. */
+/**
+ * Actions change the bookings of this one mock until the page is reloaded. `latencyMs` is the pause before each answer
+ * and `now` the moment the data is relative to; tests pass 0 and a fixed date.
+ */
 export function createMockBookingService(latencyMs = 300, now: () => Date = () => new Date()): BookingService {
+  const changes = new Map<string, BookingChange>();
+  const bookings = () => bookingsAt(now()).map((b) => ({ ...b, ...changes.get(b.bookingId) }));
+
+  async function change(bookingId: string, from: BookingStatus[], to: BookingStatus): Promise<BookingChange> {
+    await sleep(latencyMs);
+    const booking = bookings().find((b) => b.bookingId === bookingId);
+    if (!booking) throw refusal(404, 'BOOKING_NOT_FOUND');
+    if (!from.includes(booking.bookingStatus)) throw refusal(409, to === 'APPROVED' ? 'BOOKING_NOT_PENDING' : 'BOOKING_NOT_CANCELLABLE');
+    const result = { bookingId, bookingStatus: to, reservationVersion: booking.reservationVersion + 1 };
+    changes.set(bookingId, result);
+    return result;
+  }
+
   return {
     async listBookings() {
       await sleep(latencyMs);
-      return bookingsAt(now());
+      return bookings();
     },
+    approve: (bookingId) => change(bookingId, ['PENDING'], 'APPROVED'),
+    cancel: (bookingId) => change(bookingId, ['PENDING', 'APPROVED'], 'CANCELLED_BY_PROVIDER'),
   };
 }

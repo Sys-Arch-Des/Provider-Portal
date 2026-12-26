@@ -5,8 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
-import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,9 +22,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import reactor.core.publisher.Mono;
-import reactor.netty.DisposableServer;
-import reactor.netty.http.server.HttpServer;
 
 /** The real routes and filters, with stub servers in place of Account Service and Room Service. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
@@ -43,8 +38,8 @@ class SessionCheckTest {
             {"accountId":"%s","role":"RECEPTIONIST","sessionId":"33333333-3333-3333-3333-333333333333",\
             "expiresAt":"2026-12-23T05:00:00Z"}""".formatted(ACCOUNT_ID);
 
-    private static final Stub account = new Stub();
-    private static final Stub room = new Stub();
+    private static final StubService account = new StubService();
+    private static final StubService room = new StubService();
 
     private final TestRestTemplate rest;
 
@@ -70,8 +65,8 @@ class SessionCheckTest {
 
     @AfterAll
     static void stop() {
-        account.server.disposeNow();
-        room.server.disposeNow();
+        account.stop();
+        room.stop();
     }
 
     @Test
@@ -79,11 +74,11 @@ class SessionCheckTest {
         var response = get("/api/v1/branches", "Bearer good-token");
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(account.received).singleElement().satisfies(check -> {
+        assertThat(account.received()).singleElement().satisfies(check -> {
             assertThat(check.path()).isEqualTo(SESSION);
             assertThat(check.headers().get("Authorization")).isEqualTo("Bearer good-token");
         });
-        assertThat(room.received).singleElement().satisfies(request ->
+        assertThat(room.received()).singleElement().satisfies(request ->
                 assertThat(request.headers().getAll("X-Provider-Id")).containsExactly(ACCOUNT_ID));
     }
 
@@ -91,7 +86,7 @@ class SessionCheckTest {
     void aSpoofedProviderIdIsReplacedByTheVerifiedOne() {
         get("/api/v1/branches", "Bearer good-token", "X-Provider-Id", SPOOFED_ID);
 
-        assertThat(room.received).singleElement().satisfies(request ->
+        assertThat(room.received()).singleElement().satisfies(request ->
                 assertThat(request.headers().getAll("X-Provider-Id")).containsExactly(ACCOUNT_ID));
     }
 
@@ -99,8 +94,8 @@ class SessionCheckTest {
     void aRequestWithoutATokenGets401AndGoesNowhere() throws Exception {
         assertInvalidSession(get("/api/v1/branches", null, "X-Provider-Id", SPOOFED_ID));
 
-        assertThat(account.received).isEmpty();
-        assertThat(room.received).isEmpty();
+        assertThat(account.received()).isEmpty();
+        assertThat(room.received()).isEmpty();
     }
 
     @ParameterizedTest
@@ -108,8 +103,8 @@ class SessionCheckTest {
     void anotherKindOfCredentialGets401WithoutAskingAccountService(String authorization) throws Exception {
         assertInvalidSession(get("/api/v1/branches", authorization));
 
-        assertThat(account.received).isEmpty();
-        assertThat(room.received).isEmpty();
+        assertThat(account.received()).isEmpty();
+        assertThat(room.received()).isEmpty();
     }
 
     /** Account Service gives this one answer for an expired, altered, revoked or logged-out token (#160). */
@@ -119,7 +114,7 @@ class SessionCheckTest {
 
         assertInvalidSession(get("/api/v1/branches", "Bearer ended-token"));
 
-        assertThat(room.received).isEmpty();
+        assertThat(room.received()).isEmpty();
     }
 
     @Test
@@ -138,8 +133,8 @@ class SessionCheckTest {
 
         assertUnavailable(get("/api/v1/branches", "Bearer good-token"));
 
-        assertThat(account.received).hasSize(1);
-        assertThat(room.received).isEmpty();
+        assertThat(account.received()).hasSize(1);
+        assertThat(room.received()).isEmpty();
     }
 
     @Test
@@ -148,7 +143,7 @@ class SessionCheckTest {
 
         assertUnavailable(get("/api/v1/branches", "Bearer good-token"));
 
-        assertThat(room.received).isEmpty();
+        assertThat(room.received()).isEmpty();
     }
 
     @Test
@@ -163,11 +158,13 @@ class SessionCheckTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"/api/v1/providers/me/profile", "/api/v1/providers/me/logo",
-            "/api/v1/reference/anything-else"})
-    void theOtherRoutesOfAccountServiceAreCheckedToo(String path) throws Exception {
+            "/api/v1/reference/anything-else", "/api/v1/branches", "/api/v1/rooms", "/api/v1/cities",
+            "/api/v1/search", "/api/v1/bookings", "/api/v1/ratings", "/api/v1/discounts", "/api/v1/pms",
+            "/api/v1/events"})
+    void everyRouteNotMarkedPublicNeedsAToken(String path) throws Exception {
         assertInvalidSession(get(path, null));
 
-        assertThat(account.received).isEmpty();
+        assertThat(account.received()).isEmpty();
     }
 
     /** Only reading a stored logo is public, because an img tag cannot send a token. */
@@ -176,18 +173,19 @@ class SessionCheckTest {
     void changingALogoNeedsAToken(String method) throws Exception {
         assertInvalidSession(rest.exchange(LOGO, HttpMethod.valueOf(method), HttpEntity.EMPTY, String.class));
 
-        assertThat(account.received).isEmpty();
+        assertThat(account.received()).isEmpty();
     }
 
     /** Needed before anyone is signed in. Account Service documents the country list as open too (#151). */
     @ParameterizedTest
-    @ValueSource(strings = {"/api/account/register", "/api/account/activate", "/api/v1/auth/login", "/api/v1/auth/refresh",
+    @ValueSource(strings = {"/api/account/register", "/api/account/activate", "/api/account/resend-activation",
+            "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/auth/google/start",
             "/api/v1/reference/countries", LOGO})
     void publicRoutesNeedNoTokenAndCarryNoProvider(String path) {
         var response = get(path, null, "X-Provider-Id", SPOOFED_ID);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(account.received).singleElement().satisfies(request -> {
+        assertThat(account.received()).singleElement().satisfies(request -> {
             assertThat(request.path()).isEqualTo(path);
             assertThat(request.headers().contains("X-Provider-Id")).isFalse();
         });
@@ -216,37 +214,5 @@ class SessionCheckTest {
         if (authorization != null) headers.set("Authorization", authorization);
         if (header.length > 0) headers.set(header[0], header[1]);
         return rest.exchange(path, HttpMethod.GET, new HttpEntity<>(headers), String.class);
-    }
-
-    private record Received(String path, io.netty.handler.codec.http.HttpHeaders headers) {
-    }
-
-    private record Answer(Duration delay, int status, String body) {
-    }
-
-    /** Records what reaches a service and gives every request the same answer. */
-    private static final class Stub {
-        private final List<Received> received = new CopyOnWriteArrayList<>();
-        private volatile Answer answer;
-        private final DisposableServer server = HttpServer.create().host("127.0.0.1").port(0)
-                .handle((request, response) -> {
-                    received.add(new Received(request.fullPath(), request.requestHeaders().copy()));
-                    Answer now = answer;
-                    return Mono.delay(now.delay()).then(response.status(now.status())
-                            .header("Content-Type", "application/json").sendString(Mono.just(now.body())).then());
-                }).bindNow();
-
-        String uri() {
-            return "http://127.0.0.1:" + server.port();
-        }
-
-        void answer(int status, String body) {
-            answerAfter(Duration.ZERO, status, body);
-        }
-
-        void answerAfter(Duration delay, int status, String body) {
-            received.clear();
-            answer = new Answer(delay, status, body);
-        }
     }
 }

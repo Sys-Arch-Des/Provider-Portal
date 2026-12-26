@@ -55,7 +55,10 @@
 /* Latest reviews: head 16 above, then review cards. */
 .rv-latest { display: flex; flex-direction: column; gap: 12px; padding-top: 16px; }
 .rv-feedback > .rv-latest:first-child { padding-top: 0; }
+.rv-latest__head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 .rv-latest__title { margin: 0; font-size: var(--e-type-body-size); line-height: 1.4; font-weight: 600; color: var(--pp-ink); }
+/* Figma "Link · See all 212 reviews" (11:1080): Strong 16, underlined, at the right of the head. */
+.rv-latest__all { flex: none; font-size: var(--e-type-body-size); line-height: 1.5; font-weight: 600; color: var(--pp-ink); text-decoration: underline; text-underline-offset: 3px; }
 .rv-latest__note { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin: 0; padding: 14px 0; border-top: 1px solid var(--pp-border-subtle); color: var(--pp-ink-soft); }
 .rv-latest__note p { margin: 0; }
 
@@ -95,4 +98,63 @@
 
   .rv-latest { gap: 16px; padding-top: 0; }
   .rv-latest .rv-review ~ .rv-review { display: none; }
+  /* "M · 2.7 Reviews": the "See all" link sits under the review (68:1895), Strong 16/1.4. */
+  .rv-latest__head { display: contents; }
+  .rv-latest__all { order: 1; align-self: flex-start; line-height: 1.4; }
+}
+
+/* All reviews (Figma "2.7 All reviews" 11:1093; phones: "M · 2.7 All reviews" 68:1912).
+ *   desktop: back link, then the title with the filters at its right (bottom aligned), ruled rows (who 200 ·
+ *            comment · score 70, gap 28, padding 16 0), then "Showing 1–n of N" and "Next page"; 18 between blocks
+ *   phones:  everything stacked, gap 16; filters wrap; each row is a review card (Figma "Style E/Review card")
+ */
+.rv-all { display: flex; flex-direction: column; gap: 18px; }
+.rv-back { align-self: flex-start; font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--e-body, var(--pp-text)); text-decoration: none; }
+.rv-back:hover { text-decoration: underline; }
+.rv-all .ui-page__lede { font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--e-body, var(--pp-text)); }
+.rv-all .ui-empty { margin-top: 0; }
+.rv-all__head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; }
+.rv-all__head .ui-page__heading { gap: 6px; }
+.rv-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.rv-filters .ui-chip { font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); }
+
+.rv-rows { margin: 0; padding: 0; list-style: none; }
+.rv-row {
+  display: flex; align-items: flex-start; gap: 28px; padding: 16px 0; border-top: 1px solid var(--pp-border-subtle);
+  overflow-wrap: anywhere;
+}
+.rv-row:focus { outline: none; }
+.rv-row:focus-visible { outline: 2px solid var(--pp-ink); outline-offset: 2px; }
+.rv-row__who { flex: none; display: flex; flex-direction: column; gap: 2px; width: 200px; }
+.rv-row__name { margin: 0; font-size: var(--e-type-body-size); line-height: 1.4; font-weight: 600; color: var(--pp-ink); }
+.rv-row__meta { margin: 0; font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-ink-soft); }
+.rv-row__text { flex: 1; min-width: 0; margin: 0; font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--pp-ink); }
+.rv-row__score { flex: none; width: 70px; margin: 0 0 0 auto; text-align: right; font-size: var(--e-type-body-size); line-height: 1.4; font-weight: 600; color: var(--pp-ink); }
+
+.rv-pager { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px 16px; }
+.rv-pager__count:focus { outline: none; }
+.rv-pager__count { margin: 0; font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-ink-soft); }
+.rv-pager__note { flex-basis: 100%; order: -1; margin: 0; color: var(--pp-ink-soft); }
+/* Figma "Next page" (11:1174): Strong 16/1.5, underlined. A button, since it loads more rather than going somewhere. */
+.rv-pager__next {
+  padding: 0; border: 0; background: none; cursor: pointer; font: inherit; font-size: var(--e-type-body-size); line-height: 1.5;
+  font-weight: 600; color: var(--pp-ink); text-decoration: underline; text-underline-offset: 3px;
+}
+.rv-pager__next[aria-disabled='true'] { cursor: progress; color: var(--pp-ink-soft); text-decoration: none; }
+
+@media (max-width: 767px) {
+  .rv-all { gap: 16px; }
+  .rv-back { font-weight: 600; line-height: 1.4; color: var(--pp-accent-ink); }
+  .rv-all__head { flex-direction: column; align-items: stretch; }
+  .rv-all__head .ui-page__heading { gap: 16px; }
+  .rv-all .ui-page__lede { font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-ink-soft); }
+  /* Figma 68:1912: 16 px between review cards. */
+  .rv-rows { display: flex; flex-direction: column; gap: 16px; }
+  /* Figma "Style E/Review card": name and score on one line, the date under it, then the comment. */
+  .rv-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "who score" "text text"; gap: 6px 16px; padding: 14px 0; }
+  .rv-row__who { grid-area: who; width: auto; gap: 6px; }
+  .rv-row__meta { font-size: var(--e-type-caption-size); line-height: var(--e-type-caption-line); }
+  .rv-row__text { grid-area: text; color: var(--e-body, var(--pp-text)); }
+  .rv-row__score { grid-area: score; width: auto; margin: 0; }
+  .rv-pager { flex-direction: column; align-items: flex-start; }
 }

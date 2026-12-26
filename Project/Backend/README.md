@@ -33,7 +33,9 @@ Every route needs `Authorization: Bearer <access token>`, except `/api/account/*
 | No token, or an expired, altered or revoked one | `401 INVALID_SESSION`. The request does not reach the service. |
 | Account Service or one of its stores cannot answer within 2 seconds | `503 TEMPORARILY_UNAVAILABLE` with `Retry-After`. The request does not reach the service, so it is safe to send again. |
 
-A new route is protected by default. To open one, set `metadata: { public: true }` on it in the gateway's `application.yml`. With the `dev` profile no token is checked and every request comes from `DEV_PROVIDER_ID`.
+A new route is protected by default. To open one, set `metadata: { public: true }` on it in the gateway's `application.yml`.
+
+For local development the gateway can skip the token check and treat every request as coming from `DEV_PROVIDER_ID`. That needs both the `dev` profile and `DEV_IDENTITY_ENABLED=true`; with only one of them, tokens are checked as usual. `docker-compose.dev.yml` sets both and `docker-compose.yml` sets neither, so never use the dev file on staging, Machine 4 or another shared machine.
 
 ## Build and test
 
@@ -49,7 +51,7 @@ You need a JDK 21 or newer. Maven is not needed; use the wrapper.
 **Everything in Docker** (from `Project/Infra`):
 
 ```bash
-cp .env.example .env   # set POSTGRES_PASSWORD, REDIS_PASSWORD, EUREKA_USERNAME and EUREKA_PASSWORD
+cp .env.example .env   # set POSTGRES_PASSWORD, REDIS_PASSWORD, ACCOUNT_REVOCATION_REDIS_PASSWORD, EUREKA_USERNAME and EUREKA_PASSWORD
 docker compose up --build
 ```
 

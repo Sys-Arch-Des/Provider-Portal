@@ -8,6 +8,29 @@ spring:
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
 
+# One Search Directory DB + one search DB per country (PP-SEARCH-U01). To add a country, give it a URL, user and password
+# here or as SEARCH_DATABASES_COUNTRIES_<code>_URL, _USERNAME and _PASSWORD; its tables are created at the next start.
+search:
+  databases:
+    directory:
+      url: ${SEARCH_DIRECTORY_URL:jdbc:postgresql://localhost:5432/search_directory}
+      username: ${SEARCH_DB_USER:search}
+      password: ${SEARCH_DB_PASSWORD:search}
+    countries:  # quote the codes: YAML reads NO (Norway) as false
+      "VN":
+        url: ${SEARCH_VN_URL:jdbc:postgresql://localhost:5432/search_vn}
+        username: ${SEARCH_DB_USER:search}
+        password: ${SEARCH_DB_PASSWORD:search}
+      "US":
+        url: ${SEARCH_US_URL:jdbc:postgresql://localhost:5432/search_us}
+        username: ${SEARCH_DB_USER:search}
+        password: ${SEARCH_DB_PASSWORD:search}
+    pool:
+      max-size: 5
+      connection-timeout: 1s  # wait for a free connection
+      socket-timeout: 2s      # wait for the database's answer
+    retry-interval: 10s       # how often a database that was down at start is tried again
+
 eureka:
   client:
     service-url:
@@ -22,5 +45,6 @@ management:
         include: health,info
   endpoint:
     health:
+      show-details: when-authorized
       probes:
         enabled: true  # adds /actuator/health/liveness and /actuator/health/readiness

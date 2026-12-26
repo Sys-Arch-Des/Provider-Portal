@@ -1,0 +1,14 @@
+{
+  "correlationId": "order-{{orderId}}", "type": "booking.create.response", "attempt": {{attempt}},
+  "payload": { "data": {
+    "orderId": "{{orderId}}", "orderDecision": "ACCEPTED", "bookingId": "*",
+    "platformId": "platform-14", "providerId": "{{providerId}}", "branchId": "{{branchId}}",
+    "bookingStatus": "PENDING", "reservationVersion": 1,
+    "checkIn": "{{checkIn}}", "checkOut": "{{checkOut}}",
+    "reviewEligibilityStatus": "NOT_ELIGIBLE", "propertyTimeZone": "Asia/Ho_Chi_Minh",
+    "payment": {
+      "paymentProvider": "PAYPAL", "cpPaymentId": "{{cpPaymentId}}", "status": "SUCCEEDED",
+      "captureReference": "{{captureReference}}"
+    }
+  } }
+}

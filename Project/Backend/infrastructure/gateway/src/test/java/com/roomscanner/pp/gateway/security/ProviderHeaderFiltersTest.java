@@ -6,7 +6,10 @@ import static org.mockito.Mockito.mock;
 
 import com.roomscanner.pp.gateway.error.ErrorResponses;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
@@ -23,8 +26,8 @@ class ProviderHeaderFiltersTest {
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
             .withUserConfiguration(StripProviderHeaderFilter.class, DevProviderHeaderFilter.class);
 
-    private final ApplicationContextRunner devProfileRunner =
-            contextRunner.withInitializer(context -> context.getEnvironment().setActiveProfiles("dev"));
+    private final ApplicationContextRunner devIdentityRunner = withProfiles("dev")
+            .withPropertyValues("pp.gateway.dev-identity-enabled=true");
 
     @Test
     void aClientSentProviderIdNeverReachesTheService() {
@@ -43,14 +46,8 @@ class ProviderHeaderFiltersTest {
     }
 
     @Test
-    void withoutTheDevProfileNoFilterSetsTheHeader() {
-        contextRunner.withPropertyValues("pp.gateway.dev-provider-id=" + DEV_ID).run(context ->
-                assertThat(context).hasSingleBean(StripProviderHeaderFilter.class).doesNotHaveBean(DevProviderHeaderFilter.class));
-    }
-
-    @Test
-    void withTheDevProfileTheConfiguredProviderReplacesWhatTheClientSent() {
-        devProfileRunner.withPropertyValues("pp.gateway.dev-provider-id=" + DEV_ID)
+    void withDevIdentityOnTheConfiguredProviderReplacesWhatTheClientSent() {
+        devIdentityRunner.withPropertyValues("pp.gateway.dev-provider-id=" + DEV_ID)
                 .run(context -> {
                     var dev = context.getBean(DevProviderHeaderFilter.class);
                     var strip = context.getBean(StripProviderHeaderFilter.class);
@@ -62,24 +59,38 @@ class ProviderHeaderFiltersTest {
                 });
     }
 
-    /** With the dev profile there is no login, so the test provider is used instead of a token. */
-    @Test
-    void theSessionCheckRunsUnlessTheDevProfileIsActive() {
-        var checked = contextRunner.withUserConfiguration(SessionCheckFilter.class)
+    /** Exactly one of the two filters is there, so a request is never left both unchecked and without a provider. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "dev         | true  | true",
+            "dev         | false | false",
+            "dev         | ''    | false",
+            "dev         | yes   | false",
+            "''          | true  | false",
+            "''          | false | false",
+            "staging     | true  | false"})
+    void theTestProviderReplacesTheSessionCheckOnlyWithTheDevProfileAndTheSwitch(String profile, String enabled, boolean devIdentity) {
+        withProfiles(profile).withUserConfiguration(SessionCheckFilter.class)
                 .withBean(SessionClient.class, () -> mock(SessionClient.class))
                 .withBean(ErrorResponses.class, () -> mock(ErrorResponses.class))
-                .withPropertyValues("pp.gateway.dev-provider-id=" + DEV_ID);
-
-        checked.run(context -> assertThat(context).hasSingleBean(SessionCheckFilter.class));
-        checked.withInitializer(context -> context.getEnvironment().setActiveProfiles("dev"))
-                .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean(SessionCheckFilter.class));
+                .withPropertyValues("pp.gateway.dev-provider-id=" + DEV_ID, "pp.gateway.dev-identity-enabled=" + enabled)
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getBeansOfType(DevProviderHeaderFilter.class)).hasSize(devIdentity ? 1 : 0);
+                    assertThat(context.getBeansOfType(SessionCheckFilter.class)).hasSize(devIdentity ? 0 : 1);
+                });
     }
 
     @Test
-    void theDevProfileNeedsAValidUuid() {
+    void devIdentityNeedsAValidUuid() {
         assertThatThrownBy(() -> new DevProviderHeaderFilter("not-a-uuid")).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> new DevProviderHeaderFilter("")).isInstanceOf(IllegalStateException.class);
-        devProfileRunner.run(context -> assertThat(context).hasFailed());
+        devIdentityRunner.run(context -> assertThat(context).hasFailed());
+    }
+
+    private ApplicationContextRunner withProfiles(String... profiles) {
+        return contextRunner.withInitializer(context -> context.getEnvironment()
+                .setActiveProfiles(Stream.of(profiles).filter(profile -> !profile.isEmpty()).toArray(String[]::new)));
     }
 
     private static MockServerHttpRequest.BaseBuilder<?> request() {
