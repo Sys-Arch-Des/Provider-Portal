@@ -2,7 +2,9 @@ package com.roomscanner.pp.gateway.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
+import com.roomscanner.pp.gateway.error.ErrorResponses;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -58,6 +60,19 @@ class ProviderHeaderFiltersTest {
                     var reached = run(dev, request().headers(afterStrip.getRequest().getHeaders()));
                     assertThat(reached.getRequest().getHeaders().get("X-Provider-Id")).containsExactly(DEV_ID);
                 });
+    }
+
+    /** With the dev profile there is no login, so the test provider is used instead of a token. */
+    @Test
+    void theSessionCheckRunsUnlessTheDevProfileIsActive() {
+        var checked = contextRunner.withUserConfiguration(SessionCheckFilter.class)
+                .withBean(SessionClient.class, () -> mock(SessionClient.class))
+                .withBean(ErrorResponses.class, () -> mock(ErrorResponses.class))
+                .withPropertyValues("pp.gateway.dev-provider-id=" + DEV_ID);
+
+        checked.run(context -> assertThat(context).hasSingleBean(SessionCheckFilter.class));
+        checked.withInitializer(context -> context.getEnvironment().setActiveProfiles("dev"))
+                .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean(SessionCheckFilter.class));
     }
 
     @Test

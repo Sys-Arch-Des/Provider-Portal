@@ -11,8 +11,8 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 /**
- * Development only (profile {@code dev}): until login and JWE exist, every request is treated as coming from one test
- * provider, so services can be tried through the gateway. Never active without the profile. The id must be a valid
+ * Development only (profile {@code dev}): no token is checked and every request is treated as coming from one
+ * test provider, so services can be tried through the gateway without signing in. Never active without the profile. The id must be a valid
  * UUID or the gateway does not start, so a mistyped value is noticed straight away.
  */
 @Component

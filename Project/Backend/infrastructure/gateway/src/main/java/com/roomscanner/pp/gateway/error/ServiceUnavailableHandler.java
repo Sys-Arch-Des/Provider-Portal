@@ -1,15 +1,9 @@
 package com.roomscanner.pp.gateway.error;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.roomscanner.pp.common.error.ErrorCode;
-import com.roomscanner.pp.gateway.GatewayProperties;
 import java.net.ConnectException;
 import org.springframework.cloud.gateway.support.NotFoundException;
 import org.springframework.core.annotation.Order;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.WebExceptionHandler;
@@ -25,26 +19,18 @@ import reactor.core.publisher.Mono;
 @Order(-2) // ahead of Spring Boot's default error handler (-1)
 class ServiceUnavailableHandler implements WebExceptionHandler {
 
-    private static final String RETRY_LATER_MESSAGE = "The service is busy or starting. Try again in a few seconds.";
+    private final ErrorResponses errors;
 
-    private final ObjectMapper json;
-    private final GatewayProperties properties;
-
-    ServiceUnavailableHandler(ObjectMapper json, GatewayProperties properties) {
-        this.json = json;
-        this.properties = properties;
+    ServiceUnavailableHandler(ErrorResponses errors) {
+        this.errors = errors;
     }
 
     @Override
     public Mono<Void> handle(ServerWebExchange exchange, Throwable error) {
-        var response = exchange.getResponse();
-        if (response.isCommitted() || !isUnreachable(error)) {
+        if (exchange.getResponse().isCommitted() || !isUnreachable(error)) {
             return Mono.error(error);
         }
-        response.setStatusCode(HttpStatus.SERVICE_UNAVAILABLE);
-        response.getHeaders().set(HttpHeaders.RETRY_AFTER, String.valueOf(properties.retryAfterSeconds()));
-        response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
-        return response.writeWith(Mono.fromSupplier(() -> response.bufferFactory().wrap(body())));
+        return errors.unavailable(exchange);
     }
 
     /** True when a service instance was not found (Spring answers that with 503) or refused the connection. */
@@ -70,21 +56,5 @@ class ServiceUnavailableHandler implements WebExceptionHandler {
     private static Throwable nextCause(Throwable error) {
         Throwable cause = error.getCause();
         return cause == error ? null : cause;
-    }
-
-    private byte[] body() {
-        ErrorCode code = ErrorCode.TEMPORARILY_UNAVAILABLE;
-        try {
-            return json.writeValueAsBytes(new ErrorResponse(new ErrorBody(code.name(), RETRY_LATER_MESSAGE, code.retryable())));
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException("cannot write the 503 body", e);
-        }
-    }
-
-    /** The REST error body: {@code { "error": { "code", "message", "retryable" } }} (API contract §1.2, 2.5/2.6 REST errors). */
-    private record ErrorResponse(ErrorBody error) {
-    }
-
-    private record ErrorBody(String code, String message, boolean retryable) {
     }
 }
