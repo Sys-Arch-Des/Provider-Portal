@@ -10,6 +10,8 @@ spring:
     gateway:
       server:
         webflux:
+          httpclient:
+            connect-timeout: 2000  # ms, for every route: a stopped container accepts nothing and refuses nothing
           routes:
             - id: account-service
               uri: lb://account-service
@@ -49,6 +51,11 @@ pp:
     retry-after-seconds: ${GATEWAY_RETRY_AFTER_SECONDS:5}  # Retry-After on a 503 when a service cannot be reached (BE-U07)
     # Only read when the dev profile is active: the test provider every request is treated as coming from.
     dev-provider-id: ${DEV_PROVIDER_ID:}
+    # One circuit for each copy of Account Service, for sign-in only (PP-LOGIN-U06, BE-U08).
+    login-circuit:
+      failures: 3  # sign-ins in a row that a copy does not answer before it is skipped
+      open-for: 10s  # how long it is skipped before one sign-in tries it again
+      response-timeout: 5s  # longer than Account Service waits for a database, so a shard outage is not blamed on a copy
 
 eureka:
   client:
