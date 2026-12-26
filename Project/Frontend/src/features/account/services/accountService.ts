@@ -43,6 +43,7 @@ export interface AccountService {
   /** Ends the session that the refresh token belongs to, with its access token. Safe to repeat. Fails with ApiError. */
   signOut(refreshToken: string): Promise<void>;
   signIn(credentials: Credentials): Promise<SessionTokens>;
+  /** Fails with ApiError, not AccountError: the portal request that needed the new token reports it. */
   refreshSession(refreshToken: string): Promise<SessionTokens>;
   /** Ready-to-use account, provided only by the in-browser mock. */
   demoAccount?: Credentials;
@@ -89,7 +90,7 @@ export function createHttpAccountService(http: HttpClient): AccountService {
     resend: (request, idempotencyKey) => post(`${ACCOUNT}/resend-activation`, request, idempotencyKey),
     signOut: (refreshToken) => http.post(`${AUTH}/logout`, { body: { refreshToken }, skipAuth: true }),
     signIn: (credentials) => post(`${AUTH}/login`, credentials),
-    refreshSession: (refreshToken) => post(`${AUTH}/refresh`, { refreshToken }),
+    refreshSession: (refreshToken) => http.post(`${AUTH}/refresh`, { body: { refreshToken }, skipAuth: true }),
   };
 }
 

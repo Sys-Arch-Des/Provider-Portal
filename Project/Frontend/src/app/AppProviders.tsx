@@ -34,7 +34,7 @@ declare global {
 const httpClient = new HttpClient({
   baseUrl: env.apiBaseUrl,
   sessionStore,
-  // When this fails, the store marks the session as expired and RequireSession opens the sign-in page.
+  // When this is refused, the store marks the session as expired and RequireSession opens the sign-in page.
   refreshAccessToken: () => providerSession.refreshAccessToken(),
 });
 
