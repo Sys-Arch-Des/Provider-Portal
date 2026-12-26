@@ -102,6 +102,22 @@ class SearchKafkaTest extends SearchDatabasesTestSupport {
     }
 
     @Test
+    void anEventThatMovesARoomToAnotherCountryIsSetAside() {
+        UUID room = UUID.randomUUID();
+        Map<String, Object> moved = event(room, 2);
+        moved.put("countryCode", "US");
+
+        publish(event(room, 1), moved);
+
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(databases.directory()
+                .queryForList("SELECT record_key FROM room_event_failure", String.class)).containsExactly(key(moved)));
+        assertThat(router.forCountry("VN").queryForList("SELECT 1 FROM search_listing WHERE room_id = ?", room))
+                .hasSize(1);
+        assertThat(router.forCountry("US").queryForList("SELECT 1 FROM search_listing WHERE room_id = ?", room))
+                .isEmpty();
+    }
+
+    @Test
     void anEventWaitsForItsDatabaseAndIsNotLost() throws InterruptedException {
         UUID room = UUID.randomUUID();
         Map<String, Object> event = event(room, 1);
