@@ -62,6 +62,16 @@ export interface RoomListing {
   amenities: string[];
 }
 
+/** One room for its own page: PP-03, plus the property's name and rating, which PP-03 does not have. */
+export interface GuestRoom extends RoomListing {
+  description: string;
+  branchAddress: string;
+  providerName: string;
+  /** Null until the first review. */
+  overallRating: number | null;
+  ratingCount: number;
+}
+
 export interface ProviderPage {
   items: ProviderSummary[];
   /** Null on the last page. The contract sends no total. */

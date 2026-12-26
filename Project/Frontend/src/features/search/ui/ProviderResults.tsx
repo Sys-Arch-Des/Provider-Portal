@@ -1,7 +1,8 @@
 // The search results (Figma "Result row" 3:197, "Mobile result card" 63:171) and the free rooms of the selected property
 // (Figma "Room offer" 3:198). The rooms follow their property in the page, so they are read right after it; the
 // stylesheet puts them in the right column on wide screens.
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { Button } from '../../../components/common/Button';
 import { useInfiniteList } from '../../../components/headless/useInfiniteList';
 import { formatMoney } from '../../../utils/money';
@@ -16,13 +17,21 @@ export interface ProviderResultsProps {
   cityName: string;
   selectedId: string | null;
   onSelect: (providerId: string) => void;
+  /** The address of a room's own page. */
+  roomLink: (providerId: string, roomId: string) => string;
   onMore: () => void;
 }
 
-export function ProviderResults({ results, criteria, cityName, selectedId, onSelect, onMore }: ProviderResultsProps) {
+export function ProviderResults({ results, criteria, cityName, selectedId, onSelect, roomLink, onMore }: ProviderResultsProps) {
   const { items, hasMore, more } = results;
-  // The first property is open until another one is chosen.
-  const openId = items.some((p) => p.providerId === selectedId) ? selectedId : items[0]?.providerId;
+  // The first property is open until another one is chosen. If the URL names one that is not on the first page, it stays
+  // closed when its page arrives: opening it then would close the rooms the provider is reading.
+  const [ignoredId, setIgnoredId] = useState(() => (items.some((p) => p.providerId === selectedId) ? null : selectedId));
+  const openId = selectedId !== ignoredId && items.some((p) => p.providerId === selectedId) ? selectedId : items[0]?.providerId;
+  const select = (providerId: string) => {
+    setIgnoredId(null);
+    onSelect(providerId);
+  };
   const listRef = useRef<HTMLUListElement>(null);
   const focusFrom = useRef<number | null>(null);
   const moreRef = useRef<HTMLDivElement>(null);
@@ -57,8 +66,8 @@ export function ProviderResults({ results, criteria, cityName, selectedId, onSel
       <ul className="gv-results__list" ref={listRef}>
         {items.map((p, i) => (
           <li key={p.providerId}>
-            <ResultRow provider={p} open={p.providerId === openId} tone={i % 3} onSelect={() => onSelect(p.providerId)} />
-            {p.providerId === openId && <RoomPanel provider={p} criteria={criteria} />}
+            <ResultRow provider={p} open={p.providerId === openId} tone={i % 3} onSelect={() => select(p.providerId)} />
+            {p.providerId === openId && <RoomPanel provider={p} criteria={criteria} roomLink={roomLink} />}
           </li>
         ))}
       </ul>
@@ -106,7 +115,7 @@ function ResultRow({ provider: p, open, tone, onSelect }: { provider: ProviderSu
   );
 }
 
-function RoomPanel({ provider, criteria }: { provider: ProviderSummary; criteria: SearchCriteria }) {
+function RoomPanel({ provider, criteria, roomLink }: { provider: ProviderSummary; criteria: SearchCriteria } & Pick<ProviderResultsProps, 'roomLink'>) {
   const rooms = useProviderRooms(provider.providerId, criteria);
   const panelRef = useRef<HTMLElement>(null);
   return (
@@ -132,11 +141,11 @@ function RoomPanel({ provider, criteria }: { provider: ProviderSummary; criteria
         <>
           <ul className="gv-rooms__list">
             {rooms.rooms.map((r) => (
-              <li key={r.roomId} className="gv-offer">
-                <span className="gv-offer__name">{r.name}</span>
-                <span className="gv-offer__price">{formatMoney(r.pricePerNight)}</span>
-                <span className="gv-offer__meta">{roomMetaText(r)}</span>
-                <span className="gv-offer__left">{leftText(r.availableQuantity)}</span>
+              <li key={r.roomId}>
+                <Link className="gv-offer" to={roomLink(provider.providerId, r.roomId)}>
+                  <span className="gv-offer__name">{r.name}</span> <span className="gv-offer__price">{formatMoney(r.pricePerNight)}</span>{' '}
+                  <span className="gv-offer__meta">{roomMetaText(r)}</span> <span className="gv-offer__left">{leftText(r.availableQuantity)}</span>
+                </Link>
               </li>
             ))}
           </ul>
