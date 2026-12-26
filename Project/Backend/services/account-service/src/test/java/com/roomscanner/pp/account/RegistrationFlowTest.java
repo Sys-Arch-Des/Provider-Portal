@@ -459,6 +459,7 @@ class RegistrationFlowTest {
         verify(mail, times(messages)).send(capture.capture());
         String link = capture.getAllValues().get(index).getText().lines().filter(line -> line.startsWith("http"))
                 .findFirst().orElseThrow();
+        assertThat(link).startsWith("http://localhost:5173/activate?"); // the web portal's page, not the API
         return UriComponentsBuilder.fromUriString(link).build().getQueryParams().toSingleValueMap();
     }
 

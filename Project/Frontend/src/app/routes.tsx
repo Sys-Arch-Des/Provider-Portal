@@ -1,6 +1,10 @@
-// Route table. Every page renders inside AppLayout. Keep paths in step with app/navigation.ts.
+// Route table. Keep portal paths in step with app/navigation.ts.
 import { Navigate, type RouteObject } from 'react-router';
 import { AppLayout } from './AppLayout';
+import { AccountLayout } from '../features/account';
+import { RegisterPage } from '../pages/RegisterPage';
+import { ActivationPage } from '../pages/ActivationPage';
+import { SignInPage } from '../pages/SignInPage';
 import { BookingsPage } from '../pages/BookingsPage';
 import { GuestViewPage } from '../pages/GuestViewPage';
 import { RoomsPage } from '../pages/RoomsPage';
@@ -18,6 +22,14 @@ import { MorePage } from '../pages/MorePage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 
 export const routes: RouteObject[] = [
+  {
+    element: <AccountLayout />,
+    children: [
+      { path: 'register', element: <RegisterPage /> },
+      { path: 'activate', element: <ActivationPage /> },
+      { path: 'sign-in', element: <SignInPage /> },
+    ],
+  },
   {
     element: <AppLayout />,
     children: [
