@@ -22,11 +22,15 @@ record PagePosition(float relevance, float similarity, BigDecimal rating, UUID p
 
     /** @throws IllegalArgumentException if this is not a cursor of this search (maps to VALIDATION_ERROR) */
     static PagePosition fromCursor(String cursor, SearchCriteria criteria) {
-        String[] parts = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8).split(" ");
-        if (parts.length != 5 || !parts[0].equals(criteria.fingerprint())) {
-            throw new IllegalArgumentException("The cursor does not belong to this search");
+        try {
+            String[] parts = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8).split(" ");
+            if (parts.length == 5 && parts[0].equals(criteria.fingerprint())) {
+                return new PagePosition(Float.parseFloat(parts[1]), Float.parseFloat(parts[2]),
+                        new BigDecimal(parts[3]), UUID.fromString(parts[4]));
+            }
+        } catch (IllegalArgumentException notACursor) {
+            // the same answer as below
         }
-        return new PagePosition(Float.parseFloat(parts[1]), Float.parseFloat(parts[2]), new BigDecimal(parts[3]),
-                UUID.fromString(parts[4]));
+        throw new IllegalArgumentException("The cursor does not belong to this search");
     }
 }

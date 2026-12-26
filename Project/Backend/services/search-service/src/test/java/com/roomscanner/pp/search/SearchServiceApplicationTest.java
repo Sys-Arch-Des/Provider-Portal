@@ -14,7 +14,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "eureka.client.enabled=false", "spring.kafka.listener.auto-startup=false"})
+        "eureka.client.enabled=false", "spring.kafka.bootstrap-servers=localhost:1"})
 class SearchServiceApplicationTest extends SearchDatabasesTestSupport {
 
     @Autowired

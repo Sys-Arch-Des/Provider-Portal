@@ -1,4 +1,4 @@
-package com.roomscanner.pp.search.room;
+package com.roomscanner.pp.search;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -12,12 +12,14 @@ import java.util.UUID;
 
 import com.roomscanner.pp.messaging.EnvelopeCodec;
 import com.roomscanner.pp.messaging.MessageEnvelope;
-import com.roomscanner.pp.search.SearchDatabasesTestSupport;
 import com.roomscanner.pp.search.shard.SearchDatabaseUnavailableException;
 import com.roomscanner.pp.search.shard.SearchDatabases;
 import com.roomscanner.pp.search.shard.SearchShardRouter;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,10 +28,10 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.kafka.KafkaContainer;
 
-/** Room events in the Room Service's shape, through a real Kafka, into the search databases. */
+/** The whole service with a real Kafka: room events in the Room Service's shape go in, and CP's searches are answered. */
 @SpringBootTest(properties = {"eureka.client.enabled=false", "search.room-events.retry.initial=100ms",
         "search.room-events.retry.max=500ms", "search.databases.retry-interval=1h"})
-class RoomEventsKafkaTest extends SearchDatabasesTestSupport {
+class SearchKafkaTest extends SearchDatabasesTestSupport {
 
     private static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.1.1");
 
@@ -107,6 +109,29 @@ class RoomEventsKafkaTest extends SearchDatabasesTestSupport {
         assertThat(databases.directory().queryForList("SELECT 1 FROM room_event_failure")).isEmpty();
     }
 
+    @Test
+    void aRoomFromAnEventIsFoundByCpsSearch() {
+        UUID room = UUID.randomUUID();
+        publish(event(room, 1));
+        awaitListing("VN", room);
+        router.forCountry("VN").update("UPDATE search_listing SET provider_name = 'Lotus', provider_category = 'HOTEL'");
+
+        send("rs.pp.search.request", "VN:hcmc", codec.encode(MessageEnvelope.request("provider.search.request", "c-1",
+                Map.of("country", "VN", "city", "hcmc", "checkIn", "2027-01-10", "checkOut", "2027-01-12",
+                        "adults", 2, "children", 0, "rooms", 1, "q", "deluxe", "limit", 10))));
+        send("rs.pp.rooms.request", room.toString(), codec.encode(MessageEnvelope.request("room.get.request", "c-2",
+                Map.of("roomId", room, "checkIn", "2027-01-10", "checkOut", "2027-01-12"))));
+
+        ConsumerRecord<String, String> page = reply("rs.pp.search.response");
+        assertThat(page.key()).isEqualTo("VN:hcmc");
+        assertThat(codec.decode(page.value()).type()).isEqualTo("provider.search.response");
+        assertThat(codec.decode(page.value()).correlationId()).isEqualTo("c-1");
+        assertThat(codec.decode(page.value()).payload().at("/data/items/0/name").textValue()).isEqualTo("Lotus");
+        var detail = codec.decode(reply("rs.pp.rooms.response").value());
+        assertThat(detail.correlationId()).isEqualTo("c-2");
+        assertThat(detail.payload().at("/data/roomId").textValue()).isEqualTo(room.toString());
+    }
+
     private void awaitListing(String country, UUID room) {
         await().atMost(Duration.ofSeconds(30)).ignoreException(SearchDatabaseUnavailableException.class)
                 .untilAsserted(() -> assertThat(router.forCountry(country).queryForList(
@@ -148,13 +173,34 @@ class RoomEventsKafkaTest extends SearchDatabasesTestSupport {
 
     @SafeVarargs
     private void publish(Map<String, Object>... events) {
+        for (Map<String, Object> event : events) {
+            send("pp.room.events", key(event),
+                    codec.encode(MessageEnvelope.event("room.upserted", UUID.randomUUID().toString(), event)));
+        }
+    }
+
+    private static void send(String topic, String key, String json) {
         Properties config = new Properties();
         config.put("bootstrap.servers", KAFKA.getBootstrapServers());
         try (var producer = new KafkaProducer<>(config, new StringSerializer(), new StringSerializer())) {
-            for (Map<String, Object> event : events) {
-                producer.send(new ProducerRecord<>("pp.room.events", key(event), codec.encode(
-                        MessageEnvelope.event("room.upserted", UUID.randomUUID().toString(), event))));
-            }
+            producer.send(new ProducerRecord<>(topic, key, json));
         } // close() sends what is waiting
+    }
+
+    /** The first reply on a topic. */
+    private static ConsumerRecord<String, String> reply(String topic) {
+        Properties config = new Properties();
+        config.put("bootstrap.servers", KAFKA.getBootstrapServers());
+        config.put("group.id", "cp-test-" + topic);
+        config.put("auto.offset.reset", "earliest");
+        try (var consumer = new KafkaConsumer<>(config, new StringDeserializer(), new StringDeserializer())) {
+            consumer.subscribe(List.of(topic));
+            for (int tries = 0; tries < 30; tries++) {
+                for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofSeconds(1))) {
+                    return record;
+                }
+            }
+        }
+        throw new AssertionError("No reply on " + topic);
     }
 }
