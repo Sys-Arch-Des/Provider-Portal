@@ -58,7 +58,7 @@ Send requests to the Gateway.
 
 Validation returns `400` with `{ "error": { "code", "message", "retryable", "fieldErrors": [{ "field", "message" }] } }`. An email or phone already claimed in the directory returns `409` with the field in conflict.
 
-The directory commits the identifier reservations and shard placement first. The shard commits the pending account, the registration outcome, and the queued email together. A retry can finish the same placement if a write is interrupted. Every minute a recovery task checks local reservations at least 15 minutes old. A committed shard account completes its directory placement. A cancellation recorded on the shard releases the email and phone and fences delayed creates. If a shard is unreachable, its reservations remain in place for a later run. A retry of a cancelled attempt returns `409 REGISTRATION_ATTEMPT_EXPIRED`. Use a new key to start again.
+The directory commits the identifier reservations and shard placement first. The shard commits the pending account, the registration outcome, and the queued email together. A retry can finish the same placement if a write is interrupted. Every minute a recovery task checks reservations at least 15 minutes old. A committed shard account completes its directory placement. A cancellation recorded on the shard releases the email and phone and fences delayed creates. If a shard is unreachable, its reservations remain in place for a later run. A retry of a cancelled attempt returns `409 REGISTRATION_ATTEMPT_EXPIRED`. Use a new key to start again.
 
 If SMTP fails, the API returns a retryable `503`. Retrying the same request reuses the queued challenge. The recovery task also processes pending initial emails for placed accounts while the link remains valid, up to three total send attempts. An ambiguous SMTP result can deliver the same link twice. The link requires confirmation, expires after 24 hours, and activates the account once.
 
@@ -72,7 +72,7 @@ Send requests to the Gateway. The account comes from the `X-Provider-Id` header 
 | `PATCH /api/v1/providers/me/profile` | Edits any of `companyName`, `phoneCountryCode` + `phoneNumber` (sent together), `countryOfResidence`, `addressLine`, `city`, `category`. Send `If-Match` with the `version` from GET and an `Idempotency-Key` UUID, and keep the key on retries. `200` with the saved profile and the next `version`. A repeat with the same key and body returns the first response without saving again; a different body under that key is `409 IDEMPOTENCY_CONFLICT`. Other errors: no `If-Match` `428 VERSION_REQUIRED`; stale version `409 VERSION_CONFLICT`; invalid value `400 VALIDATION_ERROR` with `fieldErrors`; a read-only field such as `email` `403 FIELD_NOT_EDITABLE`; a phone held by another account `409 PHONE_ALREADY_USED`; account being moved `423 ACCOUNT_MIGRATING` (retryable); a country on another shard `409 ACCOUNT_MOVE_NOT_AVAILABLE` until M2-28c. |
 | `GET /api/v1/reference/countries` | `200` with `[{ "code", "name", "dialCode" }]` from the directory's country table, sorted by name. No sign-in needed. Cached for one hour. |
 
-A repeated `Idempotency-Key` is answered from the stored response before the directory is touched, so a repeat never reserves, frees or restores a phone number. A new phone number is reserved in the directory before the shard saves it, so two accounts can never claim it. After the shard step, the reservation replaces the old number for phone sign-in only if the shard now holds the reserved number; otherwise it is released. If a request stops in between, a task that runs every minute finishes reservations older than five minutes when the shard holds the number, and releases them when it does not.
+A repeated `Idempotency-Key` is answered from the stored response before the directory is touched, so a repeat never reserves, frees or restores a phone number. A new phone number of a password account is reserved in the directory before the shard saves it, so two accounts can never claim it. After the shard step, the reservation replaces the old number for phone sign-in only if the shard now holds the reserved number; otherwise it is released. If a request stops in between, a task that runs every minute finishes reservations older than five minutes when the shard holds the number, and releases them when it does not.
 
 ## Local verification
 
@@ -129,7 +129,8 @@ Redis is not part of the service health check, so registration and activation ke
 | --- | --- | --- |
 | `POST /api/v1/auth/google/start` | None | `200` with `authorizationUrl` and a cookie for this browser. The web app sends the browser to that address. |
 | `GET /api/v1/auth/google/callback` | Google's `state` with `code` or `error`, and the cookie | `302` to `/sign-in/google` on the web app, with `#code=<code>` or `#error=<error code>` |
-| `POST /api/v1/auth/google/session` | JSON with `code`, and the cookie | `200` with the same body as `/login` |
+| `POST /api/v1/auth/google/session` | JSON with `code`, and the cookie | `200` with the same body as `/login`. For a new user, `202` with `registrationToken`, `email` and `expiresAt`. |
+| `POST /api/v1/auth/google/registration` | JSON with `registrationToken`, `companyName`, `address`, `countryOfResidence` and `phone`, under the same rules as password registration. Any other field, such as `password` or `email`, is refused. | `200` with the same body as `/login`. The account is active at once. |
 
 ```mermaid
 sequenceDiagram
@@ -145,18 +146,25 @@ sequenceDiagram
     G-->>A: ID token
     A-->>B: Redirect to /sign-in/google#code
     B->>A: POST /google/session with code, cookie
-    A-->>B: Access and refresh tokens
+    alt The Google account has a provider account
+        A-->>B: 200, access and refresh tokens
+    else New user
+        A-->>B: 202, registration token and verified email
+        B->>A: POST /google/registration with the token and business details
+        A-->>B: 200, access and refresh tokens
+    end
 ```
 
 | Error code | Meaning |
 | --- | --- |
 | `GOOGLE_SIGN_IN_CANCELLED` | The user cancelled at Google. |
-| `GOOGLE_SIGN_IN_EXPIRED` | The attempt or code is too old, was already used, or belongs to another browser. Start again. |
-| `GOOGLE_SIGN_IN_FAILED` | Google's ID token was refused. |
+| `GOOGLE_SIGN_IN_EXPIRED` | The attempt, code or registration token is too old, was already used, or belongs to another browser. Start again. |
+| `GOOGLE_SIGN_IN_FAILED` | Google's ID token was refused, or a new user has no email that Google verified. |
 | `GOOGLE_SIGN_IN_UNAVAILABLE` | Google sign-in is not set up, or Google cannot be reached. |
-| `GOOGLE_ACCOUNT_NOT_FOUND` | `404` from `/session`: no completed provider account uses this Google account. |
+| `GOOGLE_EMAIL_IN_USE` | `409`: an account with this email already exists, with a password or another Google account. |
+| `IDEMPOTENCY_CONFLICT` | `409` from `/registration`: other details for this registration are already being saved. Continue with Google again to finish with those. |
 
-`/session` returns `401`, `404` or `503`. After a `503` the same code can be sent again while it is valid.
+Errors use `401`, `409` or `503`, and `400` with `fieldErrors` for invalid details. After a `503` the same request can be sent again while its code or registration token is valid.
 
 **Browser binding.** The cookie holds one random secret for ten minutes (`HttpOnly`, `SameSite=Lax`, and `Secure` when the callback uses HTTPS). The state, nonce and PKCE verifier are derived from it, so the service stores nothing until Google confirms the user. Starting again in another tab replaces the cookie, and only the latest attempt can finish.
 
@@ -164,6 +172,12 @@ sequenceDiagram
 
 **Account.** The account is found by issuer and subject in `sso_identity`. An account with the same email is never opened or linked.
 
-**One-time code.** The code lasts one minute and works once, only in the browser that started. The directory table `sso_sign_in_code` stores its hash, so the requests can reach different copies of the service. It travels after `#`, which browsers do not send to servers. No token appears in an address.
+**Registration.** When Google confirms a new user, the service opens a `registration_attempt` that holds only the verified email. The token for its form lasts 30 minutes, and only its hash is stored. Each new return from Google replaces the token. A form that is never sent is deleted after those 30 minutes.
+
+Sending the form saves the details with the attempt and reserves the shard, the email and the Google identity in one directory transaction. The shard then creates the active account, without a password or an activation email, and the directory completes the registration and drops the saved details. If a write is interrupted, sending the same form or returning through Google finishes the same account. Otherwise the recovery task described under registration finishes it, or releases the email and the Google identity. For two minutes after the account is created, sending the same form again only signs in, in case the first answer was lost. After that the token returns `GOOGLE_SIGN_IN_EXPIRED`, so it cannot open a session long after a logout. `completed_at` holds the time.
+
+**Phone.** The phone of a Google account is a contact detail. It is checked like any other phone but never claimed for sign-in, at registration or in a later profile edit, so it does not block another account from using that number.
+
+**One-time code.** The code lasts one minute and works once, only in the browser that started. It is used up before the shard is asked, so a slow shard holds no directory connection. If signing in then fails, the code is saved again with its old expiry and can be sent again. The directory table `sso_sign_in_code` stores its hash, so the requests can reach different copies of the service. It travels after `#`, which browsers do not send to servers. No token appears in an address.
 
 **Setup.** Set `ACCOUNT_GOOGLE_CLIENT_ID`, `ACCOUNT_GOOGLE_CLIENT_SECRET` and `ACCOUNT_GOOGLE_CALLBACK_URL` in `Project/Infra/.env`. The callback must be on the web app's own address, because the cookie and the way back to the web app depend on it. With any of the three blank, Google sign-in returns `503` and password sign-in still works.

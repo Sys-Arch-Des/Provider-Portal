@@ -87,7 +87,7 @@ final class GoogleClient {
                 .encode().buildAndExpand(settings.clientId(), settings.callbackUrl(), "openid email").toUriString();
     }
 
-    ExternalIdentity identify(String code, String codeVerifier, String nonce) {
+    GoogleUser identify(String code, String codeVerifier, String nonce) {
         return verify(redeem(code, codeVerifier), nonce);
     }
 
@@ -128,13 +128,13 @@ final class GoogleClient {
         }
     }
 
-    private ExternalIdentity verify(String idToken, String nonce) {
+    private GoogleUser verify(String idToken, String nonce) {
         JWTClaimsSet claims;
         try {
             claims = idTokens.process(idToken, null);
             if (ISSUERS.contains(claims.getIssuer()) && nonce.equals(claims.getStringClaim("nonce"))
                     && !claims.getSubject().isBlank()) {
-                return new ExternalIdentity(ISSUER, claims.getSubject());
+                return new GoogleUser(new ExternalIdentity(ISSUER, claims.getSubject()), verifiedEmail(claims));
             }
             log.warn("Google ID token refused: issuer, nonce or subject does not match");
         } catch (ParseException | BadJOSEException e) {
@@ -145,6 +145,16 @@ final class GoogleClient {
         }
         throw GoogleFailures.failed();
     }
+
+    private static String verifiedEmail(JWTClaimsSet claims) throws ParseException {
+        String email = claims.getStringClaim("email");
+        if (email == null || !Boolean.TRUE.equals(claims.getBooleanClaim("email_verified"))) return null;
+        String normalized = AccountIdentifiers.normalizeEmail(email);
+        return normalized.isEmpty() || normalized.length() > AccountIdentifiers.MAX_EMAIL_LENGTH ? null : normalized;
+    }
+
+    /** The email is null unless Google has verified it. It is only for a new account, never for finding one. */
+    record GoogleUser(ExternalIdentity identity, String email) {}
 
     private record TokenAnswer(@JsonProperty("id_token") String idToken, String error) {}
 }

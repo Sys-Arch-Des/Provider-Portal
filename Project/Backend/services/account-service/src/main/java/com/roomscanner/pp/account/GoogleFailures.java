@@ -26,8 +26,9 @@ final class GoogleFailures {
                 "We couldn't confirm your Google account. Start again.");
     }
 
-    static RegistrationFailure accountNotFound() {
-        return new RegistrationFailure(HttpStatus.NOT_FOUND, "GOOGLE_ACCOUNT_NOT_FOUND",
-                "No provider account uses this Google account.");
+    /** Shown only to someone who proved to Google that the email is theirs. */
+    static RegistrationFailure emailInUse() {
+        return new RegistrationFailure(HttpStatus.CONFLICT, "GOOGLE_EMAIL_IN_USE",
+                "An account already uses this email. Sign in the way you registered.");
     }
 }

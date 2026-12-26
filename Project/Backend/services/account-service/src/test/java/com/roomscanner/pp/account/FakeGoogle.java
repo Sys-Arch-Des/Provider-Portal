@@ -7,12 +7,15 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.UnaryOperator;
 
 import com.nimbusds.jose.JOSEException;
@@ -43,6 +46,7 @@ final class FakeGoogle implements AutoCloseable {
     private final RSAKey signingKey = rsaKey("google-key");
     private final Map<String, Grant> grants = new HashMap<>();
     private volatile Answer failure;
+    private volatile Duration delay = Duration.ZERO;
 
     FakeGoogle() {
         try {
@@ -52,6 +56,7 @@ final class FakeGoogle implements AutoCloseable {
         }
         server.createContext("/token", this::token);
         server.createContext("/certs", exchange -> respond(exchange, 200, new JWKSet(signingKey.toPublicJWK()).toString()));
+        server.setExecutor(Executors.newVirtualThreadPerTaskExecutor()); // A slow answer must not hold up the next test.
         server.start();
     }
 
@@ -64,8 +69,14 @@ final class FakeGoogle implements AutoCloseable {
         failure = new Answer(status, body);
     }
 
+    /** Answers every token request correctly but this late until {@link #recover()}. */
+    void answerAfter(Duration delay) {
+        this.delay = delay;
+    }
+
     void recover() {
         failure = null;
+        delay = Duration.ZERO;
     }
 
     /** The user approves the request at the authorization address. Returns the code Google adds to the callback. */
@@ -101,6 +112,7 @@ final class FakeGoogle implements AutoCloseable {
     private void token(HttpExchange exchange) throws IOException {
         var form = UriComponentsBuilder.newInstance()
                 .query(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)).build().getQueryParams();
+        LockSupport.parkNanos(delay.toNanos());
         Answer failing = failure;
         if (failing != null) {
             respond(exchange, failing.status(), failing.body());
