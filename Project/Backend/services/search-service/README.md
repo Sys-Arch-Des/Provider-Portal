@@ -1,11 +1,11 @@
-# Search Service (2.5) · databases, routing and room query (M2-35b)
+# Search Service (2.5) · PP-01, PP-02 and PP-03
 
-A read model of the rooms, with one database per country (PP-SEARCH-U01). A search reads only its own country's database.
+A read model of the rooms, with one database per country (PP-SEARCH-U01). Room events fill it, and it answers the Customer Portal's searches over Kafka. A search reads only its own country's database.
 
 | Database | Schema | Tables |
 |---|---|---|
 | One per country (`VN`, `US`) | `src/main/resources/db/country` | `search_listing` (one row per active room), `search_availability` (free rooms per night; the sale window and `bookable` are in `search_listing`), `search_provider_rating` |
-| Search Directory | `src/main/resources/db/directory` | `room_route` (room → country) |
+| Search Directory | `src/main/resources/db/directory` | `room_route` (room → country, and the newest event version), `room_event_failure` (events set aside) |
 
 Flyway creates the tables at start. PostgreSQL fills `provider_name_norm` and `search_vector` itself, without case and accents (`search_plain`, `search_words`).
 
@@ -18,9 +18,33 @@ Flyway creates the tables at start. PostgreSQL fills `provider_name_norm` and `s
 
 A database that is down at start, or a country in the directory that this instance does not have, gives `SearchDatabaseUnavailableException` (retryable). A database that goes down later gives Spring's `DataAccessException`.
 
+## Room events (`pp.room.events`)
+
+`RoomEventListener` (group `rs.pp.search.room-events`) reads `room.upserted` from the Room Service. `RoomListingProjector` writes the listing first and `room_route` last, so an event that failed halfway is finished by the next try.
+
+- **Older or repeated events change nothing.** `room_route` keeps the newest version, also for an archived room, so a late event cannot bring the room back.
+- **A room with a status other than `ACTIVE` leaves search.**
+- **A missing field:** the event is logged and dropped. Only the address and the sale window dates may be missing.
+- **A database is down:** the event is tried again without a limit, waiting 1 s to 30 s (`search.room-events.retry.*`). Later events of that partition wait, also those of other countries.
+- **Any other failure** (unknown country, a room that changed country, refused value): the event is kept in `room_event_failure` and the next one goes on. After the cause is fixed, send its `payload` to `pp.room.events` again with the same key, then delete the row.
+
+## Requests from the Customer Portal (contract §3)
+
+| Request | Topic | Result | Own error |
+|---|---|---|---|
+| PP-01 `provider.search.request` | `rs.pp.search.request` | A page of providers | |
+| PP-02 `room.list.request` | `rs.pp.rooms.request` | The provider and its matching rooms, the cheapest first | `PROVIDER_NOT_FOUND`: no room in this city |
+| PP-03 `room.get.request` | `rs.pp.rooms.request` | One room; `availableQuantity` 0 if it is full | `ROOM_NOT_FOUND`: unknown or archived |
+
+- Wrong criteria, an unknown country or a cursor of another search: `VALIDATION_ERROR`, final.
+- A database that is down, or 64 searches already running: `TEMPORARILY_UNAVAILABLE`, retryable. Never an empty result.
+- Country and city codes may be in any case. The city must be a code (`hcmc`, `da-nang`), not a name.
+
 ## Which rooms match (contract §3.1)
 
-`SearchRepository.findRooms(ListingQuery)` reads the city's rooms in the country's database. Only bookable rooms match. The keyword and every filter group must match the same room; inside a group any value will do.
+A room matches if it has enough free rooms on every night, and the rooms together have space for the guests. A night without a row in `search_availability` has every room free. A night outside the sale window, or a room that is not bookable, has none.
+
+The keyword and every filter group must match the same room; inside a group any value will do.
 
 A keyword matches in one of three ways:
 
@@ -30,7 +54,13 @@ A keyword matches in one of three ways:
    - **Known phrases mean the room itself.** `single bed`, `free wifi` and `homestay` match the room's type, services and category, not words in a description (`KeywordPhrases`).
    - **Every other word** must be in the name, room, type, services, category or description. The last one may be unfinished.
 
-Dates, guests, order and pages come with PP-01, PP-02 and PP-03 (M2-36).
+Providers are ordered by text relevance, name similarity, rating (unrated last) and ID. A cursor holds the place where the page ended.
+
+## Known limits
+
+- **Provider name, category and logo** are not in room events, and the Account Service does not publish them yet. A provider without a name or category is left out of PP-01 and PP-02. A new room copies them from another room of the same provider.
+- **Bookings do not lower the free rooms yet:** nothing fills `search_availability`. PP-08 checks again before a booking.
+- **Ratings** are null until a rating feed fills `search_provider_rating`.
 
 ## When a database is down
 

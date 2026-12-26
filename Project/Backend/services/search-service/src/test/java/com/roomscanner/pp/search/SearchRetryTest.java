@@ -19,7 +19,7 @@ class SearchRetryTest extends SearchDatabasesTestSupport {
     @Test
     void theServiceStartsWithoutACountryAndOpensItLaterByItself() {
         List<String> args = new ArrayList<>(List.of("--server.port=0", "--eureka.client.enabled=false",
-                "--search.databases.retry-interval=200ms"));
+                "--search.databases.retry-interval=200ms", "--spring.kafka.bootstrap-servers=localhost:1"));
         args.addAll(database("directory", "search_directory"));
         args.addAll(database("countries.US", "search_us"));
         args.addAll(database("countries.VN", "search_retry"));
