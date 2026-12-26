@@ -18,11 +18,12 @@ import com.roomscanner.pp.account.GoogleClient.GoogleUser;
 import com.roomscanner.pp.account.GoogleRegistration.Finished;
 import com.roomscanner.pp.account.GoogleRegistration.Next;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Turns a Google sign-in into a RoomScanner session. The browser holds one random secret in a cookie. State, nonce and
@@ -31,6 +32,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @Service
 final class GoogleSignInService {
+    private static final Logger log = LoggerFactory.getLogger(GoogleSignInService.class);
+
     static final Duration ATTEMPT_LIFETIME = Duration.ofMinutes(10);
     static final Duration CODE_LIFETIME = Duration.ofMinutes(1);
     private static final Pattern BROWSER_SECRET = Pattern.compile("[A-Za-z0-9_-]{43}");
@@ -41,7 +44,6 @@ final class GoogleSignInService {
     private final GoogleRegistration registrations;
     private final RegistrationSecrets secrets;
     private final JdbcTemplate directory;
-    private final TransactionTemplate directoryTx;
     private final Clock clock;
 
     GoogleSignInService(GoogleClient google, SessionTokens tokens, SessionService sessions,
@@ -53,7 +55,6 @@ final class GoogleSignInService {
         this.registrations = registrations;
         this.secrets = secrets;
         this.directory = new JdbcTemplate(directory);
-        directoryTx = new TransactionTemplate(new JdbcTransactionManager(directory));
         this.clock = clock;
     }
 
@@ -78,10 +79,8 @@ final class GoogleSignInService {
         Instant now = clock.instant();
         registrations.open(identity, user.email());
         directory.update("DELETE FROM sso_sign_in_code WHERE expires_at <= ?", Timestamp.from(now));
-        directory.update("""
-                INSERT INTO sso_sign_in_code (code_hash, browser_hash, issuer, subject, expires_at) VALUES (?, ?, ?, ?, ?)
-                """, RegistrationSecrets.hash(code), RegistrationSecrets.hash(browser), identity.issuer(),
-                identity.subject(), Timestamp.from(now.plus(CODE_LIFETIME)));
+        save(new SavedCode(RegistrationSecrets.hash(code), RegistrationSecrets.hash(browser), identity,
+                Timestamp.from(now.plus(CODE_LIFETIME))));
         return code;
     }
 
@@ -89,16 +88,32 @@ final class GoogleSignInService {
     Next exchange(String browser, String code) {
         google.requireConfigured();
         if (browser == null) throw GoogleFailures.expired();
-        // The code is used up only if the session is saved. After a 503 the web app can send the same code again.
-        return directoryTx.execute(status -> {
-            ExternalIdentity identity = directory.query("""
-                    DELETE FROM sso_sign_in_code WHERE code_hash = ? AND browser_hash = ? AND expires_at > ?
-                    RETURNING issuer, subject
-                    """, (rs, row) -> new ExternalIdentity(rs.getString("issuer"), rs.getString("subject")),
-                    RegistrationSecrets.hash(code), RegistrationSecrets.hash(browser), Timestamp.from(clock.instant()))
-                    .stream().findFirst().orElseThrow(GoogleFailures::expired);
-            return sessions.signIn(identity).<Next>map(Finished::new).orElseGet(() -> registrations.resume(identity));
-        });
+        SavedCode used = directory.query("""
+                DELETE FROM sso_sign_in_code WHERE code_hash = ? AND browser_hash = ? AND expires_at > ?
+                RETURNING code_hash, browser_hash, issuer, subject, expires_at
+                """, (rs, row) -> new SavedCode(rs.getString("code_hash"), rs.getString("browser_hash"),
+                        new ExternalIdentity(rs.getString("issuer"), rs.getString("subject")), rs.getTimestamp("expires_at")),
+                RegistrationSecrets.hash(code), RegistrationSecrets.hash(browser), Timestamp.from(clock.instant()))
+                .stream().findFirst().orElseThrow(GoogleFailures::expired);
+        // No directory connection is held from here on. Otherwise a slow shard could stop sign-in on the other one.
+        try {
+            return sessions.signIn(used.identity()).<Next>map(Finished::new)
+                    .orElseGet(() -> registrations.resume(used.identity()));
+        } catch (RuntimeException failure) {
+            // Nothing was handed out, so the web app can send the same code again until it expires.
+            try {
+                save(used);
+            } catch (DataAccessException e) {
+                log.warn("A Google sign-in code could not be saved again after a failure");
+            }
+            throw failure;
+        }
+    }
+
+    private void save(SavedCode code) {
+        directory.update("""
+                INSERT INTO sso_sign_in_code (code_hash, browser_hash, issuer, subject, expires_at) VALUES (?, ?, ?, ?, ?)
+                """, code.hash(), code.browserHash(), code.identity().issuer(), code.identity().subject(), code.expiresAt());
     }
 
     /** A separate value for each purpose. None of them reveals the browser's secret or another value. */
@@ -129,4 +144,6 @@ final class GoogleSignInService {
     }
 
     record Start(String browser, String authorizationUrl) {}
+
+    private record SavedCode(String hash, String browserHash, ExternalIdentity identity, Timestamp expiresAt) {}
 }

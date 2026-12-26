@@ -256,6 +256,26 @@ class GoogleRegistrationTest {
     }
 
     @Test
+    void registrationTokenSignsInAgainOnlyShortlyAfterTheAccountIsCreated() {
+        String subject = subject();
+        String email = subject + "@example.test";
+        var details = details(browser.signIn(subject, email), "VN");
+        clock.advance(Duration.ofMinutes(29));
+        UUID id = accountOf(submit(details));
+
+        // The answer may have been lost, even at the very end of the form's 30 minutes.
+        clock.advance(Duration.ofSeconds(110));
+        var repeated = submit(details);
+        assertThat(repeated.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(accountOf(repeated)).isEqualTo(id);
+
+        // The repeat does not extend the time.
+        clock.advance(Duration.ofSeconds(11));
+        assertExpired(submit(details));
+        assertThat(accountOf(browser.signIn(subject, email))).isEqualTo(id);
+    }
+
+    @Test
     void googleAccountWithoutAVerifiedEmailCannotRegister() {
         String subject = subject();
         var attempt = browser.attempt();

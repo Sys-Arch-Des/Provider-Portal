@@ -4,6 +4,8 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Clock;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -38,12 +40,13 @@ final class RegistrationService {
     private final TransactionTemplate directoryTx;
     private final Map<String, AccountShard> shards;
     private final RegistrationSecrets secrets;
+    private final Clock clock;
     private UUID recoveryCursor;
     private final Map<String, UUID> deliveryCursors = new HashMap<>();
 
     RegistrationService(@Qualifier("directoryDataSource") DataSource directory,
                         AccountShardDataSources accountShards,
-                        RegistrationSecrets secrets, JavaMailSender smtp,
+                        RegistrationSecrets secrets, JavaMailSender smtp, Clock clock,
                         @Value("${account.registration.activation-base-url}") URI activationBaseUrl,
                         @Value("${account.registration.mail-from}") String mailFrom) {
         if (activationBaseUrl.getHost() == null || activationBaseUrl.getRawUserInfo() != null
@@ -58,6 +61,7 @@ final class RegistrationService {
                 stores.put(destination, new AccountShard(source, secrets, smtp, activationBaseUrl, mailFrom)));
         shards = Map.copyOf(stores);
         this.secrets = secrets;
+        this.clock = clock;
     }
 
     RegistrationResult register(UUID key, RegistrationForm form) {
@@ -249,10 +253,10 @@ final class RegistrationService {
                     UPDATE login_directory_entry SET state = 'CURRENT' WHERE account_id = ? AND state = 'RESERVED'
                     """, accountId);
             directory.update("""
-                    UPDATE registration_attempt SET status = 'COMPLETE', pending_password_hash = NULL,
+                    UPDATE registration_attempt SET status = 'COMPLETE', completed_at = ?, pending_password_hash = NULL,
                            accepted_fields = CASE WHEN auth_method = 'LOCAL' THEN accepted_fields END
                      WHERE attempt_id = ?
-                    """, attemptId);
+                    """, Timestamp.from(clock.instant()), attemptId);
         }
     }
 

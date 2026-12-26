@@ -32,10 +32,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 final class GoogleRegistration {
     static final Duration FORM_LIFETIME = Duration.ofMinutes(30);
+    /** Long enough to repeat a submission whose answer was lost, and no longer, because the token opens a session. */
+    static final Duration REPEAT_LIFETIME = Duration.ofMinutes(2);
     private static final Logger log = LoggerFactory.getLogger(GoogleRegistration.class);
 
     private static final String ATTEMPT = """
-            SELECT a.attempt_id, a.attempt_token_hash, a.status, a.started_at, a.sso_issuer, a.sso_subject,
+            SELECT a.attempt_id, a.attempt_token_hash, a.status, a.started_at, a.completed_at, a.sso_issuer, a.sso_subject,
                    a.accepted_fields->>'email' AS email, a.accepted_fields->>'companyName' AS company_name,
                    a.accepted_fields->>'address' AS address, a.accepted_fields->>'countryOfResidence' AS country,
                    a.accepted_fields->>'phone' AS phone, p.account_id, s.destination_ref
@@ -103,7 +105,7 @@ final class GoogleRegistration {
 
     IssuedTokens submit(GoogleRegistrationForm form) {
         Attempt attempt = directoryTx.execute(status -> reserve(form));
-        // A repeat of a submission that already succeeded only signs the user in.
+        // A quick repeat of a submission that already succeeded only signs the user in.
         return "COMPLETE".equals(attempt.status()) ? signIn(attempt) : finish(attempt);
     }
 
@@ -130,7 +132,7 @@ final class GoogleRegistration {
                                           'countryOfResidence', CAST(? AS text), 'phone', CAST(? AS text))
                  WHERE attempt_id = ?
                 """, details.companyName(), details.address(), details.countryOfResidence(), details.phone(), attempt.id());
-        return new Attempt(attempt.id(), attempt.tokenHash(), "PENDING", attempt.startedAt(), attempt.identity(),
+        return new Attempt(attempt.id(), attempt.tokenHash(), "PENDING", attempt.expiresAt(), attempt.identity(),
                 attempt.email(), details, place);
     }
 
@@ -157,7 +159,7 @@ final class GoogleRegistration {
                 GoogleRegistration::attempt, id).stream().findFirst().orElseThrow(GoogleFailures::expired);
         if (!RegistrationSecrets.matches(attempt.tokenHash(), token.substring(dot + 1))
                 || "CANCELLED".equals(attempt.status())
-                || !clock.instant().isBefore(attempt.startedAt().plus(FORM_LIFETIME))) {
+                || !clock.instant().isBefore(attempt.expiresAt())) {
             throw GoogleFailures.expired();
         }
         return attempt;
@@ -190,11 +192,17 @@ final class GoogleRegistration {
 
     private static Attempt attempt(ResultSet rs, int row) throws SQLException {
         return new Attempt(rs.getObject("attempt_id", UUID.class), rs.getString("attempt_token_hash"),
-                rs.getString("status"), rs.getTimestamp("started_at").toInstant(),
+                rs.getString("status"), tokenExpiry(rs),
                 new ExternalIdentity(rs.getString("sso_issuer"), rs.getString("sso_subject")), rs.getString("email"),
                 new Details(rs.getString("company_name"), rs.getString("address"), rs.getString("country"),
                         rs.getString("phone")),
                 new Reservation(rs.getObject("account_id", UUID.class), rs.getString("destination_ref")));
+    }
+
+    private static Instant tokenExpiry(ResultSet rs) throws SQLException {
+        if (!"COMPLETE".equals(rs.getString("status"))) return rs.getTimestamp("started_at").toInstant().plus(FORM_LIFETIME);
+        Timestamp completed = rs.getTimestamp("completed_at");
+        return completed == null ? Instant.MIN : completed.toInstant().plus(REPEAT_LIFETIME);
     }
 
     sealed interface Next permits Finished, FormRequired {}
@@ -204,6 +212,6 @@ final class GoogleRegistration {
     record FormRequired(String registrationToken, String email, Instant expiresAt) implements Next {}
 
     /** Details and place are empty until the form is sent. The details are deleted once the account exists. */
-    private record Attempt(UUID id, String tokenHash, String status, Instant startedAt, ExternalIdentity identity,
+    private record Attempt(UUID id, String tokenHash, String status, Instant expiresAt, ExternalIdentity identity,
                            String email, Details details, Reservation place) {}
 }

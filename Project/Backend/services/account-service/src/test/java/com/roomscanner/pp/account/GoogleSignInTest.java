@@ -3,6 +3,7 @@ package com.roomscanner.pp.account;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
+import java.sql.DriverManager;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -318,6 +319,16 @@ class GoogleSignInTest {
         assertThat(sessions(local)).isZero();
     }
 
+    @Test
+    void unfinishedRegistrationGetsNoSession() {
+        String subject = subject();
+        Account account = accounts.googleAccount(1, subject);
+        accounts.directory.update("UPDATE account_placement SET status = 'RESERVED' WHERE account_id = ?", account.id());
+        // The unfinished registration still holds the email.
+        assertThat(browser.signIn(subject, account.email()).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(sessions(account)).isZero();
+    }
+
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '`', textBlock = """
             503 | {}
@@ -341,6 +352,60 @@ class GoogleSignInTest {
     }
 
     @Test
+    void slowGoogleReturnsToTheWebAppAsUnavailable() {
+        String subject = subject();
+        Account account = accounts.googleAccount(1, subject);
+        Attempt attempt = browser.attempt();
+        String googleCode = browser.approve(attempt, subject, account.email());
+        GOOGLE.answerAfter(Duration.ofSeconds(8));
+        try {
+            assertRefused(browser.callback(attempt, googleCode), "GOOGLE_SIGN_IN_UNAVAILABLE");
+        } finally {
+            GOOGLE.recover();
+        }
+        assertThat(sessions(account)).isZero();
+    }
+
+    @Test
+    void blockedShardDoesNotStopSignInOnTheOtherShard() throws Exception {
+        Account other = accounts.activeAccount(1);
+        int waiting = 10; // As many as the directory has connections.
+        var attempts = new ArrayList<Attempt>();
+        var codes = new ArrayList<String>();
+        for (int i = 0; i < waiting; i++) {
+            String subject = subject();
+            Account account = accounts.googleAccount(2, subject);
+            Attempt attempt = browser.attempt();
+            attempts.add(attempt);
+            codes.add(GoogleBrowser.code(browser.callback(attempt, browser.approve(attempt, subject, account.email()))));
+        }
+
+        try (var executor = Executors.newFixedThreadPool(waiting + 1);
+             var lock = DriverManager.getConnection(environment.getProperty("account.database.shard2.url"),
+                     POSTGRES.getUsername(), POSTGRES.getPassword())) {
+            lock.setAutoCommit(false);
+            lock.createStatement().execute("LOCK TABLE provider_account IN ACCESS EXCLUSIVE MODE");
+            var blocked = new ArrayList<Future<ResponseEntity<JsonNode>>>();
+            for (int i = 0; i < waiting; i++) {
+                Attempt attempt = attempts.get(i);
+                String code = codes.get(i);
+                blocked.add(executor.submit(() -> browser.exchange(attempt, code)));
+            }
+            try {
+                awaitBlockedOnShard2(waiting);
+                var signedIn = executor.submit(() -> browser.post("/api/v1/auth/login",
+                        Map.of("identifier", other.email(), "password", AccountFixtures.PASSWORD), null));
+                assertThat(signedIn.get(10, TimeUnit.SECONDS).getStatusCode()).isEqualTo(HttpStatus.OK);
+            } finally {
+                lock.rollback();
+            }
+            for (var result : blocked) {
+                assertThat(result.get(30, TimeUnit.SECONDS).getStatusCode()).isEqualTo(HttpStatus.OK);
+            }
+        }
+    }
+
+    @Test
     void codeSurvivesAnAccountMoveInProgress() {
         String subject = subject();
         Account account = accounts.googleAccount(2, subject);
@@ -351,6 +416,23 @@ class GoogleSignInTest {
         assertThat(browser.exchange(attempt, code).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         account.shard().update("UPDATE shard_account_guard SET mode = 'SERVING' WHERE account_id = ?", account.id());
         assertThat(browser.exchange(attempt, code).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertExpired(browser.exchange(attempt, code));
+    }
+
+    @Test
+    void failedSignInDoesNotExtendTheCode() {
+        String subject = subject();
+        Account account = accounts.googleAccount(2, subject);
+        Attempt attempt = browser.attempt();
+        String code = GoogleBrowser.code(browser.callback(attempt, browser.approve(attempt, subject, account.email())));
+
+        clock.advance(Duration.ofSeconds(40));
+        account.shard().update("UPDATE shard_account_guard SET mode = 'FENCED' WHERE account_id = ?", account.id());
+        assertThat(browser.exchange(attempt, code).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        account.shard().update("UPDATE shard_account_guard SET mode = 'SERVING' WHERE account_id = ?", account.id());
+        clock.advance(Duration.ofSeconds(21));
+        assertExpired(browser.exchange(attempt, code));
+        assertThat(sessions(account)).isZero();
     }
 
     @Test
@@ -387,6 +469,22 @@ class GoogleSignInTest {
         var response = browser.post("/api/v1/auth/google/session", Map.of(), browser.attempt().cookie());
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(response.getBody().at("/error/fieldErrors").findValuesAsText("field")).containsExactly("code");
+    }
+
+    /** Uses its own connection, because the service's connections may be the ones that run out. */
+    private static void awaitBlockedOnShard2(int count) throws Exception {
+        try (var admin = POSTGRES.createConnection(""); var query = admin.prepareStatement("""
+                SELECT count(*) FROM pg_stat_activity WHERE datname = 'account_shard_2' AND wait_event_type = 'Lock'
+                """)) {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            for (int blocked = 0; blocked < count; Thread.sleep(50)) {
+                assertThat(System.nanoTime()).as("all sign-ins wait for the shard").isLessThan(deadline);
+                try (var rows = query.executeQuery()) {
+                    rows.next();
+                    blocked = rows.getInt(1);
+                }
+            }
+        }
     }
 
     private JsonNode signIn(String subject) {
