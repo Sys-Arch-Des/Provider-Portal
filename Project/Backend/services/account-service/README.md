@@ -82,7 +82,7 @@ A repeated `Idempotency-Key` is answered from the stored response before the dir
 4. `SWITCHED`: `account_placement` names the destination, so email and phone sign-in and the profile go there. The provider ID and the login directory entries do not change. This is the commit point.
 5. `CLEANED`: the destination serves the account; the source keeps only a `MOVED` guard.
 
-A failure before the switch deletes the staged copy (its guard becomes `RETIRED`) and serves the source again, unchanged, with any newly reserved phone released. A failure after the switch still returns `200`; only the clean-up is left. Every minute, a task finishes a switched move, or rolls back an unswitched one, when its last step is more than a minute old. A new shard table with an `account_id` column must be added to `AccountMover.ACCOUNT_TABLES`; `AccountMoveTest` fails until it is.
+A failure before the switch deletes the staged copy (its guard becomes `RETIRED`) and serves the source again, unchanged, with any newly reserved phone released. A failure after the switch still returns `200`; only the clean-up is left, and the profile is read from the destination while its guard is still `STAGED`. The clean-up locks the account row before the guard on each shard, in the same order as an edit, so the two cannot deadlock. Every minute, a task finishes a switched move, or rolls back an unswitched one, when its last step is more than a minute old. A new shard table with an `account_id` column must be added to `AccountMover.ACCOUNT_TABLES`; `AccountMoveTest` fails until it is.
 
 ## Local verification
 
