@@ -1,5 +1,6 @@
 // One booking in the list (Figma "Booking row" 3:149, "Mobile booking card" 63:150). One markup for both: the
 // stylesheet lays it out as a table row on wide screens and as a card on phones.
+import { Link } from 'react-router';
 import { Button } from '../../../components/common/Button';
 import { Status } from '../../../components/common/Status';
 import { formatMoney } from '../../../utils/money';
@@ -68,7 +69,10 @@ export function BookingRow({ booking, tab, now, ...actions }: { booking: Booking
         <span className="bk-row__span">{stayText(booking)}</span>
       </div>
       <div className="bk-row__guest">
-        <span className="bk-row__name">{guestName(booking)}</span>
+        {/* The link covers the whole row (bookings.css); the buttons lie above it. */}
+        <Link className="bk-row__name" to={`/bookings/${encodeURIComponent(booking.bookingId)}`}>
+          {guestName(booking)}
+        </Link>
         <span className="bk-row__room">{roomText(booking)}</span>
       </div>
       <span className="bk-row__property">

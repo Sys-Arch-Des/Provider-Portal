@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BookingListItem } from '../types';
-import { checkInDay, datesText, declineDialog, footerText, guestName, guestsText, leadText, moneyNote, nightsBetween, outcomeToast, roomText, stayText, timeAgo, totalOf } from './bookingText';
+import { cancelDialog, cancelToast, checkInDay, datesText, declineDialog, footerText, guestName, guestsText, leadText, moneyNote, nightsBetween, outcomeToast, roomText, stayText, timeAgo, totalOf } from './bookingText';
 
 function booking(overrides: Partial<BookingListItem> = {}): BookingListItem {
   return {
@@ -62,6 +62,26 @@ describe('the message after an action', () => {
 
     expect(outcomeToast('confirm', noName, { kind: 'done' }).message).toBe('Booking confirmed. The guest gets an email.');
     expect(outcomeToast('decline', noName, { kind: 'failed', reason: 'other' }).message).toBe('We couldn’t decline the request from the guest. Please try again.');
+  });
+});
+
+describe('Cancel booking', () => {
+  it('reads well without a name and with more rooms', () => {
+    const noName = booking({ customerName: null, quantity: 2 });
+
+    expect(cancelDialog(noName).title).toBe('Cancel this stay?');
+    expect(cancelDialog(noName).message).toMatch(/^12–16 Jan · 2 × Deluxe Double\. The rooms become free again/);
+    expect(cancelToast(noName, { kind: 'done' }).message).toBe('Booking cancelled. The guest gets ₫6,400,000 back.');
+  });
+
+  it.each([
+    ['COMPLETED', 'Nguyen Thi Mai has checked out.'],
+    ['PENDING', 'it can’t be cancelled any more.'],
+  ] as const)('explains %s, and stays until it is closed', (bookingStatus, what) => {
+    expect(cancelToast(booking(), { kind: 'changed', booking: booking({ bookingStatus }) })).toMatchObject({
+      message: `This booking just changed: ${what} We’ve updated the page.`,
+      durationMs: 0,
+    });
   });
 });
 

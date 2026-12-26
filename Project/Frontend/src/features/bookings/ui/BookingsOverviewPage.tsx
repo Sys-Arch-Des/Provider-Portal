@@ -2,6 +2,7 @@
 // and the bookings of the open tab. Data comes from useBookings, Confirm and Decline from useBookingActions; the page
 // adds the Decline dialog (Figma 60:1691) and the messages.
 import { useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router';
 import { Button } from '../../../components/common/Button';
 import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
 import { EmptyState } from '../../../components/common/EmptyState';
@@ -49,11 +50,14 @@ export function BookingsOverviewPage({ now }: { now?: Date }) {
   const { busyIds, confirm, cancel } = useBookingActions({ apply, refresh });
   const dialog = useConfirmDialog();
   const toast = useToast();
+  const navigate = useNavigate();
   const clock = now ?? new Date();
 
   const onConfirm = async (booking: BookingListItem) => {
     const outcome = await confirm(booking);
-    if (outcome) toast.show(outcomeToast('confirm', booking, outcome));
+    if (!outcome) return;
+    const view = { label: 'View booking', onClick: () => void navigate(`/bookings/${encodeURIComponent(booking.bookingId)}`) };
+    toast.show({ ...outcomeToast('confirm', booking, outcome), ...(outcome.kind === 'done' && { action: view }) });
   };
 
   const onDecline = async (booking: BookingListItem) => {

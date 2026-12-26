@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ToastProvider } from '../components/common/Toast';
 import { HttpError } from '../services/http/httpClient';
@@ -13,7 +14,9 @@ function renderPage(service: BookingService = createMockBookingService(0, () => 
   return render(
     <BookingServiceProvider service={service}>
       <ToastProvider>
-        <BookingsOverviewPage now={NOW} />
+        <MemoryRouter>
+          <BookingsOverviewPage now={NOW} />
+        </MemoryRouter>
       </ToastProvider>
     </BookingServiceProvider>,
   );

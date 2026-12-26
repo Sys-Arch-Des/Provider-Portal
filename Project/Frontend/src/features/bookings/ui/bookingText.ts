@@ -56,7 +56,7 @@ export function roomText(booking: BookingListItem) {
 }
 
 /** The calendar date of a moment in a time zone, as `YYYY-MM-DD`. */
-function dateIn(timeZone: string, moment: Date) {
+export function dateIn(timeZone: string, moment: Date) {
   return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(moment);
 }
 
@@ -81,18 +81,57 @@ export function guestName(booking: Pick<BookingListItem, 'customerName'>) {
   return booking.customerName?.trim() || 'Guest';
 }
 
+/** What declining or cancelling does, and the message the guest must get. Both dialogs say the same (Figma 60:1691, 9:1144). */
+function giveBackDialog(booking: BookingListItem) {
+  const rooms = booking.quantity > 1 ? `${booking.quantity} × ${booking.roomName}. The rooms become` : `${booking.roomName}. The room becomes`;
+  return {
+    message: `${datesText(booking)} · ${rooms} free again, and the guest gets ${formatMoney(booking.totalAmount)} back as a separate transfer from your account.`,
+    reason: { label: 'Message to the guest', required: true, maxLength: 500, hint: 'The guest sees this in the email we send.' },
+    tone: 'danger' as const,
+  };
+}
+
 /** The words of the Decline dialog (Figma 60:1691). It says "the guest": we can't tell a first name from a full name. */
 export function declineDialog(booking: BookingListItem): ConfirmOptions {
   const name = booking.customerName?.trim();
-  const rooms = booking.quantity > 1 ? `${booking.quantity} × ${booking.roomName}. The rooms become` : `${booking.roomName}. The room becomes`;
   return {
+    ...giveBackDialog(booking),
     title: name ? `Decline ${name}’s request?` : 'Decline this request?',
-    message: `${datesText(booking)} · ${rooms} free again, and the guest gets ${formatMoney(booking.totalAmount)} back as a separate transfer from your account.`,
-    reason: { label: 'Message to the guest', required: true, maxLength: 500, hint: 'The guest sees this in the email we send.' },
     confirmLabel: 'Decline and return money',
     cancelLabel: 'Keep request',
-    tone: 'danger',
   };
+}
+
+/** The words of the Cancel booking dialog (Figma 9:1144, phone 67:1517). */
+export function cancelDialog(booking: BookingListItem): ConfirmOptions {
+  const name = booking.customerName?.trim();
+  return {
+    ...giveBackDialog(booking),
+    title: name ? `Cancel ${name}’s stay?` : 'Cancel this stay?',
+    confirmLabel: 'Cancel and return money',
+    cancelLabel: 'Keep booking',
+  };
+}
+
+/** The message after Cancel booking. One that says the booking changed, or that we can't tell, stays until it is closed. */
+export function cancelToast(booking: BookingListItem, outcome: ActionOutcome): ToastInput {
+  const name = booking.customerName?.trim() || 'the guest';
+  const Name = booking.customerName?.trim() || 'The guest';
+  switch (outcome.kind) {
+    case 'done':
+      return { message: `Booking cancelled. ${Name} gets ${formatMoney(booking.totalAmount)} back.`, tone: 'ok' };
+    case 'failed':
+      return { message: `We couldn’t cancel the stay of ${name}. Please try again.`, tone: 'danger' };
+    case 'unknown':
+      return { message: `We can’t tell if the stay of ${name} was cancelled. Reload the page to check.`, tone: 'danger', durationMs: 0 };
+    case 'changed': {
+      const what =
+        outcome.booking?.bookingStatus === 'CANCELLED_BY_CUSTOMER' ? `${name} cancelled it.`
+        : outcome.booking?.bookingStatus === 'COMPLETED' ? `${name} has checked out.`
+        : 'it can’t be cancelled any more.';
+      return { message: `This booking just changed: ${what} We’ve updated the page.`, tone: 'info', durationMs: 0 };
+    }
+  }
 }
 
 /** The message after Confirm or Decline. One that says the booking changed stays until it is closed, as in Figma. */

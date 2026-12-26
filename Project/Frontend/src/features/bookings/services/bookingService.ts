@@ -1,7 +1,7 @@
 // Service layer (FE-L04): all backend communication for bookings. Hooks depend on the BookingService interface only,
 // so the mock and the HTTP version are interchangeable.
 import type { HttpClient } from '../../../services/http/httpClient';
-import type { BookingListItem, BookingStatus } from '../types';
+import type { BookingDetail, BookingListItem, BookingStatus } from '../types';
 
 /** What the Booking Service answers after an action. */
 export interface BookingChange {
@@ -14,6 +14,8 @@ export interface BookingChange {
 export interface BookingService {
   /** Every booking of the provider, all properties and statuses. The hook filters and counts. */
   listBookings(signal?: AbortSignal): Promise<BookingListItem[]>;
+  /** One booking (404 BOOKING_NOT_FOUND when the provider has no booking with this id). */
+  getBooking(bookingId: string, signal?: AbortSignal): Promise<BookingDetail>;
   /** Confirms a new request (409 BOOKING_NOT_PENDING when it is not new any more). */
   approve(bookingId: string): Promise<BookingChange>;
   /** Cancels a booking for the provider; on a new request this is "Decline". The guest reads the message. */
@@ -21,11 +23,12 @@ export interface BookingService {
 }
 
 export function createHttpBookingService(http: HttpClient): BookingService {
-  // The Booking Service has no list and no provider cancel yet (Sprint 3). Failing here shows the page's error state
-  // instead of an empty list that would look like "no bookings".
+  // The Booking Service has no list, no detail and no provider cancel yet (Sprint 3). Failing here shows the page's error
+  // state instead of an empty list that would look like "no bookings".
   const missing = (what: string) => () => Promise.reject(new Error(`The bookings API has no ${what} yet`));
   return {
     listBookings: missing('list'),
+    getBooking: missing('detail'),
     approve: (bookingId) => http.post<BookingChange>(`/api/v1/bookings/${encodeURIComponent(bookingId)}/approve`),
     cancel: missing('cancel'),
   };

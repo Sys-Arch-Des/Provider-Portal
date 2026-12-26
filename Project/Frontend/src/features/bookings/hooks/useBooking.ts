@@ -1,0 +1,72 @@
+// Loads one booking for its page. The page has the booking id as its key, so another booking starts from a new hook and
+// an answer for this one can never reach it.
+import { useCallback, useEffect, useState } from 'react';
+import { HttpError } from '../../../services/http/httpClient';
+import { useBookingFilter } from '../../../stores/bookingFilterStore';
+import { useBookingService } from '../services/BookingServiceContext';
+import type { BookingChange } from '../services/bookingService';
+import type { BookingDetail, BookingTab } from '../types';
+
+export type BookingState =
+  | { status: 'loading' }
+  | { status: 'ready'; booking: BookingDetail }
+  | { status: 'not-found' }
+  | { status: 'error' };
+
+const isNotFound = (e: unknown) => e instanceof HttpError && e.status === 404;
+
+export interface UseBooking {
+  state: BookingState;
+  /** The tab the list is on. The filter store keeps it and the property, so a plain link to the list returns to both. */
+  tab: BookingTab;
+  /** Loads from the start, with the loading state. */
+  retry: () => void;
+  /** Shows a status the server answered. An older one than on the page is ignored. */
+  apply: (change: BookingChange) => void;
+  /** Reads the booking again while the page stays in place: a list of one, empty when it is gone, null when that failed. */
+  refresh: () => Promise<BookingDetail[] | null>;
+}
+
+export function useBooking(bookingId: string): UseBooking {
+  const service = useBookingService();
+  const { tab } = useBookingFilter();
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<BookingState>({ status: 'loading' });
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    const show = (next: BookingState) => !ctrl.signal.aborted && setState(next);
+    service
+      .getBooking(bookingId, ctrl.signal)
+      .then((booking) => show({ status: 'ready', booking }))
+      .catch((e: unknown) => show({ status: isNotFound(e) ? 'not-found' : 'error' }));
+    return () => ctrl.abort();
+  }, [service, bookingId, attempt]);
+
+  const retry = useCallback(() => {
+    setState({ status: 'loading' });
+    setAttempt((n) => n + 1);
+  }, []);
+
+  const apply = useCallback((change: BookingChange) => {
+    setState((s) =>
+      s.status === 'ready' && change.reservationVersion > s.booking.reservationVersion
+        ? { status: 'ready', booking: { ...s.booking, ...change } }
+        : s,
+    );
+  }, []);
+
+  const refresh = useCallback(async () => {
+    try {
+      const booking = await service.getBooking(bookingId);
+      setState({ status: 'ready', booking });
+      return [booking];
+    } catch (e) {
+      if (!isNotFound(e)) return null;
+      setState({ status: 'not-found' });
+      return [];
+    }
+  }, [service, bookingId]);
+
+  return { state, tab, retry, apply, refresh };
+}
