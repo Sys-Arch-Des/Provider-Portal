@@ -12,6 +12,11 @@ spring:
   jackson:
     parser:
       strict-duplicate-detection: true
+  servlet:
+    multipart:
+      # Logo upload (M2-28d): the service refuses files over 5 MB itself, with a clear message.
+      max-file-size: 6MB
+      max-request-size: 7MB
   data:
     redis:
       repositories:

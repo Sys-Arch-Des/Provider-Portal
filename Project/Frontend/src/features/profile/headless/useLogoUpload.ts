@@ -1,6 +1,6 @@
 // Headless business component: logo upload (PP-PROFILE-M01).
 // Validates on the client, uploads, and reports the processed logo.
-// The backend resizes/compresses to the team standard (256x256 WebP, design §5.2).
+// The backend resizes and compresses it to a WebP that fits in 256x256, keeping its proportions and transparency.
 
 import { useCallback, useState } from 'react';
 import { useFilePicker } from '../../../components/headless/useFilePicker';

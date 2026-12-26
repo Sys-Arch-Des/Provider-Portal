@@ -136,7 +136,7 @@ export function createMockProfileApi(
       if (file.size > MAX_LOGO_BYTES) {
         throw apiError(413, 'IMAGE_TOO_LARGE', 'The image must be 5 MB or smaller.');
       }
-      // The real backend resizes to 256x256 WebP; the mock just shows the file.
+      // The real backend stores a WebP that fits in 256x256; the mock just shows the file.
       const logo: LogoView = { url: URL.createObjectURL(file), width: 256, height: 256, sizeBytes: file.size };
       profile = { ...profile, logo }; // logo is its own resource: no profile version bump
       return logo;

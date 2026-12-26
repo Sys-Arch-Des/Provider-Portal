@@ -55,6 +55,12 @@
             <version>9.0.45</version>
         </dependency>
         <dependency>
+            <!-- WebP reader and encoder for the logo (M2-28d); the same version room-service uses. -->
+            <groupId>com.github.usefulness</groupId>
+            <artifactId>webp-imageio</artifactId>
+            <version>0.11.0</version>
+        </dependency>
+        <dependency>
             <groupId>org.springframework.cloud</groupId>
             <artifactId>spring-cloud-starter-netflix-eureka-client</artifactId>
         </dependency>
