@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,8 +23,11 @@ import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessException;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.kafka.KafkaContainer;
@@ -84,11 +88,15 @@ class SearchKafkaTest extends SearchDatabasesTestSupport {
         unknownCountry.put("countryCode", "FR");
         Map<String, Object> unknownType = event(UUID.randomUUID(), 1);
         unknownType.put("roomType", "CASTLE");
+        Map<String, Object> emptyAmenity = event(UUID.randomUUID(), 1);
+        emptyAmenity.put("amenities", Arrays.asList("KITCHEN", null));
         UUID good = UUID.randomUUID();
 
-        publish(incomplete, unknownCountry, unknownType, event(good, 1));
+        publish(incomplete, emptyAmenity, unknownCountry, unknownType, event(good, 1));
 
         awaitListing("VN", good);
+        assertThat(router.forCountry("VN").queryForList("SELECT room_id FROM search_listing", UUID.class))
+                .containsExactly(good);
         assertThat(databases.directory().queryForList("SELECT record_key FROM room_event_failure ORDER BY kafka_offset",
                 String.class)).containsExactly(key(unknownCountry), key(unknownType));
     }
@@ -106,6 +114,27 @@ class SearchKafkaTest extends SearchDatabasesTestSupport {
         databases.startMissing();
 
         awaitListing("JP", room);
+        assertThat(databases.directory().queryForList("SELECT 1 FROM room_event_failure")).isEmpty();
+    }
+
+    @ParameterizedTest // nobody can connect; or connecting works, but nothing can be written (as during a failover)
+    @CsvSource({"ALLOW_CONNECTIONS false, ALLOW_CONNECTIONS true",
+            "SET default_transaction_read_only = on, RESET default_transaction_read_only"})
+    void anEventWaitsForADatabaseThatStopsWhileTheServiceRuns(String stop, String start) throws InterruptedException {
+        UUID room = UUID.randomUUID();
+        Map<String, Object> event = event(room, 1);
+        event.put("countryCode", "US");
+        changeUnitedStates(stop);
+        try {
+            publish(event);
+            Thread.sleep(3000); // several tries fail
+            assertThat(databases.directory().queryForList("SELECT 1 FROM room_event_failure")).isEmpty();
+            assertThat(databases.directory().queryForList("SELECT 1 FROM room_route")).isEmpty();
+        } finally {
+            changeUnitedStates(start);
+        }
+
+        awaitListing("US", room);
         assertThat(databases.directory().queryForList("SELECT 1 FROM room_event_failure")).isEmpty();
     }
 
@@ -132,8 +161,15 @@ class SearchKafkaTest extends SearchDatabasesTestSupport {
         assertThat(detail.payload().at("/data/roomId").textValue()).isEqualTo(room.toString());
     }
 
+    /** Open connections are closed, because they would keep the old setting. */
+    private static void changeUnitedStates(String setting) {
+        asAdmin("ALTER DATABASE search_us " + setting);
+        asAdmin("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'search_us'");
+    }
+
     private void awaitListing(String country, UUID room) {
         await().atMost(Duration.ofSeconds(30)).ignoreException(SearchDatabaseUnavailableException.class)
+                .ignoreExceptionsInstanceOf(DataAccessException.class)
                 .untilAsserted(() -> assertThat(router.forCountry(country).queryForList(
                         "SELECT 1 FROM search_listing WHERE room_id = ?", room)).hasSize(1));
     }

@@ -44,8 +44,8 @@ record RoomUpserted(
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(description, "description");
         Objects.requireNonNull(roomType, "roomType");
-        Objects.requireNonNull(amenities, "amenities");
-        Objects.requireNonNull(images, "images");
+        amenities = List.copyOf(amenities); // also refuses a null inside the list
+        images = List.copyOf(images);
         Objects.requireNonNull(capacity, "capacity");
         Objects.requireNonNull(quantity, "quantity");
         Objects.requireNonNull(pricePerNight, "pricePerNight");

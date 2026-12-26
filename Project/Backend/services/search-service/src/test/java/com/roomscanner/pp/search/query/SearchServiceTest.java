@@ -130,10 +130,16 @@ class SearchServiceTest extends SearchDatabasesTestSupport {
         addRoom(vietnam, "VN", "Lotus");
         String cursor = service.findProviders(criteria("lotus", 2, 0, 1), null, 1).nextCursor();
 
-        for (SearchCriteria other : List.of(criteria("lotus", 1, 0, 1), criteria("", 2, 0, 1))) {
+        var filter = new ListingQuery("VN", "da-nang", "lotus", Set.of(RoomType.SINGLE_TWIN_BED), Set.of(), Set.of());
+        var city = new ListingQuery("VN", "hcmc", "lotus", Set.of(), Set.of(), Set.of());
+        var sameCity = criteria("lotus", 2, 0, 1).listing();
+        for (SearchCriteria other : List.of(criteria("lotus", 1, 0, 1), criteria("", 2, 0, 1),
+                new SearchCriteria(filter, STAY, 2, 0, 1), new SearchCriteria(city, STAY, 2, 0, 1),
+                new SearchCriteria(sameCity, stay("2027-01-10", "2027-01-12"), 2, 0, 1))) {
             assertThatThrownBy(() -> service.findProviders(other, cursor, 1)).isInstanceOf(IllegalArgumentException.class);
         }
-        for (String broken : List.of("", "abc", "§", cursor.substring(0, 60))) {
+        String madeUp = new PagePosition(0, 0, new BigDecimal("1E-20000"), room).toCursor(criteria("lotus", 2, 0, 1));
+        for (String broken : List.of("", "abc", "§", cursor.substring(0, 60), madeUp)) {
             assertThatThrownBy(() -> service.findProviders(criteria("lotus", 2, 0, 1), broken, 1))
                     .isInstanceOf(IllegalArgumentException.class);
         }
@@ -174,6 +180,19 @@ class SearchServiceTest extends SearchDatabasesTestSupport {
     }
 
     @Test
+    void aProviderOfAnotherCityOrWithoutAFullProfileIsNotFound() {
+        UUID provider = provider(room);
+        for (String change : List.of("city_code = 'hanoi'", "city_code = 'da-nang', provider_category = NULL",
+                "provider_category = 'HOTEL', provider_name = NULL")) {
+            vietnam.update("UPDATE search_listing SET " + change);
+
+            assertThat(search(criteria("", 2, 0, 1))).isEmpty();
+            assertThatThrownBy(() -> service.findRooms(provider, criteria("", 2, 0, 1))).as(change)
+                    .isInstanceOf(UnknownProviderException.class);
+        }
+    }
+
+    @Test
     void aRoomHasItsDetailsEvenWithoutAProviderProfileOrAFreeNight() {
         vietnam.update("""
                 UPDATE search_listing SET provider_name = NULL, provider_category = NULL, branch_address = '1 Bach Dang',
@@ -198,7 +217,7 @@ class SearchServiceTest extends SearchDatabasesTestSupport {
 
     @ParameterizedTest
     @CsvSource(nullValues = "-", value = {"2027-01-10,2027-01-10", "2027-01-10,2027-01-09", "2027-01-10,2027-02-10",
-            "-,2027-01-10", "2027-01-10,-"})
+            "-,2027-01-10", "2027-01-10,-", "9999-12-31,+10000-01-01", "0000-01-01,0000-01-02"})
     void refusesWrongDates(LocalDate checkIn, LocalDate checkOut) {
         assertThat(stay("2027-01-10", "2027-02-09")).isNotNull(); // 30 nights
         assertThatThrownBy(() -> new Stay(checkIn, checkOut)).isInstanceOf(IllegalArgumentException.class);

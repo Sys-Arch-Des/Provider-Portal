@@ -43,9 +43,16 @@ class RoomListingProjector {
             upsertListing(country, room);
             copyProviderProfile(country, room);
         } else {
-            country.update("DELETE FROM search_listing WHERE room_id = ?", room.roomId());
+            country.update("DELETE FROM search_listing WHERE room_id = ? AND source_version < ?", room.roomId(),
+                    room.sourceVersion());
         }
         upsertRoute(room);
+        if (storedRoute(room.roomId()).sourceVersion() > room.sourceVersion()) {
+            // Another instance applied a newer event while this one was slow. If that event archived the room, the
+            // listing written above must go again.
+            country.update("DELETE FROM search_listing WHERE room_id = ? AND source_version = ?", room.roomId(),
+                    room.sourceVersion());
+        }
     }
 
     private Route storedRoute(UUID roomId) {

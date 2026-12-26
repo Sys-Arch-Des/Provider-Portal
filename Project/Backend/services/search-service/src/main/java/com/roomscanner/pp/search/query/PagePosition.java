@@ -13,6 +13,8 @@ import java.util.UUID;
  */
 record PagePosition(float relevance, float similarity, BigDecimal rating, UUID providerId) {
 
+    private static final String RATING = "-1|[0-5](\\.\\d)?";
+
     /** The opaque cursor of the contract. It is valid only for the search it was made for. */
     String toCursor(SearchCriteria criteria) {
         String text = String.join(" ", criteria.fingerprint(), String.valueOf(relevance), String.valueOf(similarity),
@@ -24,7 +26,7 @@ record PagePosition(float relevance, float similarity, BigDecimal rating, UUID p
     static PagePosition fromCursor(String cursor, SearchCriteria criteria) {
         try {
             String[] parts = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8).split(" ");
-            if (parts.length == 5 && parts[0].equals(criteria.fingerprint())) {
+            if (parts.length == 5 && parts[0].equals(criteria.fingerprint()) && parts[3].matches(RATING)) {
                 return new PagePosition(Float.parseFloat(parts[1]), Float.parseFloat(parts[2]),
                         new BigDecimal(parts[3]), UUID.fromString(parts[4]));
             }

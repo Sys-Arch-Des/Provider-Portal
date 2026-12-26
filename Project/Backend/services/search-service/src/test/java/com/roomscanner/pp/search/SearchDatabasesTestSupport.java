@@ -51,12 +51,16 @@ public abstract class SearchDatabasesTestSupport {
     }
 
     protected static void createDatabase(String database) {
+        asAdmin("CREATE DATABASE " + database);
+    }
+
+    protected static void asAdmin(String sql) {
         try (java.sql.Connection admin = DriverManager.getConnection(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
              Statement statement = admin.createStatement()) {
-            statement.execute("CREATE DATABASE " + database);
+            statement.execute(sql);
         } catch (SQLException e) {
-            throw new IllegalStateException("Could not create " + database, e);
+            throw new IllegalStateException("Could not run " + sql, e);
         }
     }
 

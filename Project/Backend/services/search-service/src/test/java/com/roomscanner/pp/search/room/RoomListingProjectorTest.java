@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import com.roomscanner.pp.search.SearchDatabasesTestSupport;
 import com.roomscanner.pp.search.room.RoomUpserted.Money;
+import com.roomscanner.pp.search.shard.SearchShardRouter;
 import com.roomscanner.pp.search.shard.UnknownCountryException;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessException;
@@ -46,6 +47,18 @@ class RoomListingProjectorTest extends SearchDatabasesTestSupport {
         projector.apply(room(ROOM, "VN", "Garden", "ACTIVE", 2));
 
         assertThat(roomNames(vietnam)).isEmpty();
+    }
+
+    /** The slow instance read the route before the other one applied the newer event. */
+    @Test
+    void aSlowInstanceDoesNotBringBackAnArchivedRoomOrDeleteALiveOne() {
+        applySlowly(room(ROOM, "VN", "Old", "ACTIVE", 1),
+                () -> projector.apply(room(ROOM, "VN", "Old", "ARCHIVED", 2)));
+        assertThat(roomNames(vietnam)).isEmpty();
+
+        applySlowly(room(ROOM, "VN", "Old", "ARCHIVED", 3),
+                () -> projector.apply(room(ROOM, "VN", "New", "ACTIVE", 4)));
+        assertThat(roomNames(vietnam)).containsExactly("New");
     }
 
     @Test
@@ -89,6 +102,31 @@ class RoomListingProjectorTest extends SearchDatabasesTestSupport {
         assertThat(vietnam.queryForMap("SELECT room_name, provider_name, provider_category FROM search_listing "
                 + "WHERE room_id = ?", ROOM)).containsEntry("room_name", "River view")
                 .containsEntry("provider_name", "Lotus").containsEntry("provider_category", "HOTEL");
+    }
+
+    /**
+     * Applies {@code slow} with a router that lets {@code meanwhile} run to its end after the slow one has read the
+     * route and before it writes.
+     */
+    private void applySlowly(RoomUpserted slow, Runnable meanwhile) {
+        var delayed = new JdbcTemplate(vietnam.getDataSource()) {
+            private boolean first = true;
+
+            @Override
+            public int update(String sql, Object... args) {
+                if (first) {
+                    first = false;
+                    meanwhile.run();
+                }
+                return super.update(sql, args);
+            }
+        };
+        new RoomListingProjector(DATABASES, new SearchShardRouter(DATABASES) {
+            @Override
+            public JdbcTemplate forCountry(String country) {
+                return delayed;
+            }
+        }).apply(slow);
     }
 
     private static List<String> roomNames(JdbcTemplate database) {
