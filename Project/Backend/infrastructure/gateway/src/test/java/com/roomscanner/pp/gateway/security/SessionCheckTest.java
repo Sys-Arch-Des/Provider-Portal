@@ -158,8 +158,10 @@ class SessionCheckTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"/api/v1/providers/me/profile", "/api/v1/providers/me/logo",
-            "/api/v1/reference/anything-else"})
-    void theOtherRoutesOfAccountServiceAreCheckedToo(String path) throws Exception {
+            "/api/v1/reference/anything-else", "/api/v1/branches", "/api/v1/rooms", "/api/v1/cities",
+            "/api/v1/search", "/api/v1/bookings", "/api/v1/ratings", "/api/v1/discounts", "/api/v1/pms",
+            "/api/v1/events"})
+    void everyRouteNotMarkedPublicNeedsAToken(String path) throws Exception {
         assertInvalidSession(get(path, null));
 
         assertThat(account.received()).isEmpty();
@@ -176,7 +178,8 @@ class SessionCheckTest {
 
     /** Needed before anyone is signed in. Account Service documents the country list as open too (#151). */
     @ParameterizedTest
-    @ValueSource(strings = {"/api/account/register", "/api/account/activate", "/api/v1/auth/login", "/api/v1/auth/refresh",
+    @ValueSource(strings = {"/api/account/register", "/api/account/activate", "/api/account/resend-activation",
+            "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/auth/google/start",
             "/api/v1/reference/countries", LOGO})
     void publicRoutesNeedNoTokenAndCarryNoProvider(String path) {
         var response = get(path, null, "X-Provider-Id", SPOOFED_ID);
