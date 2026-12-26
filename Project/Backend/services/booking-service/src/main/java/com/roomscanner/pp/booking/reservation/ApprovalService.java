@@ -1,0 +1,94 @@
+package com.roomscanner.pp.booking.reservation;
+
+import java.util.Objects;
+import java.util.UUID;
+
+import com.roomscanner.pp.booking.shard.BookingDatabases;
+import com.roomscanner.pp.booking.shard.ShardId;
+import com.roomscanner.pp.booking.shard.ShardRouter;
+import com.roomscanner.pp.booking.shard.UnknownBookingReferenceException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** The receptionist approves a paid booking (PP-MONEY-S01, contract §4.11). */
+@Service
+class ApprovalService implements ReceptionistBookingApi {
+
+    private record Current(UUID providerId, String status, String paymentStatus) {}
+
+    private final BookingDatabases databases;
+    private final ShardRouter router;
+    private final BookingOutcomes outcomes;
+
+    ApprovalService(BookingDatabases databases, ShardRouter router, BookingOutcomes outcomes) {
+        this.databases = databases;
+        this.router = router;
+        this.outcomes = outcomes;
+    }
+
+    /** The booking, its history and the message to CP change together or not at all. */
+    @Override
+    public Approved approve(UUID providerId, UUID bookingId) {
+        ShardId id = shardOf(bookingId);
+        JdbcTemplate shard = databases.shard(id);
+        var tx = new TransactionTemplate(new JdbcTransactionManager(Objects.requireNonNull(shard.getDataSource())));
+        return tx.execute(status -> {
+            requireApprovable(lock(shard, bookingId), providerId);
+            Approved approved = saveApproval(shard, bookingId);
+            outcomes.enqueue(id, bookingId);
+            return approved;
+        });
+    }
+
+    private ShardId shardOf(UUID bookingId) {
+        try {
+            return router.shardForBooking(bookingId);
+        } catch (UnknownBookingReferenceException unknown) {
+            throw BookingRefused.notFound();
+        }
+    }
+
+    /**
+     * Two approvals of one booking wait for each other here; the second one then sees that it is not pending. The payment
+     * is locked too, or its status could be out of date after the wait.
+     */
+    private static Current lock(JdbcTemplate shard, UUID bookingId) {
+        // No row: the order rolled back after it stored its locator.
+        return shard.query("""
+                SELECT b.provider_id, b.status, p.status AS payment_status
+                FROM booking b JOIN payment p USING (booking_id)
+                WHERE b.booking_id = ? FOR UPDATE OF b, p
+                """, (row, index) -> new Current(row.getObject("provider_id", UUID.class), row.getString("status"),
+                row.getString("payment_status")), bookingId).stream().findFirst().orElseThrow(BookingRefused::notFound);
+    }
+
+    private static void requireApprovable(Current booking, UUID providerId) {
+        if (!booking.providerId().equals(providerId)) {
+            throw BookingRefused.notFound(); // first, so the other refusals say nothing about someone else's booking
+        }
+        if (!booking.status().equals("PENDING")) {
+            throw BookingRefused.notPending(booking.status());
+        }
+        // Escrow money is still held by CP (CAPTURED_HELD). Approving must then also ask for its RELEASE (PP-09),
+        // which does not exist yet.
+        if (!booking.paymentStatus().equals("SUCCEEDED")) {
+            throw BookingRefused.paymentNotReceived(booking.paymentStatus());
+        }
+    }
+
+    private static Approved saveApproval(JdbcTemplate shard, UUID bookingId) {
+        // Reviews open at the start of the first stay day, in the property's time zone (contract D12).
+        Approved approved = shard.queryForObject("""
+                UPDATE booking SET status = 'APPROVED', version = version + 1, approved_at = now(), updated_at = now(),
+                    review_eligible_from = check_in::timestamp AT TIME ZONE property_timezone
+                WHERE booking_id = ? RETURNING status, version
+                """, (row, index) -> new Approved(bookingId, row.getString("status"), row.getInt("version")), bookingId);
+        shard.update("""
+                INSERT INTO booking_status_history (booking_id, version, change_kind, from_status, to_status, actor)
+                VALUES (?, ?, 'STATUS', 'PENDING', 'APPROVED', 'RECEPTIONIST')
+                """, bookingId, approved.reservationVersion());
+        return approved;
+    }
+}

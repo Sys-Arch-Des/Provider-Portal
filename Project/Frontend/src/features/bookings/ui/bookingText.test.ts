@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BookingListItem } from '../types';
-import { checkInDay, footerText, guestName, guestsText, leadText, moneyNote, nightsBetween, roomText, stayText, timeAgo, totalOf } from './bookingText';
+import { checkInDay, datesText, declineDialog, footerText, guestName, guestsText, leadText, moneyNote, nightsBetween, outcomeToast, roomText, stayText, timeAgo, totalOf } from './bookingText';
 
 function booking(overrides: Partial<BookingListItem> = {}): BookingListItem {
   return {
@@ -24,6 +24,44 @@ describe('dates', () => {
     expect(stayText(booking({ checkIn: '2027-01-30', checkOut: '2027-02-02' }))).toBe('Jan → 2 Feb, 3 nights');
     expect(stayText(booking({ checkIn: '2027-01-14', checkOut: '2027-01-15' }))).toBe('Jan → 15, 1 night');
     expect(nightsBetween('2027-02-27', '2027-03-02')).toBe(3);
+  });
+});
+
+describe('the Decline dialog', () => {
+  it('writes the month once, or twice when the stay crosses a month', () => {
+    expect(datesText(booking())).toBe('12–16 Jan');
+    expect(datesText(booking({ checkIn: '2027-01-30', checkOut: '2027-02-02' }))).toBe('30 Jan – 2 Feb');
+  });
+
+  it('speaks of one room in the singular, and does without a name', () => {
+    const { title, message } = declineDialog(booking({ customerName: null }));
+
+    expect(title).toBe('Decline this request?');
+    expect(message).toMatch(/^12–16 Jan · Deluxe Double\. The room becomes free again/);
+  });
+});
+
+describe('the message after an action', () => {
+  it.each([
+    ['CANCELLED_BY_CUSTOMER', 'This booking just changed: Nguyen Thi Mai cancelled it. We’ve updated your list.'],
+    ['CANCELLED_BY_PROVIDER', 'This booking just changed: it was already declined. We’ve updated your list.'],
+    ['APPROVED', 'This booking just changed: it was already confirmed. We’ve updated your list.'],
+    ['COMPLETED', 'This booking just changed: it is not a new request any more. We’ve updated your list.'],
+  ] as const)('explains %s, and stays until it is closed', (bookingStatus, message) => {
+    expect(outcomeToast('decline', booking(), { kind: 'changed', booking: booking({ bookingStatus }) })).toMatchObject({ message, durationMs: 0 });
+  });
+
+  it('says so when the result is not known', () => {
+    expect(outcomeToast('decline', booking(), { kind: 'unknown' }).message).toBe(
+      'We can’t tell if the request from Nguyen Thi Mai was declined. Reload the page to check.',
+    );
+  });
+
+  it('reads well without a name', () => {
+    const noName = booking({ customerName: null });
+
+    expect(outcomeToast('confirm', noName, { kind: 'done' }).message).toBe('Booking confirmed. The guest gets an email.');
+    expect(outcomeToast('decline', noName, { kind: 'failed', reason: 'other' }).message).toBe('We couldn’t decline the request from the guest. Please try again.');
   });
 });
 

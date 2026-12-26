@@ -3987,7 +3987,7 @@
                     <mxGeometry height="211" width="308" x="1748" y="100" as="geometry"/>
                 </mxCell>
                 <mxCell id="c5" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=16;whiteSpace=wrap;html=1;strokeWidth=0.8;verticalAlign=top;align=left;movable=1;fontSize=10;fontStyle=1;fontFamily=Geist;spacingLeft=13;spacingTop=5;fillColor=#f1f1f1;strokeColor=#e1e1e3;fontColor=#5a6580;" value="DEDICATED REVOCATION REDIS" vertex="1">
-                    <mxGeometry height="144" width="256" x="2104" y="664" as="geometry"/>
+                    <mxGeometry height="240" width="256" x="2104" y="664" as="geometry"/>
                 </mxCell>
                 <mxCell id="c7" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=16;whiteSpace=wrap;html=1;fillColor=#f1f1f1;strokeColor=#e1e1e3;strokeWidth=0.8;verticalAlign=top;align=left;spacingLeft=12;spacingTop=0;fontSize=7;fontFamily=Geist Mono;fontColor=#5a6580;movable=1;" value="ROOM DB · SHARD KEY BRANCH COUNTRY_CODE" vertex="1">
                     <mxGeometry height="908" width="1478" x="76" y="1388" as="geometry"/>
@@ -4497,6 +4497,15 @@
                     <mxGeometry height="24" width="224" y="32" as="geometry"/>
                 </mxCell>
                 <mxCell id="c170" parent="c168" style="text;html=1;strokeColor=none;fillColor=#f1f1f1;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;overflow=hidden;rotatable=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;" value="&lt;table style=&quot;width:100%;border-collapse:collapse&quot;&gt;&lt;tr&gt;&lt;td style=&quot;text-align:left&quot;&gt;expires_at&lt;/td&gt;&lt;td style=&quot;text-align:right&quot;&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;ttl&lt;/font&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" vertex="1">
+                    <mxGeometry height="24" width="224" y="56" as="geometry"/>
+                </mxCell>
+                <mxCell id="revoked-access" parent="1" style="swimlane;html=1;startSize=32;horizontal=1;childLayout=stackLayout;horizontalStack=0;resizeParent=1;resizeParentMax=0;collapsible=0;marginBottom=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;align=left;spacingLeft=10;fillColor=#ffffff;swimlaneFillColor=#ffffff;strokeColor=#2d3142;rounded=1;arcSize=4;" value="&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:7px&quot; color=&quot;#4f5d75&quot;&gt;REDIS&lt;/font&gt;&amp;nbsp;&amp;nbsp;&lt;b&gt;revoked_access&lt;/b&gt;" vertex="1">
+                    <mxGeometry height="80" width="224" x="2120" y="790" as="geometry"/>
+                </mxCell>
+                <mxCell id="revoked-access-id" parent="revoked-access" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;overflow=hidden;rotatable=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;" value="&lt;table style=&quot;width:100%;border-collapse:collapse&quot;&gt;&lt;tr&gt;&lt;td style=&quot;text-align:left&quot;&gt;access_jti &lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:8px&quot; color=&quot;#4f5d75&quot;&gt;[PK]&lt;/font&gt;&lt;/td&gt;&lt;td style=&quot;text-align:right&quot;&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;uuid&lt;/font&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" vertex="1">
+                    <mxGeometry height="24" width="224" y="32" as="geometry"/>
+                </mxCell>
+                <mxCell id="revoked-access-expires" parent="revoked-access" style="text;html=1;strokeColor=none;fillColor=#f1f1f1;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;overflow=hidden;rotatable=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;" value="&lt;table style=&quot;width:100%;border-collapse:collapse&quot;&gt;&lt;tr&gt;&lt;td style=&quot;text-align:left&quot;&gt;expires_at&lt;/td&gt;&lt;td style=&quot;text-align:right&quot;&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;ttl&lt;/font&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" vertex="1">
                     <mxGeometry height="24" width="224" y="56" as="geometry"/>
                 </mxCell>
                 <mxCell id="c171" parent="1" style="swimlane;html=1;startSize=32;horizontal=1;childLayout=stackLayout;horizontalStack=0;resizeParent=1;resizeParentMax=0;collapsible=0;marginBottom=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;align=left;spacingLeft=10;fillColor=#ffffff;swimlaneFillColor=#ffffff;strokeColor=#2d3142;rounded=1;arcSize=4;" value="&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:7px&quot; color=&quot;#4f5d75&quot;&gt;TABLE&lt;/font&gt;&amp;nbsp;&amp;nbsp;&lt;b&gt;branch&lt;/b&gt;" vertex="1">
@@ -5891,7 +5900,7 @@
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
                 <mxCell id="identity-relationship-legend" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;align=left;fontFamily=Geist;fontSize=10;spacing=4;verticalAlign=middle;fillColor=#f1f1f1;strokeColor=#e1e1e3;fontColor=#5a6580;" value="&lt;span style=&quot;display:inline-block;width:20px;border-top:2px solid #4f5d75;vertical-align:middle&quot;&gt;&lt;/span&gt;&amp;nbsp; Foreign key &amp;nbsp;&amp;nbsp;&amp;nbsp;&lt;span style=&quot;display:inline-block;width:20px;border-top:2px dashed #4f5d75;vertical-align:middle&quot;&gt;&lt;/span&gt;&amp;nbsp; Logical reference" vertex="1">
-                    <mxGeometry height="27" width="256" x="2104" y="835" as="geometry"/>
+                    <mxGeometry height="27" width="256" x="2104" y="931" as="geometry"/>
                 </mxCell>
                 <mxCell id="profile-boundary-note" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#f8fafd;strokeColor=#d5dce8;verticalAlign=top;align=left;spacing=7;fontColor=#2d3142;fontFamily=Geist;fontSize=9;" value="&lt;div style=&quot;line-height:1.36&quot;&gt;&lt;b&gt;Stable provider ID&lt;/b&gt;&lt;p style=&quot;margin:4px 0 0&quot;&gt;Profile keeps its row and images when an Identity account moves shards.&lt;/p&gt;&lt;/div&gt;" vertex="1">
                     <mxGeometry height="52" width="260" x="2470" y="953" as="geometry"/>
