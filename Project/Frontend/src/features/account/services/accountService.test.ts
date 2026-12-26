@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HttpClient } from '../../../services/http/httpClient';
 import { SessionStore } from '../../../services/http/sessionStore';
-import { validForm } from '../testing';
+import { validDetails, validForm } from '../testing';
 import { AccountError, createHttpAccountService, readActivationLink } from './accountService';
 import { createMockAccountService } from './accountService.mock';
 
@@ -28,6 +28,9 @@ describe('http account service', () => {
     ['activate', '/api/account/activate', () => httpService().activate(link), link, null],
     ['resend', '/api/account/resend-activation', () => httpService().resend(link, 'key-2'), link, 'key-2'],
     ['signIn', '/api/v1/auth/login', () => httpService().signIn(credentials), credentials, null],
+    ['exchangeGoogleCode', '/api/v1/auth/google/session', () => httpService().exchangeGoogleCode('c-1'), { code: 'c-1' }, null],
+    ['registerWithGoogle', '/api/v1/auth/google/registration', () => httpService().registerWithGoogle('t-1', validDetails),
+      { registrationToken: 't-1', ...validDetails }, null],
     ['refreshSession', '/api/v1/auth/refresh', () => httpService().refreshSession('r-1'), { refreshToken: 'r-1' }, null],
     ['signOut', '/api/v1/auth/logout', () => httpService().signOut('r-1'), { refreshToken: 'r-1' }, null],
   ])('%s posts JSON without a session', async (_name, path, send, body, key) => {
@@ -42,6 +45,14 @@ describe('http account service', () => {
     expect(JSON.parse(String(init?.body))).toEqual(body);
     expect(headers.get('Idempotency-Key')).toBe(key);
     expect(headers.get('Authorization')).toBeNull();
+  });
+
+  it('asks the server where to send the browser for Google', async () => {
+    const fetch = reply(200, { authorizationUrl: 'https://accounts.example/sign-in' });
+
+    await expect(httpService().startGoogle()).resolves.toBe('https://accounts.example/sign-in');
+    expect(fetch.mock.calls[0][0]).toBe('/api/v1/auth/google/start');
+    expect(fetch.mock.calls[0][1]?.method).toBe('POST');
   });
 
   it('turns an error reply into an AccountError with its code and fields', async () => {
@@ -94,6 +105,31 @@ describe('mock account service', () => {
     await expect(service.signIn({ identifier: validForm.phone, password })).resolves.toHaveProperty('accessToken');
     await expect(service.signIn({ identifier: validForm.email, password: 'wrong' })).rejects.toMatchObject(rejected);
     await expect(service.signIn({ identifier: 'nobody@example.com', password })).rejects.toMatchObject(rejected);
+  });
+
+  it('registers a new Google provider once, then signs them in', async () => {
+    const service = createMockAccountService();
+    const started = await service.exchangeGoogleCode('new');
+    if (!('registrationToken' in started)) throw new Error('Expected a registration');
+
+    await expect(service.registerWithGoogle(started.registrationToken, { ...validDetails, phone: '0905' }))
+      .rejects.toMatchObject({ status: 400, fieldErrors: [{ field: 'phone' }] });
+    await expect(service.registerWithGoogle(started.registrationToken, validDetails)).resolves.toHaveProperty('accessToken');
+    await expect(service.exchangeGoogleCode('new')).resolves.toHaveProperty('accessToken');
+    // A Google account has no password, and its phone is only a contact detail.
+    await expect(service.signIn({ identifier: started.email, password: '' })).rejects.toMatchObject({ status: 401 });
+    await expect(service.register(validForm, 'key')).resolves.toMatchObject({ status: 'PENDING_ACTIVATION' });
+  });
+
+  it('refuses a Google registration that waited too long', async () => {
+    let time = 0;
+    const service = createMockAccountService(() => time);
+    const started = await service.exchangeGoogleCode('new');
+    if (!('registrationToken' in started)) throw new Error('Expected a registration');
+
+    time += 30 * 60 * 1000;
+    await expect(service.registerWithGoogle(started.registrationToken, validDetails))
+      .rejects.toMatchObject({ status: 401, code: 'GOOGLE_SIGN_IN_EXPIRED' });
   });
 
   it('accepts each refresh token once', async () => {

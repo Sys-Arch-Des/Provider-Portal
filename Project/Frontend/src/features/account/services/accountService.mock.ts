@@ -1,8 +1,10 @@
 import { AccountError, type AccountService, type ActivationLink, type Credentials, type ResendResult } from './accountService';
-import { normalizePhone, validateRegistration } from '../registration';
+import { normalizePhone, validateDetails, validateRegistration } from '../registration';
 
 const ACTIVATION_LIFETIME = 24 * 60 * 60 * 1000;
 const RESEND_DELAY = 60 * 1000;
+const GOOGLE_FORM_LIFETIME = 30 * 60 * 1000;
+const NEW_GOOGLE_EMAIL = 'new.provider@example.com';
 const DEMO_ACCOUNT: Credentials = { identifier: 'demo@example.com', password: 'Room2026!' };
 
 interface MockChallenge {
@@ -27,6 +29,8 @@ export function createMockAccountService(now: () => number = () => Date.now()): 
   const accounts = new Map<string, MockAccount>();
   const attempts = new Map<string, MockAccount>();
   const refreshTokens = new Set<string>();
+  const googleForms = new Map<string, number>();
+  let newGoogleProviderRegistered = false;
   accounts.set('demo', {
     accountId: 'demo',
     registrationKey: 'demo',
@@ -67,6 +71,8 @@ export function createMockAccountService(now: () => number = () => Date.now()): 
     }
     return challenge;
   }
+
+  const googleExpired = () => new AccountError(401, 'This Google sign-in has expired. Start again.', [], 'GOOGLE_SIGN_IN_EXPIRED');
 
   return {
     async register(form, registrationKey) {
@@ -173,6 +179,40 @@ export function createMockAccountService(now: () => number = () => Date.now()): 
       if (!refreshTokens.delete(refreshToken)) {
         throw new AccountError(401, 'Sign in again.', [], 'INVALID_SESSION');
       }
+      return issueTokens();
+    },
+
+    async startGoogle() {
+      return '/sign-in/google';
+    },
+
+    sampleGoogleAnswers: [
+      { label: 'A returning provider', hash: '#code=returning' },
+      { label: 'A new provider', hash: '#code=new' },
+      { label: 'A new provider whose email has an account', hash: '#code=email-in-use' },
+      { label: 'The provider cancels', hash: '#error=GOOGLE_SIGN_IN_CANCELLED' },
+      { label: 'The provider takes too long', hash: '#code=expired' },
+      { label: 'Google can’t confirm the account', hash: '#error=GOOGLE_SIGN_IN_FAILED' },
+      { label: 'Google is unavailable', hash: '#error=GOOGLE_SIGN_IN_UNAVAILABLE' },
+    ],
+
+    async exchangeGoogleCode(code) {
+      if (code === 'returning' || (code === 'new' && newGoogleProviderRegistered)) return issueTokens();
+      if (code === 'email-in-use') {
+        throw new AccountError(409, 'An account already uses this email. Sign in the way you registered.', [],
+          'GOOGLE_EMAIL_IN_USE');
+      }
+      if (code !== 'new') throw googleExpired();
+      const registrationToken = crypto.randomUUID();
+      googleForms.set(registrationToken, now() + GOOGLE_FORM_LIFETIME);
+      return { registrationToken, email: NEW_GOOGLE_EMAIL };
+    },
+
+    async registerWithGoogle(registrationToken, details) {
+      const fieldErrors = Object.entries(validateDetails(details)).map(([field, message]) => ({ field, message }));
+      if (fieldErrors.length) throw new AccountError(400, 'Check the highlighted fields.', fieldErrors);
+      if ((googleForms.get(registrationToken) ?? 0) <= now()) throw googleExpired();
+      newGoogleProviderRegistered = true;
       return issueTokens();
     },
 

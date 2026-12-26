@@ -1,15 +1,22 @@
 import { getPasswordRules } from '../../components/common/PasswordRule.rules';
 
-export const emptyRegistration = {
+/** What every provider fills in. With Google that is all: the email comes from Google and there is no password. */
+export const emptyDetails = {
   companyName: '',
   address: '',
   countryOfResidence: '',
-  email: '',
   phone: '',
+};
+
+export const emptyRegistration = {
+  ...emptyDetails,
+  email: '',
   password: '',
   confirmPassword: '',
 };
 
+export type BusinessDetails = typeof emptyDetails;
+export type DetailErrors = Partial<Record<keyof BusinessDetails, string>>;
 export type RegistrationForm = typeof emptyRegistration;
 export type RegistrationField = keyof RegistrationForm;
 export type RegistrationErrors = Partial<Record<RegistrationField, string>>;
@@ -61,22 +68,18 @@ function isPhone(phone: string): boolean {
   return code !== undefined && /^\d{1,12}$/.test(phone.slice(code.length));
 }
 
-export function validateRegistration(form: RegistrationForm): RegistrationErrors {
-  const errors: RegistrationErrors = {};
-  const company = form.companyName.trim();
-  const address = form.address.trim();
-  const email = form.email.trim();
-  const phone = normalizePhone(form.phone, form.countryOfResidence);
+export function validateDetails(details: BusinessDetails): DetailErrors {
+  const errors: DetailErrors = {};
+  const company = details.companyName.trim();
+  const address = details.address.trim();
+  const phone = normalizePhone(details.phone, details.countryOfResidence);
 
   if (!company || company.length > 255) errors.companyName = 'Enter a company name of up to 255 characters.';
   if (!address || address.length > 1000) errors.address = 'Enter an address of up to 1,000 characters.';
-  if (!residenceCountries.some(({ value }) => value === form.countryOfResidence)) {
+  if (!residenceCountries.some(({ value }) => value === details.countryOfResidence)) {
     errors.countryOfResidence = 'Choose your country of residence.';
   }
-  if (email.length > 254 || !/^[a-z0-9_-]+@[a-z0-9_-]+(?:\.[a-z0-9_-]+)+$/i.test(email)) {
-    errors.email = 'Enter a valid email address.';
-  }
-  const localPhone = LOCAL_PHONES[form.countryOfResidence];
+  const localPhone = LOCAL_PHONES[details.countryOfResidence];
   // Before a country is chosen, a local number of any of them may still be right; the country error is enough.
   const awaitsCountry = !localPhone && phoneCountry(phone) !== undefined;
   if (!isPhone(phone) && !awaitsCountry) {
@@ -84,12 +87,26 @@ export function validateRegistration(form: RegistrationForm): RegistrationErrors
       ? `Enter the full number, like ${localPhone.example}, or start with the country code, like +84.`
       : 'Start with the country code, then up to 12 digits, like +84 905 123 456.';
   }
+  return errors;
+}
+
+export function validateRegistration(form: RegistrationForm): RegistrationErrors {
+  const errors: RegistrationErrors = validateDetails(form);
+  const email = form.email.trim();
+
+  if (email.length > 254 || !/^[a-z0-9_-]+@[a-z0-9_-]+(?:\.[a-z0-9_-]+)+$/i.test(email)) {
+    errors.email = 'Enter a valid email address.';
+  }
   if (form.password.length > 256 || getPasswordRules(form.password).some(({ met }) => !met)) {
     errors.password = 'Meet the password requirements.';
   }
   if (!form.confirmPassword) errors.confirmPassword = 'Repeat the password.';
   else if (form.confirmPassword !== form.password) errors.confirmPassword = 'The two passwords don’t match.';
   return errors;
+}
+
+export function isDetailField(field: string): field is keyof BusinessDetails {
+  return Object.hasOwn(emptyDetails, field);
 }
 
 export function isRegistrationField(field: string): field is RegistrationField {
