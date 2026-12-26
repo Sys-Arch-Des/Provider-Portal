@@ -123,7 +123,7 @@ class CancelBookingTest extends BookingDatabasesTestSupport {
 
     @Test
     void aFreeBookingIsCancelledWithoutAMoneyReturn() throws Exception {
-        shard.update("UPDATE payment SET gateway_amount = 0");
+        shard.update("UPDATE payment SET base_amount = 0, gateway_amount = 0");
 
         assertThat(cancel(seeded.provider(), seeded.booking(), "Closed").status()).isEqualTo(200);
 
@@ -134,9 +134,10 @@ class CancelBookingTest extends BookingDatabasesTestSupport {
     }
 
     /** Better no cancellation than one where nobody returns the money. */
-    @Test
-    void aPaymentThatCannotBeReturnedStopsTheCancel() throws Exception {
-        shard.update("UPDATE payment SET status = 'UNKNOWN_REQUIRES_RECONCILIATION'");
+    @ParameterizedTest
+    @ValueSource(strings = {"status = 'UNKNOWN_REQUIRES_RECONCILIATION'", "gateway_amount = 0"})
+    void aPaymentThatCannotBeReturnedStopsTheCancel(String payment) throws Exception {
+        shard.update("UPDATE payment SET " + payment);
 
         assertThat(cancel(seeded.provider(), seeded.booking(), "Closed").status()).isEqualTo(503);
         assertUnchanged("PENDING");
@@ -229,9 +230,10 @@ class CancelBookingTest extends BookingDatabasesTestSupport {
         assertUnchanged("PENDING");
     }
 
+    /** An emoji is one character, although Java stores it as two. */
     @Test
     void aReasonOf500CharactersIsAccepted() throws Exception {
-        assertThat(cancel(seeded.provider(), seeded.booking(), "x".repeat(500)).status()).isEqualTo(200);
+        assertThat(cancel(seeded.provider(), seeded.booking(), "x".repeat(499) + "\uD83D\uDE00").status()).isEqualTo(200);
     }
 
     @ParameterizedTest

@@ -146,6 +146,45 @@ class CustomerCancellationTest extends BookingDatabasesTestSupport {
         assertUnchanged();
     }
 
+    /** CP counts an emoji as one character. It resends a refused reason for ever, so the limits must be the same. */
+    @Test
+    void aReasonOf500CharactersWithAnEmojiIsAccepted() throws Exception {
+        String reason = "x".repeat(499) + "\uD83D\uDE00";
+        assertThat(send(request().put("reason", reason)).has("data")).isTrue();
+        assertThat(shard.queryForObject("SELECT cancellation_reason FROM booking", String.class)).isEqualTo(reason);
+    }
+
+    @Test
+    void escrowMoneyThatCpStillHoldsIsRefunded() throws Exception {
+        shard.update("UPDATE payment SET status = 'CAPTURED_HELD'");
+
+        assertThat(send(request()).at("/data/payment/status").asText()).isEqualTo("CAPTURED_HELD");
+        assertThat(shard.queryForMap("SELECT type, reason_code FROM payment_operation"))
+                .isEqualTo(Map.of("type", "REFUND", "reason_code", "CUSTOMER_CANCELLED"));
+    }
+
+    @RepeatedTest(5)
+    void theCustomerAndTheReceptionistAtTheSameTimeCancelOnce() throws Exception {
+        var codec = new EnvelopeCodec();
+        var outcomes = new BookingOutcomes(DATABASES_UNDER_TEST, codec);
+        var receptionist = new ReceptionistBookingService(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST),
+                outcomes, new BookingCancellation(new MoneyReturn(codec), outcomes));
+        List<String> results = together(() -> send(request()).at("/data/bookingStatus").asText(), () -> {
+            try {
+                return receptionist.cancel(seeded.provider(), seeded.booking(), "Closed").bookingStatus();
+            } catch (BookingRefused refusal) {
+                assertThat(refusal.code()).isEqualTo("BOOKING_NOT_CANCELLABLE");
+                return "";
+            }
+        });
+
+        assertThat(results).containsExactlyInAnyOrder(status(seeded), "");
+        assertThat(count("booking_status_history WHERE version = 2")).isOne();
+        assertThat(count("payment_operation")).isOne();
+        assertThat(count("outbox_event")).isEqualTo(2);
+        assertThat(count("room_inventory_day WHERE reserved_quantity = 0")).isEqualTo(2);
+    }
+
     @Test
     void aReasonThatCannotBeStoredIsInvalid() throws Exception {
         for (var invalid : List.of(request().put("reason", "x".repeat(501)), request().put("reason", "a\0b"),

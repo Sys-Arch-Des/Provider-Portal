@@ -50,8 +50,7 @@ class ReceptionistBookingService implements ReceptionistBookingApi {
     @Override
     public BookingChange cancel(UUID providerId, UUID bookingId, String reason) {
         String text = reason == null ? "" : reason.strip();
-        // PostgreSQL cannot store NUL.
-        if (text.isEmpty() || text.length() > BookingCancellation.MAX_REASON_LENGTH || text.indexOf('\0') >= 0) {
+        if (text.isEmpty() || !BookingCancellation.fits(text, BookingCancellation.MAX_REASON_LENGTH)) {
             throw BookingRefused.invalidReason(BookingCancellation.MAX_REASON_LENGTH);
         }
         ShardId id = shardOf(bookingId);

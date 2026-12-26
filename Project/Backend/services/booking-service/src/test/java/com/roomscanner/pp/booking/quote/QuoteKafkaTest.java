@@ -378,6 +378,9 @@ class QuoteKafkaTest extends BookingDatabasesTestSupport {
         assertThat(first.envelope().at("/payload/data/payment/returnPayoutStatus").asText()).isEqualTo("PENDING");
         assertThat(answerTo("cancel-1", 2, Duration.ofSeconds(10)).envelope().path("payload"))
                 .isEqualTo(first.envelope().path("payload"));
+        pay(quote, "o-cancel", 2, "c-standard"); // a late PP-04 resend must not book it again
+        assertThat(decision("o-cancel", 2).envelope().at("/payload/data/bookingStatus").asText())
+                .isEqualTo("CANCELLED_BY_CUSTOMER");
         assertThat(shard.queryForList("SELECT reserved_quantity FROM room_inventory_day", Integer.class)).containsExactly(0, 0);
     }
 

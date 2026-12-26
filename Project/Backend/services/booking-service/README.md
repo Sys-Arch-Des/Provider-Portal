@@ -187,8 +187,8 @@ Tests: `CustomerCancellationTest` and, over real Kafka, `QuoteKafkaTest.aCustome
 |---|---|
 | `SUCCEEDED` (pay-now) | `RETURN_PAYOUT`: the provider's account sends it back. CP-01 then says `returnPayoutStatus: PENDING` |
 | `CAPTURED_HELD` (escrow) | `REFUND`: CP still holds the money |
-| Amount 0 | None |
-| Anything else | The cancel fails with `503` and nothing changes |
+| A free booking (price and paid amount 0) | None |
+| Anything else, also a price without a paid amount | The cancel fails with `503` and nothing changes |
 
 - **Amount:** `gateway_amount` in `gateway_currency`, what the customer really paid. CP refuses any other currency than that of the capture.
 - **One return per booking:** the idempotency key is `pp-booking-<bookingId>-return-v1`, and it is unique.

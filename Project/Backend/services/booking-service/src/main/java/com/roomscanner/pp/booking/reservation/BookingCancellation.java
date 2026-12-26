@@ -20,6 +20,11 @@ class BookingCancellation {
 
     static final int MAX_REASON_LENGTH = 500;
 
+    /** Characters as CP counts them: an emoji is one, not two. PostgreSQL cannot store NUL. */
+    static boolean fits(String text, int limit) {
+        return text.codePointCount(0, text.length()) <= limit && text.indexOf('\0') < 0;
+    }
+
     enum Canceller {
         RECEPTIONIST("CANCELLED_BY_PROVIDER", "PROVIDER_CANCELLED"),
         CUSTOMER("CANCELLED_BY_CUSTOMER", "CUSTOMER_CANCELLED");

@@ -46,7 +46,7 @@ class MoneyReturn {
                 SELECT p.*, b.provider_id FROM payment p JOIN booking b USING (booking_id)
                 WHERE p.booking_id = ? FOR UPDATE OF p
                 """, (row, index) -> request(row, operationId, reasonCode), bookingId);
-        if (request.amount().amount() == 0) {
+        if (request == null) {
             return;
         }
         shard.update("""
@@ -61,7 +61,14 @@ class MoneyReturn {
                 MessageEnvelope.request(pp09.requestType(), request.operationId(), request));
     }
 
+    /** Null when the booking was free. */
     private static Request request(ResultSet row, UUID operationId, String reasonCode) throws SQLException {
+        if (row.getLong("gateway_amount") == 0) {
+            if (row.getLong("base_amount") == 0) {
+                return null;
+            }
+            throw new DataIntegrityViolationException("A booking with a price has no paid amount to return");
+        }
         String operation = operation(row.getString("status"));
         return new Request(operationId.toString(), "pp-booking-" + row.getString("booking_id") + "-return-v1",
                 row.getString("order_id"), row.getString("booking_id"), row.getString("cp_payment_id"),

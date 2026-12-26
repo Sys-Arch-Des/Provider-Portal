@@ -125,11 +125,10 @@ class CustomerCancellation {
         return Reply.failed(refusal.code(), refusal.getMessage(), false);
     }
 
-    /** NUL is refused because PostgreSQL cannot store it. */
     private static String text(JsonNode payload, String field, int limit) {
         JsonNode value = payload.path(field);
         String text = value.isTextual() ? value.textValue() : "";
-        if (text.isBlank() || text.length() > limit || text.indexOf('\0') >= 0) {
+        if (text.isBlank() || !BookingCancellation.fits(text, limit)) {
             throw new IllegalArgumentException("Invalid PP-05 field " + field);
         }
         return text;
@@ -141,7 +140,7 @@ class CustomerCancellation {
             return null;
         }
         String text = value.isTextual() ? value.textValue().strip() : null;
-        if (text == null || text.length() > BookingCancellation.MAX_REASON_LENGTH || text.indexOf('\0') >= 0) {
+        if (text == null || !BookingCancellation.fits(text, BookingCancellation.MAX_REASON_LENGTH)) {
             throw new IllegalArgumentException("Invalid PP-05 field reason");
         }
         return text.isEmpty() ? null : text;
