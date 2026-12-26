@@ -1,15 +1,8 @@
 package com.roomscanner.pp.booking.reservation;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.HexFormat;
-import java.util.Objects;
 import java.util.UUID;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import com.roomscanner.pp.messaging.EnvelopeCodec;
 import com.roomscanner.pp.messaging.KafkaOperations;
@@ -31,16 +24,9 @@ class MoneyReturn {
 
         /** All fields: CP refuses a resend with the same key and any other content. */
         String hash() {
-            String fields = Stream.of(operationId, idempotencyKey, orderId, bookingId, cpPaymentId, paymentProvider,
-                            operation, sourceAccountOwner, providerId, originalCaptureReference, amount.amount(),
-                            amount.currency(), reasonCode)
-                    .map(field -> Objects.toString(field, "")).collect(Collectors.joining("\0"));
-            try {
-                return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                        .digest(fields.getBytes(StandardCharsets.UTF_8)));
-            } catch (NoSuchAlgorithmException unavailable) {
-                throw new IllegalStateException(unavailable);
-            }
+            return RequestHash.of(operationId, idempotencyKey, orderId, bookingId, cpPaymentId, paymentProvider,
+                    operation, sourceAccountOwner, providerId, originalCaptureReference, amount.amount(),
+                    amount.currency(), reasonCode);
         }
     }
 

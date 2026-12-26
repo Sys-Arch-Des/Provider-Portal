@@ -18,6 +18,8 @@ import org.springframework.stereotype.Component;
 @Component
 class BookingCancellation {
 
+    static final int MAX_REASON_LENGTH = 500;
+
     enum Canceller {
         RECEPTIONIST("CANCELLED_BY_PROVIDER", "PROVIDER_CANCELLED"),
         CUSTOMER("CANCELLED_BY_CUSTOMER", "CUSTOMER_CANCELLED");

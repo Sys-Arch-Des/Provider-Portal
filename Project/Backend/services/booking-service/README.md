@@ -160,6 +160,25 @@ Tests: `ApproveBookingTest` (every answer, two instances, rollback).
 - **Cutoff:** until the check-in day starts in the property's time zone. This is our proposal for contract D18, which is still open with CP.
 - **Cancel and approve at once** wait for each other on the booking row. A cancelled booking can never be approved.
 
+### The customer cancels (PP-05)
+
+CP sends `booking.cancel.request` (`cancellationId`, `platformId`, `bookingId`, `customerId`, `reason` or null) on `rs.pp.booking.request`. `CustomerCancellation` does the same as the receptionist's cancel, but the booking becomes `CANCELLED_BY_CUSTOMER`. The answer has `bookingId`, `reservationVersion`, `bookingStatus` and `payment`.
+
+| Error | When |
+|---|---|
+| `BOOKING_NOT_FOUND` | No such booking on this platform |
+| `NOT_BOOKING_OWNER` | It belongs to another customer |
+| `BOOKING_NOT_CANCELLABLE` | Already cancelled or completed, or the check-in day has started |
+| `IDEMPOTENCY_CONFLICT` | This `cancellationId` already cancelled a booking, with other content |
+| `VALIDATION_ERROR` | An identifier is missing or too long, or the reason has more than 500 characters |
+| `TEMPORARILY_UNAVAILABLE` | A database does not answer or its data is incomplete. Nothing changed; CP asks again |
+
+- **A resend gets the first answer.** It is stored in `cancellation_command`, in the transaction of the cancel. Two attempts at once wait for each other.
+- **Refusals are not stored:** a booking that cannot be cancelled now never can be later, so a resend is refused again.
+- **`cancellation_command` is per shard,** so a `cancellationId` used again for a booking on the other shard is not seen as a conflict. CP makes a new UUID for each cancellation.
+
+Tests: `CustomerCancellationTest` and, over real Kafka, `QuoteKafkaTest.aCustomerCancelsTheirPaidBookingAndEveryAttemptGetsTheSameAnswer`.
+
 ### The money return (PP-09)
 
 `MoneyReturn` stores one row in `payment_operation` (`PENDING`) and one `payment.operation.request` in the outbox, for `rs.cp.payment.command.request`. PP decides that the money goes back; CP moves it.

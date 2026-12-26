@@ -18,8 +18,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 class ReceptionistBookingService implements ReceptionistBookingApi {
 
-    private static final int MAX_REASON_LENGTH = 500;
-
     private record Current(UUID providerId, String status, String paymentStatus) {}
 
     private final BookingDatabases databases;
@@ -52,8 +50,9 @@ class ReceptionistBookingService implements ReceptionistBookingApi {
     @Override
     public BookingChange cancel(UUID providerId, UUID bookingId, String reason) {
         String text = reason == null ? "" : reason.strip();
-        if (text.isEmpty() || text.length() > MAX_REASON_LENGTH || text.indexOf('\0') >= 0) { // PostgreSQL has no NUL
-            throw BookingRefused.invalidReason(MAX_REASON_LENGTH);
+        // PostgreSQL cannot store NUL.
+        if (text.isEmpty() || text.length() > BookingCancellation.MAX_REASON_LENGTH || text.indexOf('\0') >= 0) {
+            throw BookingRefused.invalidReason(BookingCancellation.MAX_REASON_LENGTH);
         }
         ShardId id = shardOf(bookingId);
         JdbcTemplate shard = databases.shard(id);

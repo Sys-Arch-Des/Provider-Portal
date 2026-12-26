@@ -2,7 +2,7 @@ package com.roomscanner.pp.booking.reservation;
 
 import org.springframework.http.HttpStatus;
 
-/** The receptionist's action is not allowed. Nothing was changed. */
+/** The receptionist's or customer's action is not allowed. Nothing was changed. */
 class BookingRefused extends RuntimeException {
 
     private final HttpStatus status;
@@ -17,6 +17,11 @@ class BookingRefused extends RuntimeException {
     /** Also for another provider's booking, so nobody can find out which bookings exist. */
     static BookingRefused notFound() {
         return new BookingRefused(HttpStatus.NOT_FOUND, "BOOKING_NOT_FOUND", "The booking does not exist.");
+    }
+
+    /** For PP-05 only. CP asks for this code, and the platform already knows its own booking. */
+    static BookingRefused notOwner() {
+        return new BookingRefused(HttpStatus.FORBIDDEN, "NOT_BOOKING_OWNER", "The booking belongs to another customer.");
     }
 
     static BookingRefused notPending(String bookingStatus) {
