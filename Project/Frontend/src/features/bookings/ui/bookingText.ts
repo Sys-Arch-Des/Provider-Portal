@@ -3,7 +3,7 @@ import { formatMoney, type Money } from '../../../utils/money';
 import type { ToastInput } from '../../../components/headless/useToastQueue';
 import type { ConfirmOptions } from '../../../components/headless/useConfirmDialog';
 import type { ActionOutcome } from '../headless/useBookingActions';
-import type { BookingListItem, BookingTab } from '../types';
+import { BOOKING_TABS, tabOf, type BookingListItem, type BookingTab } from '../types';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -134,6 +134,13 @@ export function cancelToast(booking: BookingListItem, outcome: ActionOutcome): T
   }
 }
 
+/** After a cancel that worked, when the booking could not be read again. */
+export const MONEY_RETURN_NOT_LOADED: ToastInput = {
+  message: 'We couldn’t load the money return. Reload the page to see it.',
+  tone: 'info',
+  durationMs: 0,
+};
+
 /** The message after Confirm or Decline. One that says the booking changed stays until it is closed, as in Figma. */
 export function outcomeToast(action: 'confirm' | 'decline', booking: BookingListItem, outcome: ActionOutcome): ToastInput {
   const name = booking.customerName?.trim() || 'the guest';
@@ -164,6 +171,24 @@ export function outcomeToast(action: 'confirm' | 'decline', booking: BookingList
       return changed('it was already confirmed.');
     default:
       return changed('it is not a new request any more.');
+  }
+}
+
+/** The message after Archive or Unarchive. */
+export function archiveToast(action: 'archive' | 'unarchive', booking: BookingListItem, outcome: ActionOutcome): ToastInput {
+  const theBooking = `the booking of ${booking.customerName?.trim() || 'the guest'}`;
+  switch (outcome.kind) {
+    case 'done': {
+      if (action === 'archive') return { message: 'Booking archived. Nothing changes for the guest or the money.', tone: 'ok' };
+      const tab = tabOf({ ...booking, archivedAt: null });
+      return { message: `Booking unarchived. It’s back in ${BOOKING_TABS.find((t) => t.value === tab)?.label}.`, tone: 'ok' };
+    }
+    case 'failed':
+      return { message: `We couldn’t ${action} ${theBooking}. Please try again.`, tone: 'danger' };
+    case 'unknown':
+      return { message: `We can’t tell if ${theBooking} was ${action}d. Reload the page to check.`, tone: 'danger', durationMs: 0 };
+    case 'changed':
+      return { message: `We couldn’t ${action} ${theBooking}, because it just changed.`, tone: 'info', durationMs: 0 };
   }
 }
 

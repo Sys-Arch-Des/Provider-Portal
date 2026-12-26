@@ -1,7 +1,7 @@
 // One booking (SRS 2.6; Figma "2.6 Booking detail" 9:1006, phone 67:1360): the stay, the price and the payment history,
-// and Cancel for a confirmed booking (dialog 9:1102, phone 67:1438).
+// Cancel for a confirmed booking (dialog 9:1102, phone 67:1438), and Archive for one that is over (60:1847).
 import { useRef, type RefObject } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { Button } from '../../../components/common/Button';
 import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
 import { PageHeading } from '../../../components/common/PageHeading';
@@ -11,9 +11,9 @@ import { useConfirmDialog } from '../../../components/headless/useConfirmDialog'
 import { formatMoney } from '../../../utils/money';
 import { useBookingActions } from '../headless/useBookingActions';
 import { useBooking } from '../hooks/useBooking';
-import type { BookingDetail } from '../types';
-import { BACK_LABEL, bookingNumber, canCancel, momentText, paymentSteps, priceText, reviewText, roomsText, stayDate, statusOf } from './bookingDetailText';
-import { cancelDialog, cancelToast, guestName, guestsText } from './bookingText';
+import { tabOf, type BookingDetail } from '../types';
+import { BACK_LABEL, bookingNumber, canArchive, canCancel, momentText, paymentNotice, paymentSteps, priceText, reviewText, roomsText, stayDate, statusOf } from './bookingDetailText';
+import { MONEY_RETURN_NOT_LOADED, archiveToast, cancelDialog, cancelToast, guestName, guestsText } from './bookingText';
 import '../../../components/common/ui.css';
 import './booking-detail.css';
 
@@ -24,10 +24,11 @@ export function BookingDetailPage({ now }: { now?: Date }) {
 }
 
 function BookingView({ bookingId, now }: { bookingId: string; now: Date }) {
-  const { state, tab, retry, apply, refresh } = useBooking(bookingId);
-  const { busyIds, cancel } = useBookingActions({ apply, refresh });
+  const { state, tab, showInList, retry, apply, refresh } = useBooking(bookingId);
+  const { busyIds, cancel, archive, unarchive } = useBookingActions({ apply, refresh });
   const dialog = useConfirmDialog();
   const toast = useToast();
+  const navigate = useNavigate();
   const page = useRef<HTMLElement>(null);
   const guest = useRef<HTMLHeadingElement>(null);
 
@@ -42,6 +43,22 @@ function BookingView({ bookingId, now }: { bookingId: string; now: Date }) {
     const gone = outcome.kind === 'changed' && !outcome.booking;
     if (gone) page.current?.focus();
     else if (outcome.kind === 'done' || outcome.kind === 'changed') guest.current?.focus();
+    // The answer has only the new status; the time and the money return come with the booking itself.
+    if (outcome.kind === 'done' && !(await refresh()) && page.current) toast.show(MONEY_RETURN_NOT_LOADED);
+  };
+
+  // Archive and Unarchive open the list on the tab the booking is in now.
+  const onArchive = async (booking: BookingDetail) => {
+    const action = booking.archivedAt ? 'unarchive' : 'archive';
+    const outcome = await (booking.archivedAt ? unarchive(booking) : archive(booking));
+    if (!outcome) return;
+    toast.show(archiveToast(action, booking, outcome));
+    // No page any more: the provider has moved on, so leave them where they are.
+    if (!page.current) return;
+    if (outcome.kind === 'done') {
+      showInList(action === 'archive' ? 'archived' : tabOf({ ...booking, archivedAt: null }), booking.branchId);
+      void navigate('/bookings');
+    } else if (outcome.kind === 'changed') page.current.focus();
   };
 
   return (
@@ -67,6 +84,7 @@ function BookingView({ bookingId, now }: { bookingId: string; now: Date }) {
           guestRef={guest}
           busy={busyIds.has(state.booking.bookingId)}
           onCancel={() => void onCancel(state.booking)}
+          onArchive={() => void onArchive(state.booking)}
         />
       )}
       <ConfirmDialog dialog={dialog} />
@@ -80,12 +98,13 @@ interface DetailProps {
   guestRef: RefObject<HTMLHeadingElement | null>;
   busy: boolean;
   onCancel: () => void;
+  onArchive: () => void;
 }
 
-function Detail({ booking, now, guestRef, busy, onCancel }: DetailProps) {
+function Detail({ booking, now, guestRef, busy, onCancel, onArchive }: DetailProps) {
   const status = statusOf(booking, now);
   const review = reviewText(booking);
-  const active = booking.bookingStatus === 'PENDING' || booking.bookingStatus === 'APPROVED';
+  const notice = paymentNotice(booking);
 
   return (
     <div className="bd-detail">
@@ -103,6 +122,13 @@ function Detail({ booking, now, guestRef, busy, onCancel }: DetailProps) {
           {/* aria-disabled instead of disabled, so focus stays on the button while it works. */}
           <Button className="bd-cancel" aria-disabled={busy || undefined} onClick={busy ? undefined : onCancel}>
             Cancel booking
+          </Button>
+        </div>
+      )}
+      {(booking.archivedAt || canArchive(booking)) && (
+        <div className="bd-action">
+          <Button aria-disabled={busy || undefined} onClick={busy ? undefined : onArchive}>
+            {booking.archivedAt ? 'Unarchive' : 'Archive'}
           </Button>
         </div>
       )}
@@ -131,21 +157,21 @@ function Detail({ booking, now, guestRef, busy, onCancel }: DetailProps) {
           <h2 id="bd-payment-title" className="bd-payment__title">Payment</h2>
           <ol className="bd-steps">
             {paymentSteps(booking).map((step) => (
-              <li key={step.title} className="bd-step">
+              <li key={step.title} className={`bd-step bd-step--${step.state}`}>
                 <span className="bd-step__dot" aria-hidden="true" />
                 <div className="bd-step__text">
                   <p className="bd-step__title">{step.title}</p>
                   <p className="bd-step__note">{step.text}</p>
                 </div>
-                <time className="bd-step__time" dateTime={step.at}>{momentText(step.at, booking.propertyTimeZone)}</time>
+                {step.at ? (
+                  <time className="bd-step__time" dateTime={step.at}>{momentText(step.at, booking.propertyTimeZone)}</time>
+                ) : (
+                  <span className="bd-step__time">pending</span>
+                )}
               </li>
             ))}
           </ol>
-          {active && (
-            <p className="bd-notice">
-              If this stay is cancelled, the guest’s money goes back as a separate transfer from your property’s account. You’ll see that transfer here.
-            </p>
-          )}
+          {notice && <p className={`bd-notice bd-notice--${notice.tone}`}>{notice.text}</p>}
         </section>
       </div>
     </div>
