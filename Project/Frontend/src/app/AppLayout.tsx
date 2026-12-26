@@ -2,18 +2,19 @@
 import { Outlet, ScrollRestoration } from 'react-router';
 import { PortalHeader } from '../components/common/PortalHeader';
 import { MobileTabBar } from '../components/common/MobileTabBar';
+import { AccountNameProvider, useAccountName } from '../features/profile';
 import { NAV_ITEMS, TAB_ITEMS } from './navigation';
 import '../components/common/ui.css';
 
-// Until 2.2 Login provides the session, the property name is fixed.
-const PROPERTY_NAME = 'Lotus Riverside Hotel';
-
 export function AppLayout() {
+  const { name, showName } = useAccountName();
   return (
     <div className="ui-shell">
-      <PortalHeader propertyName={PROPERTY_NAME} items={NAV_ITEMS} />
+      <PortalHeader accountName={name} items={NAV_ITEMS} />
       <main className="ui-shell__main">
-        <Outlet />
+        <AccountNameProvider onChange={showName}>
+          <Outlet />
+        </AccountNameProvider>
       </main>
       <MobileTabBar items={TAB_ITEMS} />
       <ScrollRestoration />

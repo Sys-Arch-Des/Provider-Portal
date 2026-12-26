@@ -9,11 +9,12 @@ export interface NavItem {
 }
 
 export interface PortalHeaderProps {
-  propertyName: string;
+  /** Null while it is not known. */
+  accountName: string | null;
   items: NavItem[];
 }
 
-export function PortalHeader({ propertyName, items }: PortalHeaderProps) {
+export function PortalHeader({ accountName, items }: PortalHeaderProps) {
   const { pathname } = useLocation();
   const headerRef = useRef<HTMLElement>(null);
   const navRef = useRef<HTMLElement>(null);
@@ -62,7 +63,7 @@ export function PortalHeader({ propertyName, items }: PortalHeaderProps) {
           </NavLink>
         ))}
       </nav>
-      <span className="ui-header__property">{propertyName}</span>
+      <span className="ui-header__property" title={accountName ?? undefined}>{accountName}</span>
       <button
         type="button"
         ref={toggleRef}
