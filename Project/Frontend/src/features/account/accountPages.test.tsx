@@ -5,17 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { routes } from '../../app/routes';
 import { AccountError, type AccountService, type RegistrationResult } from './services/accountService';
 import { createMockAccountService } from './services/accountService.mock';
-import { validForm, withService } from './testing';
+import { stubService, validForm, withService } from './testing';
 
 const LINK = '/activate?accountId=provider-1&version=1&token=secret';
-
-function stubService() {
-  return {
-    register: vi.fn<AccountService['register']>(),
-    activate: vi.fn<AccountService['activate']>(),
-    resend: vi.fn<AccountService['resend']>(),
-  };
-}
 
 function renderAt(path: string, service: AccountService) {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
@@ -39,7 +31,7 @@ async function register() {
 }
 
 describe('account pages with the mock', () => {
-  it('registers and activates through the normal routes, then shows the sign-in layout', async () => {
+  it('registers and activates through the normal routes, then shows the sign-in page', async () => {
     const router = renderAt('/register', createMockAccountService());
 
     await register();
@@ -52,7 +44,6 @@ describe('account pages with the mock', () => {
 
     expect(router.state.location.pathname).toBe('/sign-in');
     expect(await heading('Sign in to your property')).toBeTruthy();
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Sign in' }).disabled).toBe(true);
     expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull();
   });
 });

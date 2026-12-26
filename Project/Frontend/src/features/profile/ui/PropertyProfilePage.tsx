@@ -1,6 +1,6 @@
 // Page for SRS 2.3 "Property profile". Composes the headless hooks with the
 // presentational pieces; it has no backend calls of its own (FE-L02).
-import { useCallback } from 'react';
+import { useCallback, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Button } from '../../../components/common/Button';
 import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
@@ -24,10 +24,11 @@ const DEFAULT_LINKS: ProfilePageLinks = { passwordAndSignIn: '/profile/password'
 
 export interface PropertyProfilePageProps {
   links?: ProfilePageLinks;
-  onSignOut?: () => void;
+  /** The account feature's "Sign out" button, passed in by the page. */
+  signOut?: ReactNode;
 }
 
-export function PropertyProfilePage({ links = DEFAULT_LINKS, onSignOut }: PropertyProfilePageProps) {
+export function PropertyProfilePage({ links = DEFAULT_LINKS, signOut }: PropertyProfilePageProps) {
   const editor = useProfileEditor();
   const { profile, values, applyServerProfile } = editor;
   const moveDialog = useConfirmDialog();
@@ -149,9 +150,7 @@ export function PropertyProfilePage({ links = DEFAULT_LINKS, onSignOut }: Proper
             ) : (
               <Link to={links.passwordAndSignIn}>Password and sign-in</Link>
             )}
-            <Button variant="link" onClick={onSignOut}>
-              Sign out
-            </Button>
+            {signOut}
           </div>
         </div>
       </form>

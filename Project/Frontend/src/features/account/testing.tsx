@@ -1,8 +1,12 @@
 // Shared by the account tests.
 import type { ReactNode } from 'react';
+import { vi } from 'vitest';
+import { SessionStore } from '../../services/http/sessionStore';
+import { createProviderSession } from './providerSession';
 import { ToastProvider } from '../../components/common/Toast';
 import { AccountServiceProvider } from './services/AccountServiceContext';
 import type { AccountService } from './services/accountService';
+import { ProviderSessionProvider } from './services/ProviderSessionContext';
 import type { RegistrationForm } from './registration';
 
 export const validForm: RegistrationForm = {
@@ -15,8 +19,26 @@ export const validForm: RegistrationForm = {
   confirmPassword: 'Room2026!',
 };
 
+export function stubService() {
+  return {
+    register: vi.fn<AccountService['register']>(),
+    activate: vi.fn<AccountService['activate']>(),
+    resend: vi.fn<AccountService['resend']>(),
+    signOut: vi.fn<AccountService['signOut']>(),
+    signIn: vi.fn<AccountService['signIn']>(),
+    refreshSession: vi.fn<AccountService['refreshSession']>(),
+  };
+}
+
 export function withService(service: AccountService) {
+  const session = createProviderSession(new SessionStore(), service);
   return function Wrapper({ children }: { children: ReactNode }) {
-    return <AccountServiceProvider service={service}><ToastProvider>{children}</ToastProvider></AccountServiceProvider>;
+    return (
+      <AccountServiceProvider service={service}>
+        <ProviderSessionProvider session={session}>
+          <ToastProvider>{children}</ToastProvider>
+        </ProviderSessionProvider>
+      </AccountServiceProvider>
+    );
   };
 }

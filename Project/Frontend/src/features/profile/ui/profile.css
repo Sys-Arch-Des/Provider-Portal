@@ -35,9 +35,9 @@
 }
 .pp-notice--error { border-left-color: var(--pp-danger); }
 
-.pp-actions { display: flex; justify-content: space-between; align-items: center; margin-top: clamp(2rem, 10vh, 8rem); gap: 1rem; flex-wrap: wrap; }
+.pp-actions { display: flex; justify-content: space-between; align-items: baseline; margin-top: clamp(2rem, 10vh, 8rem); gap: 1rem; flex-wrap: wrap; }
 .pp-actions__save { display: flex; gap: var(--pp-space-sm); }
-.pp-actions__account { display: flex; gap: 1rem; align-items: center; }
+.pp-actions__account { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; }
 .pp-actions__account a { color: var(--pp-ink); font-weight: 500; text-underline-offset: 3px; }
 
 .pp-page__side { display: flex; flex-direction: column; gap: 0.9rem; padding-top: 0.4rem; min-width: 0; }

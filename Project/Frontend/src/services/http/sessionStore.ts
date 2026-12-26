@@ -7,25 +7,46 @@ interface ActiveSession extends Session {
   pendingRefresh?: Promise<string | null>;
 }
 
+/** expired: the session ended by itself, not because the provider signed out. */
+export type SessionStatus = 'signed-out' | 'active' | 'expired';
+
 /** Browser memory only. Each sign-in gets a new identity for in-flight requests. */
 export class SessionStore {
   private active: ActiveSession | null = null;
+  private status: SessionStatus = 'signed-out';
+  private readonly listeners = new Set<() => void>();
+
+  getStatus(): SessionStatus {
+    return this.status;
+  }
+
+  /** Calls the listener when a session starts or ends, not when its token is renewed. */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+
+  private change(active: ActiveSession | null, status: SessionStatus): void {
+    this.active = active;
+    this.status = status;
+    this.listeners.forEach((listener) => listener());
+  }
 
   getSession(): Session | null {
     return this.active;
   }
 
   start(accessToken: string): void {
-    this.active = { accessToken };
+    this.change({ accessToken }, 'active');
   }
 
   clear(): void {
-    this.active = null;
+    this.change(null, 'signed-out');
   }
 
   expire(session: Session, accessToken: string, onExpired?: () => void): void {
     if (this.active !== session || session.accessToken !== accessToken) return;
-    this.clear();
+    this.change(null, 'expired');
     onExpired?.();
   }
 

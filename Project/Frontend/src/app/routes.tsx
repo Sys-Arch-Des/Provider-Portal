@@ -1,7 +1,7 @@
 // Route table. Keep portal paths in step with app/navigation.ts.
 import { Navigate, type RouteObject } from 'react-router';
 import { AppLayout } from './AppLayout';
-import { AccountLayout } from '../features/account';
+import { AccountLayout, RequireSession } from '../features/account';
 import { RegisterPage } from '../pages/RegisterPage';
 import { ActivationPage } from '../pages/ActivationPage';
 import { SignInPage } from '../pages/SignInPage';
@@ -31,25 +31,30 @@ export const routes: RouteObject[] = [
     ],
   },
   {
-    element: <AppLayout />,
+    element: <RequireSession />,
     children: [
-      { index: true, element: <Navigate to="/bookings" replace /> },
-      { path: 'bookings', element: <BookingsPage /> },
-      { path: 'guest-view', element: <GuestViewPage /> },
-      { path: 'rooms', element: <RoomsPage /> },
-      { path: 'rooms/new', element: <RoomNewPage /> },
-      { path: 'rooms/properties/new', element: <PropertyNewPage /> },
-      { path: 'rooms/:roomId/edit', element: <RoomEditPage /> },
-      { path: 'rooms/archived/:roomId', element: <ArchivedRoomPage /> },
-      { path: 'search', element: <SearchPage /> },
-      { path: 'reviews', element: <ReviewsPage /> },
-      { path: 'reviews/all', element: <AllReviewsRoute /> },
-      { path: 'promotions', element: <PromotionsPage /> },
-      { path: 'events', element: <EventsPage /> },
-      { path: 'profile', element: <ProfilePage /> },
-      { path: 'profile/password', element: <PasswordSignInPage /> },
-      { path: 'more', element: <MorePage /> },
-      { path: '*', element: <NotFoundPage /> },
+      {
+        element: <AppLayout />,
+        children: [
+          { index: true, element: <Navigate to="/bookings" replace /> },
+          { path: 'bookings', element: <BookingsPage /> },
+          { path: 'guest-view', element: <GuestViewPage /> },
+          { path: 'rooms', element: <RoomsPage /> },
+          { path: 'rooms/new', element: <RoomNewPage /> },
+          { path: 'rooms/properties/new', element: <PropertyNewPage /> },
+          { path: 'rooms/:roomId/edit', element: <RoomEditPage /> },
+          { path: 'rooms/archived/:roomId', element: <ArchivedRoomPage /> },
+          { path: 'search', element: <SearchPage /> },
+          { path: 'reviews', element: <ReviewsPage /> },
+          { path: 'reviews/all', element: <AllReviewsRoute /> },
+          { path: 'promotions', element: <PromotionsPage /> },
+          { path: 'events', element: <EventsPage /> },
+          { path: 'profile', element: <ProfilePage /> },
+          { path: 'profile/password', element: <PasswordSignInPage /> },
+          { path: 'more', element: <MorePage /> },
+          { path: '*', element: <NotFoundPage /> },
+        ],
+      },
     ],
   },
 ];

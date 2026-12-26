@@ -1,0 +1,61 @@
+// Sign-in session (SRS 2.2, M2-34). Both tokens stay in memory, so a page reload asks for sign-in again.
+import { ApiError } from '../../services/http/httpClient';
+import type { SessionStatus, SessionStore } from '../../services/http/sessionStore';
+import type { AccountService, Credentials } from './services/accountService';
+
+export interface ProviderSession {
+  getStatus(): SessionStatus;
+  subscribe(listener: () => void): () => void;
+  signIn(credentials: Credentials): Promise<void>;
+  /** For HttpClient, which shares one call between requests that got a 401 together. */
+  refreshAccessToken(): Promise<string | null>;
+  /**
+   * Ends the session on the server first, then here. Rejects and keeps the session when the server did not confirm it:
+   * the refresh token is needed to try again.
+   */
+  signOut(): Promise<void>;
+}
+
+export function createProviderSession(
+  store: SessionStore,
+  service: Pick<AccountService, 'signIn' | 'refreshSession' | 'signOut'>,
+): ProviderSession {
+  // A new object per sign-in, so a late refresh of an earlier session cannot replace the current token.
+  let current: { refreshToken: string } | null = null;
+  store.subscribe(() => {
+    if (store.getStatus() !== 'active') current = null;
+  });
+
+  return {
+    getStatus: () => store.getStatus(),
+    subscribe: (listener) => store.subscribe(listener),
+
+    async signIn(credentials) {
+      const { accessToken, refreshToken } = await service.signIn(credentials);
+      current = { refreshToken };
+      store.start(accessToken);
+    },
+
+    async signOut() {
+      const session = current;
+      if (session) {
+        try {
+          await service.signOut(session.refreshToken);
+        } catch (error) {
+          // 401: the server has already ended this session. Anything else leaves it open there.
+          if (!(error instanceof ApiError) || error.status !== 401) throw error;
+        }
+      }
+      // A late answer must not end a session that started in the meantime.
+      if (!current || current === session) store.clear();
+    },
+
+    async refreshAccessToken() {
+      const session = current;
+      if (!session) return null;
+      const { accessToken, refreshToken } = await service.refreshSession(session.refreshToken);
+      session.refreshToken = refreshToken;
+      return accessToken;
+    },
+  };
+}
