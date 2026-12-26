@@ -11,6 +11,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -41,6 +42,12 @@ class ApiExceptionHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     ResponseEntity<ErrorResponse> badValue(MethodArgumentTypeMismatchException bad) {
         return answer(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", bad.getName() + " is not valid", false);
+    }
+
+    /** No body, or not JSON. The message stays out: it can quote what was sent. */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    ResponseEntity<ErrorResponse> badBody() {
+        return answer(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "The request body is not valid", false);
     }
 
     @ExceptionHandler({DataAccessException.class, TransactionException.class, ShardUnavailableException.class})

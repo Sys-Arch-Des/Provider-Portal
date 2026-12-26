@@ -1,6 +1,7 @@
 package com.roomscanner.pp.booking.reservation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import java.time.Duration;
@@ -163,9 +164,9 @@ class ApproveBookingTest extends BookingDatabasesTestSupport {
     @ParameterizedTest
     @MethodSource("databaseFailures")
     void aDatabaseFailureAsksTheReceptionistToTryAgain(RuntimeException failure) throws Exception {
-        MockMvc failing = instance((provider, booking) -> {
+        MockMvc failing = instance(mock(ReceptionistBookingApi.class, call -> {
             throw failure;
-        });
+        }));
         Answer answer = approve(failing, seeded.provider(), seeded.booking());
         assertThat(answer.status()).isEqualTo(503);
         assertThat(answer.error()).isEqualTo("TEMPORARILY_UNAVAILABLE");
@@ -190,8 +191,9 @@ class ApproveBookingTest extends BookingDatabasesTestSupport {
     }
 
     private static MockMvc instance() {
-        return instance(new ApprovalService(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST),
-                new BookingOutcomes(DATABASES_UNDER_TEST, new EnvelopeCodec())));
+        var outcomes = new BookingOutcomes(DATABASES_UNDER_TEST, new EnvelopeCodec());
+        return instance(new ReceptionistBookingService(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST),
+                outcomes, new BookingCancellation(outcomes)));
     }
 
     private static MockMvc instance(ReceptionistBookingApi service) {

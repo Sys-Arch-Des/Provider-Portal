@@ -145,6 +145,24 @@ The quote freezes the package, percentage, amounts and currency, so later change
 
 Tests: `ApproveBookingTest` (every answer, two instances, rollback).
 
+## Cancel a booking (#263)
+
+`POST /api/v1/bookings/{bookingId}/cancel` with `{"reason": "..."}`, through the Gateway, for the receptionist. The booking becomes `CANCELLED_BY_PROVIDER` with the next version. Its nights become free, and the history row and the message to CP are stored, in the same transaction (`BookingCancellation`).
+
+| Answer | When |
+|---|---|
+| `200` `{bookingId, bookingStatus, reservationVersion}` | Cancelled now |
+| `400 VALIDATION_ERROR` | No reason, or more than 500 characters |
+| `404 BOOKING_NOT_FOUND` | No such booking, or it belongs to another provider |
+| `409 BOOKING_NOT_CANCELLABLE` | Already cancelled or completed, or the check-in day has started. A repeated cancel ends here |
+| `401 UNAUTHORIZED` / `503 TEMPORARILY_UNAVAILABLE` | As for approve |
+
+- **Cutoff:** until the check-in day starts in the property's time zone. This is our proposal for contract D18, which is still open with CP.
+- **Cancel and approve at once** wait for each other on the booking row. A cancelled booking can never be approved.
+- **Escrow** bookings can be cancelled too, while CP still holds the money.
+
+Tests: `CancelBookingTest` (every answer, two instances, cancel against approve, time zones, rollback).
+
 ## Booking outcomes for CP (CP-01, #145)
 
 After a booking changes, `BookingOutcomes.enqueue` stores its whole current state in the shard's `outbox_event`, in the transaction of the change. A relay per shard (`OutboxConfiguration`) publishes it to `rs.pp.booking.outcome` as `booking.outcome.changed`, with the booking as the key.
