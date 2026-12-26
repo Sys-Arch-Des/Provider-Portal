@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ProfileApiProvider } from '../services/ProfileApiContext';
 import { createMockProfileApi, type MockProfileApi } from '../services/profileApi.mock';
 import type { ProfileApi } from '../services/profileApi';
-import type { Country } from '../types';
+import type { Country, ProfileView } from '../types';
 import { countryName, parsePhone, useProfileEditor, validate, type ProfileFormValues } from './useProfileEditor';
 
 const COUNTRIES: Country[] = [
@@ -25,6 +25,25 @@ function renderEditor(overrides: Partial<ProfileApi> = {}, base: MockProfileApi 
   const api: ProfileApi = { ...base, ...overrides };
   const wrapper = ({ children }: { children: ReactNode }) => <ProfileApiProvider api={api}>{children}</ProfileApiProvider>;
   return { result: renderHook(() => useProfileEditor(), { wrapper }).result, api, base };
+}
+
+/** What GET /profile returns until the provider sets them: registration does not ask for a city, category or logo. */
+const NOT_SET_YET: Pick<ProfileView, 'city' | 'category' | 'logo'> = { city: null, category: null, logo: null };
+
+/** An API whose account has just registered: contact details filled, public profile fields still null. */
+async function newAccountApi() {
+  const base = createMockProfileApi(0);
+  const profile: ProfileView = {
+    ...(await base.getProfile()),
+    companyName: 'Sunrise Company',
+    phoneNumber: '901000301',
+    addressLine: '1 Le Loi',
+    ...NOT_SET_YET,
+  };
+  const updateProfile = vi.fn<ProfileApi['updateProfile']>((patch) =>
+    Promise.resolve({ ...profile, ...patch, version: profile.version + 1 }),
+  );
+  return { getProfile: () => Promise.resolve(profile), updateProfile };
 }
 
 type Editor = ReturnType<typeof renderEditor>['result'];
@@ -258,5 +277,26 @@ describe('useProfileEditor', () => {
     act(() => result.current.discard());
     expect(result.current.isDirty).toBe(false);
     expect(result.current.values?.city).toBe('');
+  });
+
+  it('opens a new account, whose city and category are null, with nothing changed yet', async () => {
+    const { result } = renderEditor(await newAccountApi());
+    await ready(result);
+
+    expect(result.current.values).toMatchObject({ city: '', category: null });
+    expect(result.current.isDirty).toBe(false);
+    expect(result.current.errors).toEqual({});
+  });
+
+  it('saves the first city of a new account, and leaves a category that was not chosen out of the request', async () => {
+    const api = await newAccountApi();
+    const { result } = renderEditor(api);
+    await ready(result);
+
+    act(() => result.current.setField('city', 'Da Nang'));
+    await save(result);
+
+    expect(api.updateProfile.mock.calls[0][0]).toEqual({ city: 'Da Nang' });
+    expect(result.current.notice).toEqual({ kind: 'success', message: 'Changes saved.' });
   });
 });
