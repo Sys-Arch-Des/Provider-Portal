@@ -154,6 +154,10 @@ export function createMockAccountService(now: () => number = () => Date.now()): 
       return result;
     },
 
+    async signOut(refreshToken) {
+      refreshTokens.delete(refreshToken);
+    },
+
     async signIn({ identifier, password }) {
       const name = identifier.trim().toLowerCase();
       const account = [...accounts.values()].find(({ email, phone }) => email === name || phone === name);

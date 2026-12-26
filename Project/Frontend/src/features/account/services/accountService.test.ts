@@ -29,6 +29,7 @@ describe('http account service', () => {
     ['resend', '/api/account/resend-activation', () => httpService().resend(link, 'key-2'), link, 'key-2'],
     ['signIn', '/api/v1/auth/login', () => httpService().signIn(credentials), credentials, null],
     ['refreshSession', '/api/v1/auth/refresh', () => httpService().refreshSession('r-1'), { refreshToken: 'r-1' }, null],
+    ['signOut', '/api/v1/auth/logout', () => httpService().signOut('r-1'), { refreshToken: 'r-1' }, null],
   ])('%s posts JSON without a session', async (_name, path, send, body, key) => {
     const fetch = reply(202, { status: 'ACTIVE' });
 
@@ -103,5 +104,14 @@ describe('mock account service', () => {
 
     expect(second.refreshToken).not.toBe(first.refreshToken);
     await expect(service.refreshSession(first.refreshToken)).rejects.toMatchObject({ status: 401 });
+  });
+
+  it('refuses the refresh token after sign-out', async () => {
+    const service = createMockAccountService();
+    const { refreshToken } = await service.signIn(service.demoAccount!);
+
+    await service.signOut(refreshToken);
+
+    await expect(service.refreshSession(refreshToken)).rejects.toMatchObject({ status: 401 });
   });
 });
