@@ -137,7 +137,8 @@ function cancellationStep(booking: BookingDetail, at: string): PaymentStep {
   const free = booking.quantity > 1 ? 'The rooms are free again.' : 'The room is free again.';
   if (booking.bookingStatus === 'CANCELLED_BY_CUSTOMER') {
     const reason = booking.cancellationReason?.trim();
-    return { title: 'The guest cancelled', text: reason ? `Reason: “${reason}” ${free}` : free, at, state: 'done' };
+    const text = [reason && `Reason: “${reason}”`, !booking.approvedAt && 'Before you could confirm.', free].filter(Boolean).join(' ');
+    return { title: 'The guest cancelled', text, at, state: 'done' };
   }
   return { title: booking.approvedAt ? 'You cancelled' : 'You declined', text: `${free} The guest was told in the RoomScanner app.`, at, state: 'done' };
 }

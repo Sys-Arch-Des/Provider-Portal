@@ -15,6 +15,11 @@ export interface RowActions {
   onUnarchive: () => void;
 }
 
+/** "yesterday" with a small y: it comes after "Archived". */
+function archivedWhen(booking: BookingListItem, now: Date) {
+  return timeAgo(booking.archivedAt ?? booking.receivedAt, now, booking.propertyTimeZone).replace('Yesterday', 'yesterday');
+}
+
 function State({ booking, tab, now }: { booking: BookingListItem; tab: BookingTab; now: Date }) {
   switch (tab) {
     case 'new':
@@ -27,11 +32,8 @@ function State({ booking, tab, now }: { booking: BookingListItem; tab: BookingTa
       );
     case 'checked-out':
       return <Status tone="muted">Checked out</Status>;
-    case 'archived': {
-      const when = timeAgo(booking.archivedAt ?? booking.receivedAt, now, booking.propertyTimeZone);
-      // "Archived yesterday", not "Archived Yesterday": the word is capitalised only at the start of a sentence.
-      return <Status tone="muted">Archived {when === 'Yesterday' ? 'yesterday' : when}</Status>;
-    }
+    case 'archived':
+      return <Status tone="muted">Archived {archivedWhen(booking, now)}</Status>;
   }
 }
 
@@ -77,6 +79,7 @@ export function BookingRow({ booking, tab, now, ...actions }: { booking: Booking
         {booking.branchAddress}
         {/* Phones show the time here, as in Figma, instead of a status column. */}
         {tab === 'new' && <span className="bk-row__ago"> · {timeAgo(booking.receivedAt, now, booking.propertyTimeZone)}</span>}
+        {tab === 'archived' && <span className="bk-row__ago"> · archived {archivedWhen(booking, now)}</span>}
       </span>
       <div className="bk-row__total">
         <span className="bk-row__amount">{formatMoney(booking.totalAmount)}</span>

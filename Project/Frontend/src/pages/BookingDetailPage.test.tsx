@@ -401,6 +401,13 @@ describe('a cancelled booking', () => {
     expect(screen.getByText(/You don’t need to approve a guest’s cancellation/)).toBeTruthy();
   });
 
+  it('says when the guest cancelled before the provider confirmed', async () => {
+    renderAt('/bookings/bk-10', changed('bk-10', { approvedAt: null, cancellationReason: null }));
+
+    expect(within((await steps())[1]).getByText('Before you could confirm. The room is free again.')).toBeTruthy();
+    expect(screen.queryByText('You confirmed')).toBeNull();
+  });
+
   it('calls it a decline when the booking was never confirmed', async () => {
     renderAt('/bookings/bk-11');
 
