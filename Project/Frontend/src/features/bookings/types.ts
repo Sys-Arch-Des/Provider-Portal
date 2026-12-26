@@ -42,6 +42,18 @@ export interface BookingListItem extends BookingSummary {
   archivedAt: string | null;
 }
 
+/** The transfer that gives the guest's money back after a cancellation (PP-09, CP-05). Never part of the booking's status. */
+export interface MoneyReturn {
+  /** PP-09's operation status. The two not-final ones are PENDING and UNKNOWN_REQUIRES_RECONCILIATION. */
+  status: 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'UNSUPPORTED' | 'UNKNOWN_REQUIRES_RECONCILIATION';
+  /** The payment provider's reference of the transfer; null until there is one. */
+  reference: string | null;
+  /** Why it failed, as the payment provider says it, for example RECEIVER_UNREGISTERED. */
+  failureCode: string | null;
+  /** When the status last changed (ISO 8601). */
+  updatedAt: string;
+}
+
 /** One booking with what its own page shows. The Booking Service stores all of it; its detail endpoint is Sprint 3. */
 export interface BookingDetail extends BookingListItem {
   membership: 'STANDARD' | 'PREMIUM';
@@ -53,6 +65,11 @@ export interface BookingDetail extends BookingListItem {
   approvedAt: string | null;
   /** From when the guest can review the stay (ISO 8601). Null when the booking gives no review. */
   reviewEligibleFrom: string | null;
+  /** The provider's or the guest's cancellation (ISO 8601), and the words that came with it. */
+  cancelledAt: string | null;
+  cancellationReason: string | null;
+  /** Null when no money has to go back. */
+  moneyReturn: MoneyReturn | null;
 }
 
 export type BookingTab = 'new' | 'confirmed' | 'cancelled' | 'checked-out' | 'archived';

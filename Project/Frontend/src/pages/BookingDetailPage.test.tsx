@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ToastProvider } from '../components/common/Toast';
-import { BookingDetailPage, BookingServiceProvider, BookingsOverviewPage, createMockBookingService, type BookingDetail, type BookingService } from '../features/bookings';
+import { BookingDetailPage, BookingServiceProvider, BookingsOverviewPage, createMockBookingService, type BookingDetail, type BookingService, type MoneyReturn } from '../features/bookings';
 import { HttpError } from '../services/http/httpClient';
 import { bookingFilterStore } from '../stores/bookingFilterStore';
 
@@ -90,14 +90,6 @@ describe('Booking page', () => {
     expect(screen.getByText(/If this stay is cancelled/)).toBeTruthy();
   });
 
-  it('does not talk about a future cancellation or a review when the booking is cancelled', async () => {
-    renderAt('/bookings/bk-10');
-
-    expect(await screen.findByText('Cancelled by guest')).toBeTruthy();
-    expect(screen.queryByText(/If this stay is cancelled/)).toBeNull();
-    expect(screen.queryByText('Reviews')).toBeNull();
-  });
-
   it('says "Guest" when the booking has no guest name', async () => {
     renderAt('/bookings/bk-8', changed('bk-8', { customerName: null }));
 
@@ -162,7 +154,9 @@ describe('Cancel booking', () => {
 
     expect(await screen.findByText('Booking cancelled. Ngo Thi Lan gets ₫2,700,000 back.')).toBeTruthy();
     expect(sent).toEqual(['bk-8', 'A pipe burst.']);
-    expect(screen.getByText('Cancelled by you')).toBeTruthy();
+    // The time and the money return are read after the answer.
+    expect(await screen.findByText('Cancelled by you on 8 Jan.')).toBeTruthy();
+    expect(screen.getByText('Money return sent')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Cancel booking' })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
   });
@@ -204,7 +198,7 @@ describe('Cancel booking', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
 
     finish();
-    expect(await screen.findByText('Cancelled by you')).toBeTruthy();
+    expect(await screen.findByText(/^Cancelled by you/)).toBeTruthy();
   });
 
   it('says so when the guest cancelled first, and shows the booking as it is now', async () => {
@@ -224,7 +218,7 @@ describe('Cancel booking', () => {
     await cancelWith(user, 'Sorry');
 
     expect(await screen.findByText('This booking just changed: Ngo Thi Lan cancelled it. We’ve updated the page.')).toBeTruthy();
-    expect(screen.getByText('Cancelled by guest')).toBeTruthy();
+    expect(screen.getByText(/^Cancelled by guest/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Cancel booking' })).toBeNull();
   });
 
@@ -240,7 +234,7 @@ describe('Cancel booking', () => {
     await cancelWith(user, 'Sorry');
 
     expect(await screen.findByText(/^Booking cancelled\./)).toBeTruthy();
-    expect(screen.getByText('Cancelled by you')).toBeTruthy();
+    expect(screen.getByText(/^Cancelled by you/)).toBeTruthy();
   });
 
   it('keeps the booking and the button when cancelling failed', async () => {
@@ -322,6 +316,101 @@ describe('leaving while a cancel runs', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: 'Hoang Van Nam' })).toBeTruthy();
     expect(document.activeElement).toBe(back);
+  });
+});
+
+describe('a cancelled booking', () => {
+  const CANCELLED: Partial<BookingDetail> = {
+    bookingStatus: 'CANCELLED_BY_PROVIDER',
+    quantity: 2,
+    cancelledAt: '2027-01-12T02:15:00Z',
+  };
+  const moneyReturn = (fields: Partial<MoneyReturn>): MoneyReturn => ({
+    status: 'PENDING', reference: null, failureCode: null, updatedAt: '2027-01-12T02:22:00Z', ...fields,
+  });
+  const open = (fields: Partial<BookingDetail>) => renderAt('/bookings/bk-8', changed('bk-8', { ...CANCELLED, ...fields }));
+  const steps = async () => within(await screen.findByRole('region', { name: 'Payment' })).getAllByRole('listitem');
+
+  it('shows the cancellation and a pending money return as two steps', async () => {
+    open({ moneyReturn: moneyReturn({ reference: 'RP-7F3A21-1' }) });
+
+    const [, , cancelled, returned] = await steps();
+    expect(within(cancelled).getByText('You cancelled')).toBeTruthy();
+    expect(within(cancelled).getByText('The rooms are free again. The guest was told by email.')).toBeTruthy();
+    expect(within(cancelled).getByText('12 Jan 09:15')).toBeTruthy();
+    expect(within(returned).getByText('Money return sent')).toBeTruthy();
+    expect(within(returned).getByText('₫2,700,000 from your account back to the guest. Separate transfer, not a card refund. Ref RP-7F3A21-1.')).toBeTruthy();
+    expect(within(returned).getByText('pending')).toBeTruthy();
+    expect(screen.getByText('Cancelled by you on 12 Jan.')).toBeTruthy();
+    expect(screen.getByText(/as soon as PayPal confirms/)).toBeTruthy();
+    expect(fact('Reviews')).toBe('Cancelled stays can’t be reviewed');
+    expect(screen.queryByText(/If this stay is cancelled/)).toBeNull();
+  });
+
+  it('shows a result that is not known yet as pending, never as returned or failed', async () => {
+    open({ moneyReturn: moneyReturn({ status: 'UNKNOWN_REQUIRES_RECONCILIATION' }) });
+
+    expect(within((await steps())[3]).getByText('pending')).toBeTruthy();
+    expect(screen.queryByText(/Money returned|failed/)).toBeNull();
+  });
+
+  it('shows returned money with the time and the reference', async () => {
+    open({ moneyReturn: moneyReturn({ status: 'SUCCEEDED', reference: 'RP-7F3A21-1' }) });
+
+    const returned = (await steps())[3];
+    expect(within(returned).getByText('PayPal sent ₫2,700,000 to the guest. Ref RP-7F3A21-1.')).toBeTruthy();
+    expect(within(returned).getByText('12 Jan 09:22')).toBeTruthy();
+    expect(screen.getByText('Cancelled by you on 12 Jan. Money returned.')).toBeTruthy();
+  });
+
+  it.each([
+    ['RECEIVER_UNREGISTERED', 'PayPal: the receiving account can’t accept payments (RECEIVER_UNREGISTERED).'],
+    ['SOMETHING_NEW', 'PayPal could not make the transfer (SOMETHING_NEW).'],
+    [null, 'PayPal could not make the transfer.'],
+  ])('shows a failed return with the reason %s, while the cancellation stays done', async (failureCode, text) => {
+    open({ moneyReturn: moneyReturn({ status: 'FAILED', failureCode }) });
+
+    const [, , cancelled, returned] = await steps();
+    expect(within(returned).getByText('Money return failed')).toBeTruthy();
+    expect(within(returned).getByText(text)).toBeTruthy();
+    expect(returned.className).toContain('bd-step--failed');
+    expect(cancelled.className).toContain('bd-step--done');
+    expect(screen.getByText('Cancelled by you on 12 Jan. Money return failed.')).toBeTruthy();
+    // A failed return is final in the contract, so the page must not promise a resend.
+    expect(screen.queryByText(/resend/)).toBeNull();
+    expect(screen.getByText(/The booking stays cancelled/)).toBeTruthy();
+  });
+
+  it('shows a return PayPal does not support', async () => {
+    open({ moneyReturn: moneyReturn({ status: 'UNSUPPORTED' }) });
+
+    expect(within((await steps())[3]).getByText('Return not supported')).toBeTruthy();
+    expect(screen.getByText('Cancelled by you on 12 Jan. Return not supported.')).toBeTruthy();
+    expect(screen.queryByText(/VNPAY/)).toBeNull();
+  });
+
+  it('shows the guest’s own cancellation with the reason', async () => {
+    renderAt('/bookings/bk-10');
+
+    const cancelled = (await steps())[2];
+    expect(within(cancelled).getByText('The guest cancelled')).toBeTruthy();
+    expect(within(cancelled).getByText('Reason: “Our flight was moved.” The room is free again.')).toBeTruthy();
+    expect(screen.getByText('Cancelled by guest on 5 Jan.')).toBeTruthy();
+    expect(screen.getByText(/You don’t need to approve a guest’s cancellation/)).toBeTruthy();
+  });
+
+  it('calls it a decline when the booking was never confirmed', async () => {
+    renderAt('/bookings/bk-11');
+
+    expect(await screen.findByText('You declined')).toBeTruthy();
+    expect(screen.queryByText('You confirmed')).toBeNull();
+  });
+
+  it('shows no money step when no money goes back', async () => {
+    open({ moneyReturn: null });
+
+    expect(await steps()).toHaveLength(3);
+    expect(screen.getByText('Cancelled by you on 12 Jan.')).toBeTruthy();
   });
 });
 

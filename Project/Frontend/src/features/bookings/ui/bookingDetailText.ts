@@ -2,7 +2,7 @@
 // Figma has a first name: we can't tell a first name from a full name.
 import { formatMoney } from '../../../utils/money';
 import type { StatusTone } from '../../../components/common/Status';
-import type { BookingDetail, BookingListItem, BookingTab } from '../types';
+import type { BookingDetail, BookingListItem, BookingTab, MoneyReturn } from '../types';
 import { dateIn, nightsBetween, plural, timeAgo } from './bookingText';
 
 /** The back link names the tab it returns to. */
@@ -45,6 +45,19 @@ export function stayDate(date: string) {
   };
 }
 
+/** Added after "Cancelled by you on 12 Jan." A return that is still on its way adds nothing. */
+const RETURN_RESULT: Partial<Record<MoneyReturn['status'], string>> = {
+  SUCCEEDED: 'Money returned.',
+  FAILED: 'Money return failed.',
+  UNSUPPORTED: 'Return not supported.',
+};
+
+function cancelledText(who: string, { cancelledAt, moneyReturn, propertyTimeZone }: BookingDetail) {
+  const when = cancelledAt ? ` on ${dayText(cancelledAt, propertyTimeZone)}` : '';
+  const result = moneyReturn && RETURN_RESULT[moneyReturn.status];
+  return result ? `${who}${when}. ${result}` : `${who}${when}.`;
+}
+
 export function statusOf(booking: BookingDetail, now: Date): { tone: StatusTone; text: string } {
   switch (booking.bookingStatus) {
     case 'PENDING':
@@ -52,9 +65,9 @@ export function statusOf(booking: BookingDetail, now: Date): { tone: StatusTone;
     case 'APPROVED':
       return { tone: 'ok', text: booking.approvedAt ? `Confirmed on ${dayText(booking.approvedAt, booking.propertyTimeZone)}.` : 'Confirmed' };
     case 'CANCELLED_BY_CUSTOMER':
-      return { tone: 'danger', text: 'Cancelled by guest' };
+      return { tone: 'danger', text: cancelledText('Cancelled by guest', booking) };
     case 'CANCELLED_BY_PROVIDER':
-      return { tone: 'danger', text: 'Cancelled by you' };
+      return { tone: 'danger', text: cancelledText('Cancelled by you', booking) };
     case 'COMPLETED':
       return { tone: 'muted', text: 'Checked out' };
   }
@@ -78,30 +91,110 @@ export function priceText(booking: BookingDetail) {
   return `${price}, less ${booking.discountPercent}% ${booking.membership === 'PREMIUM' ? 'Premium ' : ''}discount`;
 }
 
-/** Null when the stay gives no review: only a confirmed or finished one does. */
+export function isCancelled({ bookingStatus }: BookingListItem) {
+  return bookingStatus === 'CANCELLED_BY_CUSTOMER' || bookingStatus === 'CANCELLED_BY_PROVIDER';
+}
+
+/** Null for a new request: it is not known yet if the stay happens. */
 export function reviewText(booking: BookingDetail) {
-  const counts = booking.bookingStatus === 'APPROVED' || booking.bookingStatus === 'COMPLETED';
-  if (!counts || !booking.reviewEligibleFrom) return null;
+  if (isCancelled(booking)) return 'Cancelled stays can’t be reviewed';
+  if (booking.bookingStatus === 'PENDING' || !booking.reviewEligibleFrom) return null;
   return `The guest can leave a review from ${dayText(booking.reviewEligibleFrom, booking.propertyTimeZone)}`;
 }
 
 export interface PaymentStep {
   title: string;
   text: string;
-  at: string;
+  /** Null while the step is not finished; the page then says "pending". */
+  at: string | null;
+  state: 'done' | 'pending' | 'failed';
 }
 
-/** The payment history, oldest first. The steps of a money return come with M2-55c (#241). */
+/** The payment history, oldest first. The cancellation and the money return are separate steps: one can fail without the other. */
 export function paymentSteps(booking: BookingDetail): PaymentStep[] {
   const steps: PaymentStep[] = [
     {
       title: 'Guest paid',
       text: 'Paid with PayPal before the request reached you. The money went to your property’s account.',
       at: booking.receivedAt,
+      state: 'done',
     },
   ];
   if (booking.approvedAt) {
-    steps.push({ title: 'You confirmed', text: 'No money moved. The guest wasn’t charged again.', at: booking.approvedAt });
+    steps.push({ title: 'You confirmed', text: 'No money moved. The guest wasn’t charged again.', at: booking.approvedAt, state: 'done' });
   }
+  if (booking.cancelledAt) steps.push(cancellationStep(booking, booking.cancelledAt));
+  if (booking.moneyReturn) steps.push(moneyReturnStep(booking, booking.moneyReturn));
   return steps;
+}
+
+function cancellationStep(booking: BookingDetail, at: string): PaymentStep {
+  const free = booking.quantity > 1 ? 'The rooms are free again.' : 'The room is free again.';
+  if (booking.bookingStatus === 'CANCELLED_BY_CUSTOMER') {
+    const reason = booking.cancellationReason?.trim();
+    return { title: 'The guest cancelled', text: reason ? `Reason: “${reason}” ${free}` : free, at, state: 'done' };
+  }
+  return { title: booking.approvedAt ? 'You cancelled' : 'You declined', text: `${free} The guest was told by email.`, at, state: 'done' };
+}
+
+/** What a failure code means. A code that is not here is shown as it is. */
+const FAILURES: Record<string, string> = {
+  RECEIVER_UNREGISTERED: 'the receiving account can’t accept payments',
+};
+
+function failureText(code: string | null) {
+  if (!code) return 'PayPal could not make the transfer.';
+  const meaning = FAILURES[code];
+  return meaning ? `PayPal: ${meaning} (${code}).` : `PayPal could not make the transfer (${code}).`;
+}
+
+function moneyReturnStep(booking: BookingDetail, { status, reference, failureCode, updatedAt }: MoneyReturn): PaymentStep {
+  const amount = formatMoney(booking.totalAmount);
+  const ref = reference ? ` Ref ${reference}.` : '';
+  switch (status) {
+    case 'PENDING':
+    case 'UNKNOWN_REQUIRES_RECONCILIATION':
+      return {
+        title: 'Money return sent',
+        text: `${amount} from your account back to the guest. Separate transfer, not a card refund.${ref}`,
+        at: null,
+        state: 'pending',
+      };
+    case 'SUCCEEDED':
+      return { title: 'Money returned', text: `PayPal sent ${amount} to the guest.${ref}`, at: updatedAt, state: 'done' };
+    case 'FAILED':
+      return { title: 'Money return failed', text: failureText(failureCode), at: updatedAt, state: 'failed' };
+    case 'UNSUPPORTED':
+      return { title: 'Return not supported', text: 'PayPal can’t send money from your account yet, so no transfer was made.', at: updatedAt, state: 'failed' };
+  }
+}
+
+export interface PaymentNotice {
+  tone: 'info' | 'ok' | 'warning';
+  text: string;
+}
+
+/** The box under the history: what happens next, if anything. */
+export function paymentNotice(booking: BookingDetail): PaymentNotice | null {
+  if (booking.bookingStatus === 'PENDING' || booking.bookingStatus === 'APPROVED') {
+    return {
+      tone: 'info',
+      text: 'If this stay is cancelled, the guest’s money goes back as a separate transfer from your property’s account. You’ll see that transfer here.',
+    };
+  }
+  switch (booking.moneyReturn?.status) {
+    case 'PENDING':
+    case 'UNKNOWN_REQUIRES_RECONCILIATION':
+      return booking.bookingStatus === 'CANCELLED_BY_CUSTOMER'
+        ? { tone: 'info', text: 'You don’t need to approve a guest’s cancellation. We’ll show the return here when PayPal confirms it.' }
+        : { tone: 'info', text: 'We’ll update this as soon as PayPal confirms the transfer. Nothing for you to do.' };
+    case 'SUCCEEDED':
+      return { tone: 'ok', text: 'Done. The original payment and the return are both kept on this booking.' };
+    case 'FAILED':
+    case 'UNSUPPORTED':
+      // Figma says "We resend the same return request" for a failed one, but a failed return is final (contract PP-09, CP-05).
+      return { tone: 'warning', text: 'The booking stays cancelled. RoomScanner support will arrange the guest’s money with you directly.' };
+    default:
+      return null;
+  }
 }

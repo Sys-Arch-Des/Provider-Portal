@@ -12,7 +12,7 @@ import { formatMoney } from '../../../utils/money';
 import { useBookingActions } from '../headless/useBookingActions';
 import { useBooking } from '../hooks/useBooking';
 import type { BookingDetail } from '../types';
-import { BACK_LABEL, bookingNumber, canCancel, momentText, paymentSteps, priceText, reviewText, roomsText, stayDate, statusOf } from './bookingDetailText';
+import { BACK_LABEL, bookingNumber, canCancel, momentText, paymentNotice, paymentSteps, priceText, reviewText, roomsText, stayDate, statusOf } from './bookingDetailText';
 import { cancelDialog, cancelToast, guestName, guestsText } from './bookingText';
 import '../../../components/common/ui.css';
 import './booking-detail.css';
@@ -37,6 +37,8 @@ function BookingView({ bookingId, now }: { bookingId: string; now: Date }) {
     const outcome = await cancel(booking, answer.reason ?? '');
     if (!outcome) return;
     toast.show(cancelToast(booking, outcome));
+    // The answer has only the new status; the time and the money return come with the booking itself.
+    if (outcome.kind === 'done') void refresh();
     // The button goes away with the focus on it, so focus moves to the guest's name, or to the page when
     // the booking is gone too.
     const gone = outcome.kind === 'changed' && !outcome.booking;
@@ -85,7 +87,7 @@ interface DetailProps {
 function Detail({ booking, now, guestRef, busy, onCancel }: DetailProps) {
   const status = statusOf(booking, now);
   const review = reviewText(booking);
-  const active = booking.bookingStatus === 'PENDING' || booking.bookingStatus === 'APPROVED';
+  const notice = paymentNotice(booking);
 
   return (
     <div className="bd-detail">
@@ -131,21 +133,21 @@ function Detail({ booking, now, guestRef, busy, onCancel }: DetailProps) {
           <h2 id="bd-payment-title" className="bd-payment__title">Payment</h2>
           <ol className="bd-steps">
             {paymentSteps(booking).map((step) => (
-              <li key={step.title} className="bd-step">
+              <li key={step.title} className={`bd-step bd-step--${step.state}`}>
                 <span className="bd-step__dot" aria-hidden="true" />
                 <div className="bd-step__text">
                   <p className="bd-step__title">{step.title}</p>
                   <p className="bd-step__note">{step.text}</p>
                 </div>
-                <time className="bd-step__time" dateTime={step.at}>{momentText(step.at, booking.propertyTimeZone)}</time>
+                {step.at ? (
+                  <time className="bd-step__time" dateTime={step.at}>{momentText(step.at, booking.propertyTimeZone)}</time>
+                ) : (
+                  <span className="bd-step__time">pending</span>
+                )}
               </li>
             ))}
           </ol>
-          {active && (
-            <p className="bd-notice">
-              If this stay is cancelled, the guest’s money goes back as a separate transfer from your property’s account. You’ll see that transfer here.
-            </p>
-          )}
+          {notice && <p className={`bd-notice bd-notice--${notice.tone}`}>{notice.text}</p>}
         </section>
       </div>
     </div>
