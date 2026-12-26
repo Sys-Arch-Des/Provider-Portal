@@ -12,17 +12,23 @@ import { formatMoney } from '../../../utils/money';
 import { useBookingActions } from '../headless/useBookingActions';
 import { useBooking } from '../hooks/useBooking';
 import type { BookingDetail } from '../types';
-import { BACK_LABEL, bookingNumber, momentText, paymentSteps, priceText, reviewText, roomsText, stayDate, statusOf } from './bookingDetailText';
+import { BACK_LABEL, bookingNumber, canCancel, momentText, paymentSteps, priceText, reviewText, roomsText, stayDate, statusOf } from './bookingDetailText';
 import { cancelDialog, cancelToast, guestName, guestsText } from './bookingText';
 import '../../../components/common/ui.css';
 import './booking-detail.css';
 
 export function BookingDetailPage({ now }: { now?: Date }) {
   const { bookingId = '' } = useParams();
+  // The key makes another booking a new page, so a cancel that is still running can't touch it.
+  return <BookingView key={bookingId} bookingId={bookingId} now={now ?? new Date()} />;
+}
+
+function BookingView({ bookingId, now }: { bookingId: string; now: Date }) {
   const { state, tab, retry, apply, refresh } = useBooking(bookingId);
   const { busyIds, cancel } = useBookingActions({ apply, refresh });
   const dialog = useConfirmDialog();
   const toast = useToast();
+  const page = useRef<HTMLElement>(null);
   const guest = useRef<HTMLHeadingElement>(null);
 
   const onCancel = async (booking: BookingDetail) => {
@@ -31,12 +37,15 @@ export function BookingDetailPage({ now }: { now?: Date }) {
     const outcome = await cancel(booking, answer.reason ?? '');
     if (!outcome) return;
     toast.show(cancelToast(booking, outcome));
-    // The button goes away with the focus on it, so focus moves to the guest's name.
-    if (outcome.kind === 'done' || outcome.kind === 'changed') guest.current?.focus();
+    // The button goes away with the focus on it, so focus moves to the guest's name, or to the page when
+    // the booking is gone too.
+    const gone = outcome.kind === 'changed' && !outcome.booking;
+    if (gone) page.current?.focus();
+    else if (outcome.kind === 'done' || outcome.kind === 'changed') guest.current?.focus();
   };
 
   return (
-    <section className="bd-page" aria-busy={state.status === 'loading'}>
+    <section ref={page} tabIndex={-1} className="bd-page" aria-busy={state.status === 'loading'}>
       <Link className="bd-back" to="/bookings">‹ {BACK_LABEL[tab]}</Link>
       {state.status === 'loading' && <p>Loading the booking…</p>}
       {state.status === 'error' && (
@@ -54,7 +63,7 @@ export function BookingDetailPage({ now }: { now?: Date }) {
       {state.status === 'ready' && (
         <Detail
           booking={state.booking}
-          now={now ?? new Date()}
+          now={now}
           guestRef={guest}
           busy={busyIds.has(state.booking.bookingId)}
           onCancel={() => void onCancel(state.booking)}
@@ -89,7 +98,7 @@ function Detail({ booking, now, guestRef, busy, onCancel }: DetailProps) {
           <Status tone={status.tone}>{status.text}</Status>
         </div>
       </header>
-      {booking.bookingStatus === 'APPROVED' && (
+      {canCancel(booking, now) && (
         <div className="bd-action">
           {/* aria-disabled instead of disabled, so focus stays on the button while it works. */}
           <Button className="bd-cancel" aria-disabled={busy || undefined} onClick={busy ? undefined : onCancel}>

@@ -1,4 +1,4 @@
-// Headless booking actions (FE-U01): confirm and cancel one booking, for the list row and later the detail page (#240).
+// Headless booking actions (FE-U01): confirm and cancel one booking, for the list row and the booking page.
 //
 // After an error the bookings are read again and their status decides the outcome, not the error: an answer can get lost
 // after the server did the work, and the guest can cancel at the same moment.

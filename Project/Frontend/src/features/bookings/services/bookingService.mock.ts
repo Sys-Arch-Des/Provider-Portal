@@ -81,7 +81,6 @@ function bookingsAt(now: Date): BookingDetail[] {
       membership: s.premiumPercent ? 'PREMIUM' : 'STANDARD',
       subtotalAmount: { amount: Math.round(s.vnd / (1 - (s.premiumPercent ?? 0) / 100)), currency: 'VND' },
       discountPercent: s.premiumPercent ?? null,
-      paymentProvider: 'PAYPAL',
       approvedAt: confirmed ? new Date(paidAt + CONFIRMED_AFTER).toISOString() : null,
       // The start of the check-in day at the property (contract §PP-06).
       reviewEligibleFrom: `${day(checkIn)}T00:00:00+07:00`,

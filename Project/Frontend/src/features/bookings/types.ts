@@ -49,7 +49,6 @@ export interface BookingDetail extends BookingListItem {
   subtotalAmount: Money;
   /** 10 means 10%. Null when there was no discount. */
   discountPercent: number | null;
-  paymentProvider: 'PAYPAL' | 'VNPAY';
   /** When the provider confirmed (ISO 8601). Stays set when the booking is cancelled later. */
   approvedAt: string | null;
   /** From when the guest can review the stay (ISO 8601). Null when the booking gives no review. */

@@ -56,7 +56,7 @@ export function roomText(booking: BookingListItem) {
 }
 
 /** The calendar date of a moment in a time zone, as `YYYY-MM-DD`. */
-function dateIn(timeZone: string, moment: Date) {
+export function dateIn(timeZone: string, moment: Date) {
   return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(moment);
 }
 

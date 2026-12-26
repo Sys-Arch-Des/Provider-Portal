@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -61,7 +61,7 @@ describe('Booking page', () => {
     renderAt('/bookings/7f3a21c4-0000-4000-8000-000000000000', changed('bk-8', { bookingId: '7f3a21c4-0000-4000-8000-000000000000', quantity: 2 }));
 
     expect(await screen.findByText('Booking number 7F3A21')).toBeTruthy();
-    expect(screen.getByText('Confirmed on 4 Jan')).toBeTruthy();
+    expect(screen.getByText('Confirmed on 4 Jan.')).toBeTruthy();
     expect(screen.getByText('Monday, January')).toBeTruthy(); // 18 Jan 2027
     expect(screen.getByText('Thursday, January')).toBeTruthy(); // 21 Jan 2027
     expect(fact('Rooms')).toBe('2 × Courtyard Twin, 3 nights');
@@ -177,7 +177,7 @@ describe('Cancel booking', () => {
 
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(calls).toBe(0);
-    expect(screen.getByText('Confirmed on 4 Jan')).toBeTruthy();
+    expect(screen.getByText('Confirmed on 4 Jan.')).toBeTruthy();
     expect(document.activeElement).toBe(await cancelButton());
   });
 
@@ -250,8 +250,27 @@ describe('Cancel booking', () => {
     await cancelWith(user, 'Sorry');
 
     expect((await screen.findByRole('alert')).textContent).toBe('We couldn’t cancel the stay of Ngo Thi Lan. Please try again.');
-    expect(screen.getByText('Confirmed on 4 Jan')).toBeTruthy();
+    expect(screen.getByText('Confirmed on 4 Jan.')).toBeTruthy();
     expect((await cancelButton()).getAttribute('aria-disabled')).toBeNull();
+    expect(document.activeElement).toBe(await cancelButton());
+  });
+
+  it('keeps focus on the page when the booking is gone', async () => {
+    const user = userEvent.setup();
+    let gone = false;
+    const missing = () => Promise.reject(new HttpError(404, { code: 'BOOKING_NOT_FOUND', message: 'x', retryable: false }));
+    lanWith((service) => ({
+      getBooking: (id) => (gone ? missing() : service.getBooking(id)),
+      cancel: () => {
+        gone = true;
+        return missing();
+      },
+    }));
+
+    await cancelWith(user, 'Sorry');
+
+    const title = await screen.findByRole('heading', { level: 1, name: 'Booking not found' });
+    expect(document.activeElement).toBe(title.closest('section'));
   });
 
   it('says it can’t tell when the booking can’t be read either', async () => {
@@ -272,7 +291,51 @@ describe('Cancel booking', () => {
   });
 });
 
+describe('leaving while a cancel runs', () => {
+  /** Cancels bk-8, moves to bk-9 before the answer, then lets it answer. */
+  async function cancelThenLeave(answer: 'works' | 'fails') {
+    const user = userEvent.setup();
+    const service = mock();
+    let finish: () => void = () => {};
+    const router = renderAt('/bookings/bk-8', {
+      ...service,
+      cancel: async (id, message) => {
+        await new Promise<void>((resolve) => (finish = resolve));
+        if (answer === 'fails') throw new Error('down');
+        return service.cancel(id, message);
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Cancel booking' }));
+    await user.type(screen.getByLabelText(/Message to the guest/), 'Sorry');
+    await user.click(screen.getByRole('button', { name: 'Cancel and return money' }));
+    await act(() => router.navigate('/bookings/bk-9'));
+    await screen.findByRole('heading', { level: 1, name: 'Hoang Van Nam' });
+    const back = screen.getByRole('link', { name: /^‹/ });
+    back.focus();
+    finish();
+    await screen.findByText(answer === 'works' ? /^Booking cancelled/ : /^We couldn’t cancel/);
+    return back;
+  }
+
+  it.each(['works', 'fails'] as const)('does not touch the booking that is open now when the cancel %s', async (answer) => {
+    const back = await cancelThenLeave(answer);
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Hoang Van Nam' })).toBeTruthy();
+    expect(document.activeElement).toBe(back);
+  });
+});
+
 describe('the message after Confirm in the list', () => {
+  it('has no "View booking" when confirming failed', async () => {
+    const user = userEvent.setup();
+    renderAt('/bookings', { ...mock(), approve: () => Promise.reject(new Error('down')) });
+
+    await user.click(await screen.findByRole('button', { name: 'Confirm Nguyen Thi Mai' }));
+
+    expect(await screen.findByText(/^We couldn’t confirm/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'View booking' })).toBeNull();
+  });
+
   it('opens the booking with "View booking"', async () => {
     const user = userEvent.setup();
     const service = mock();
@@ -282,6 +345,6 @@ describe('the message after Confirm in the list', () => {
     await user.click(await screen.findByRole('button', { name: 'View booking' }));
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Nguyen Thi Mai' })).toBeTruthy();
-    expect(screen.getByText('Confirmed on 8 Jan')).toBeTruthy();
+    expect(screen.getByText('Confirmed on 8 Jan.')).toBeTruthy();
   });
 });

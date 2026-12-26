@@ -3,7 +3,7 @@
 import { formatMoney } from '../../../utils/money';
 import type { StatusTone } from '../../../components/common/Status';
 import type { BookingDetail, BookingListItem, BookingTab } from '../types';
-import { nightsBetween, plural, timeAgo } from './bookingText';
+import { dateIn, nightsBetween, plural, timeAgo } from './bookingText';
 
 /** The back link names the tab it returns to. */
 export const BACK_LABEL: Record<BookingTab, string> = {
@@ -50,7 +50,7 @@ export function statusOf(booking: BookingDetail, now: Date): { tone: StatusTone;
     case 'PENDING':
       return { tone: 'new-request', text: `New request, ${timeAgo(booking.receivedAt, now, booking.propertyTimeZone).replace('Yesterday', 'yesterday')}` };
     case 'APPROVED':
-      return { tone: 'ok', text: booking.approvedAt ? `Confirmed on ${dayText(booking.approvedAt, booking.propertyTimeZone)}` : 'Confirmed' };
+      return { tone: 'ok', text: booking.approvedAt ? `Confirmed on ${dayText(booking.approvedAt, booking.propertyTimeZone)}.` : 'Confirmed' };
     case 'CANCELLED_BY_CUSTOMER':
       return { tone: 'danger', text: 'Cancelled by guest' };
     case 'CANCELLED_BY_PROVIDER':
@@ -58,6 +58,11 @@ export function statusOf(booking: BookingDetail, now: Date): { tone: StatusTone;
     case 'COMPLETED':
       return { tone: 'muted', text: 'Checked out' };
   }
+}
+
+/** A confirmed booking can be cancelled until the day of check-in at the property (2.5-2.6-frontend.md §3.5). */
+export function canCancel(booking: BookingListItem, now: Date) {
+  return booking.bookingStatus === 'APPROVED' && dateIn(booking.propertyTimeZone, now) < booking.checkIn;
 }
 
 /** "2 × Deluxe Double, 3 nights". */
@@ -88,11 +93,10 @@ export interface PaymentStep {
 
 /** The payment history, oldest first. The steps of a money return come with M2-55c (#241). */
 export function paymentSteps(booking: BookingDetail): PaymentStep[] {
-  const provider = booking.paymentProvider === 'PAYPAL' ? 'PayPal' : 'VNPAY';
   const steps: PaymentStep[] = [
     {
       title: 'Guest paid',
-      text: `Paid with ${provider} before the request reached you. The money went to your property’s account.`,
+      text: 'Paid with PayPal before the request reached you. The money went to your property’s account.',
       at: booking.receivedAt,
     },
   ];

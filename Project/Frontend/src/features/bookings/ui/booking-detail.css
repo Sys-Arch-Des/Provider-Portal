@@ -11,7 +11,7 @@
 .bd-page p { margin: 0; }
 .bd-back { color: var(--pp-text); text-decoration: none; }
 .bd-back:hover { text-decoration: underline; text-underline-offset: 3px; }
-.bd-back:focus-visible, .bd-head__guest:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+.bd-back:focus-visible, .bd-head__guest:focus-visible, .bd-page:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
 
 /* The Cancel button is beside the guest on wide screens and under everything on phones. */
 .bd-detail { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 22px; width: 100%; }
