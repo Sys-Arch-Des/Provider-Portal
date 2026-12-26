@@ -86,7 +86,11 @@ Run the module's tests from `Project/Backend` with Java 21 and Docker. The tests
 
 Registration and the internal `CredentialLookup` service share email and phone validation and canonicalization. They strip surrounding whitespace, lowercase email with the root locale, and store the phone as its canonical E.164 number, so `+840914000001` registers and signs in as `+84914000001`. Both use the same configured shard registry and Spring Security PBKDF2 encoder. The encoder retains the stored hash format from #120.
 
-`LoginRouteResolver` accepts a canonical identifier and returns one account ID and configured destination, or an empty result. The directory resolver requires a current identifier and placed account. Redis email routing can wrap the directory lookup through the same interface.
+`LoginRouteResolver` accepts a canonical identifier and returns one account ID and configured destination, or an empty result. The directory resolver requires a current identifier and placed account. `RedisLoginRouteResolver` wraps it for email. Phone always uses the directory.
+
+**Email routing.** The shared cache Redis (`ACCOUNT_ROUTING_REDIS_*`) holds `pp:route:email:<email>` with the value `<accountId>|<destination>` for five minutes. A saved route skips the directory. When there is no usable route, the directory finds the account and the route is saved. An email without a placed account is not saved. A saved route only selects the shard, and the shard still checks the email and password. If Redis is down or slow, sign-in reads the directory after at most about half a second, and the service stays healthy.
+
+A saved route can be up to five minutes old. Nothing changes an account's email or shard yet. Country transfer ([#153](https://github.com/Sys-Arch-Des/Provider-Portal/issues/153)) must handle this: after a move, an old route leads to the previous shard, which rejects the correct password until the route expires.
 
 The selected shard checks identifier ownership, the serving guard and active local account state. Each valid attempt that reaches a credential outcome makes one password comparison. Eligible accounts use their stored hash. Generic rejections use a dummy hash. A checked wrong password for an eligible account carries its internal route for the account-level lockout below.
 

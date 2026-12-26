@@ -5,6 +5,9 @@ server:
 spring:
   application:
     name: account-service
+  autoconfigure:
+    # Each Redis connection is a named bean. This one fails at startup as soon as there are two connections.
+    exclude: org.springframework.boot.autoconfigure.data.redis.RedisReactiveAutoConfiguration
   flyway:
     enabled: false # AccountDatabaseMigrator runs Flyway once per configured database.
   kafka:
@@ -25,6 +28,12 @@ spring:
       mail.smtp.writetimeout: 3000
 
 account:
+  routing:
+    # The shared cache Redis. Sign-in reads the directory when it is unavailable.
+    redis:
+      host: ${ACCOUNT_ROUTING_REDIS_HOST:localhost}
+      port: ${ACCOUNT_ROUTING_REDIS_PORT:6379}
+      password: ${ACCOUNT_ROUTING_REDIS_PASSWORD:}
   registration:
     key: ${ACCOUNT_REGISTRATION_KEY:}
     activation-base-url: ${ACCOUNT_ACTIVATION_BASE_URL:http://localhost:8080}
@@ -51,7 +60,9 @@ management:
     mail:
       enabled: false # An SMTP outage leaves queued mail retryable without taking down other Account Service APIs.
     redis:
-      enabled: false # Session checks return 503 without the revocation store. Registration and activation keep working.
+      # Without the routing cache, email sign-in reads the directory. Without the revocation store, session checks
+      # return 503. Registration and activation need neither.
+      enabled: false
   endpoints:
     web:
       exposure:
