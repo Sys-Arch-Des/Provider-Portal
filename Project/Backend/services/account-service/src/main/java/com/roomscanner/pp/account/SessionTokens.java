@@ -33,6 +33,9 @@ final class SessionTokens {
     private static final String SESSION = "sid";
     private static final String ROLE = "role";
     private static final String ACCESS_TOKEN = "access_jti";
+    // Named apart from iss and sub, which are RoomScanner and the account ID.
+    private static final String PROVIDER_ISSUER = "idp_iss";
+    private static final String PROVIDER_SUBJECT = "idp_sub";
 
     private final byte[] accessKey;
     private final byte[] refreshKey;
@@ -53,8 +56,12 @@ final class SessionTokens {
     }
 
     String encrypt(Access token) {
-        return encrypt(accessKey, claims(token.tokenId(), token.sessionId(), token.accountId(), token.expiresAt())
-                .claim(ROLE, token.role()).build());
+        var claims = claims(token.tokenId(), token.sessionId(), token.accountId(), token.expiresAt())
+                .claim(ROLE, token.role());
+        if (token.identity() != null) {
+            claims.claim(PROVIDER_ISSUER, token.identity().issuer()).claim(PROVIDER_SUBJECT, token.identity().subject());
+        }
+        return encrypt(accessKey, claims.build());
     }
 
     String encrypt(Refresh token) {
@@ -64,7 +71,8 @@ final class SessionTokens {
 
     Optional<Access> readAccess(String token) {
         return read(accessKey, token, claims -> new Access(uuid(claims.getJWTID()), uuid(claims.getStringClaim(SESSION)),
-                uuid(claims.getSubject()), claims.getStringClaim(ROLE), claims.getExpirationTime().toInstant()));
+                uuid(claims.getSubject()), claims.getStringClaim(ROLE), identity(claims),
+                claims.getExpirationTime().toInstant()));
     }
 
     Optional<Refresh> readRefresh(String token) {
@@ -117,6 +125,11 @@ final class SessionTokens {
         }
     }
 
+    private static ExternalIdentity identity(JWTClaimsSet claims) throws ParseException {
+        String issuer = claims.getStringClaim(PROVIDER_ISSUER);
+        return issuer == null ? null : new ExternalIdentity(issuer, claims.getStringClaim(PROVIDER_SUBJECT));
+    }
+
     private static UUID uuid(String value) {
         return UUID.fromString(value);
     }
@@ -140,7 +153,9 @@ final class SessionTokens {
         T read(JWTClaimsSet claims) throws ParseException;
     }
 
-    record Access(UUID tokenId, UUID sessionId, UUID accountId, String role, Instant expiresAt) {}
+    /** The identity is the one an external provider confirmed, or null for an account with a password. */
+    record Access(UUID tokenId, UUID sessionId, UUID accountId, String role, ExternalIdentity identity,
+                  Instant expiresAt) {}
 
     /** Names the access token issued with it, so a refresh can revoke that token. */
     record Refresh(UUID tokenId, UUID sessionId, UUID accountId, UUID accessTokenId, Instant expiresAt) {}

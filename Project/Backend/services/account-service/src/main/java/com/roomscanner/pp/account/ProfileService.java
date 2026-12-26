@@ -103,7 +103,9 @@ final class ProfileService {
         if (repeat != null) return repeat;
 
         String phone = edit.phone();
-        boolean reserved = phone != null && directoryTx.execute(status -> reservePhone(accountId, phone, changeId));
+        // A Google account's phone is only a contact detail. Claiming it would take the number from a password account.
+        boolean reserved = phone != null && ssoProvider == null
+                && directoryTx.execute(status -> reservePhone(accountId, phone, changeId));
         try {
             return shardTx.get(destination).execute(status -> apply(destination, accountId, expectedVersion,
                     idempotencyKey, edit, targetDestination, ssoProvider));
