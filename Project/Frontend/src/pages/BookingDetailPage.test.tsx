@@ -156,7 +156,8 @@ describe('Cancel booking', () => {
     expect(sent).toEqual(['bk-8', 'A pipe burst.']);
     // The time and the money return are read after the answer.
     expect(await screen.findByText('Cancelled by you on 8 Jan.')).toBeTruthy();
-    expect(screen.getByText('Money return sent')).toBeTruthy();
+    expect(screen.getByText('Money return started')).toBeTruthy();
+    expect(screen.queryByText(/^We couldn’t load the money return/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Cancel booking' })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
   });
@@ -235,6 +236,21 @@ describe('Cancel booking', () => {
 
     expect(await screen.findByText(/^Booking cancelled\./)).toBeTruthy();
     expect(screen.getByText(/^Cancelled by you/)).toBeTruthy();
+  });
+
+  it('says so when the money return could not be loaded after the cancel', async () => {
+    const user = userEvent.setup();
+    let down = false;
+    lanWith((service) => ({
+      getBooking: (id) => (down ? Promise.reject(new Error('down')) : service.getBooking(id)),
+      cancel: (id, message) => ((down = true), service.cancel(id, message)),
+    }));
+
+    await cancelWith(user, 'Sorry');
+
+    expect(await screen.findByText('We couldn’t load the money return. Reload the page to see it.')).toBeTruthy();
+    expect(screen.getByText(/^Booking cancelled\./)).toBeTruthy();
+    expect(screen.getByText('Cancelled by you.')).toBeTruthy();
   });
 
   it('keeps the booking and the button when cancelling failed', async () => {
@@ -338,7 +354,7 @@ describe('a cancelled booking', () => {
     expect(within(cancelled).getByText('You cancelled')).toBeTruthy();
     expect(within(cancelled).getByText('The rooms are free again. The guest was told in the RoomScanner app.')).toBeTruthy();
     expect(within(cancelled).getByText('12 Jan 09:15')).toBeTruthy();
-    expect(within(returned).getByText('Money return sent')).toBeTruthy();
+    expect(within(returned).getByText('Money return started')).toBeTruthy();
     expect(within(returned).getByText('₫2,700,000 from your account back to the guest. Separate transfer, not a card refund. Ref RP-7F3A21-1.')).toBeTruthy();
     expect(within(returned).getByText('pending')).toBeTruthy();
     expect(screen.getByText('Cancelled by you on 12 Jan.')).toBeTruthy();
@@ -361,13 +377,12 @@ describe('a cancelled booking', () => {
     expect(within(returned).getByText('PayPal sent ₫2,700,000 to the guest. Ref RP-7F3A21-1.')).toBeTruthy();
     expect(within(returned).getByText('12 Jan 09:22')).toBeTruthy();
     expect(screen.getByText('Cancelled by you on 12 Jan. Money returned.')).toBeTruthy();
+    expect(screen.getByText('Done. The original payment and the return are both kept on this booking.')).toBeTruthy();
   });
 
   it.each([
     ['RECEIVER_UNREGISTERED', 'PayPal: the receiving account can’t accept payments (RECEIVER_UNREGISTERED).'],
     ['SOMETHING_NEW', 'The money could not be sent back (SOMETHING_NEW).'],
-    // CP decides this one itself, so it doesn't name PayPal.
-    ['ALREADY_RETURNED', 'Money was already returned for this payment (ALREADY_RETURNED).'],
     [null, 'The money could not be sent back.'],
   ])('shows a failed return with the reason %s, while the cancellation stays done', async (failureCode, text) => {
     open({ moneyReturn: moneyReturn({ status: 'FAILED', failureCode }) });
@@ -383,10 +398,21 @@ describe('a cancelled booking', () => {
     expect(screen.getByText(/The booking stays cancelled/)).toBeTruthy();
   });
 
-  it('shows a return PayPal does not support', async () => {
+  it('does not promise the money again when another return was already made', async () => {
+    open({ moneyReturn: moneyReturn({ status: 'FAILED', failureCode: 'ALREADY_RETURNED' }) });
+
+    expect(within((await steps())[3]).getByText('Another return for this payment was already made or sent (ALREADY_RETURNED).')).toBeTruthy();
+    expect(screen.getByText('The booking stays cancelled. No second transfer was made.')).toBeTruthy();
+    expect(screen.queryByText(/support will arrange/)).toBeNull();
+  });
+
+  it('shows a return that is not supported, without naming PayPal', async () => {
     open({ moneyReturn: moneyReturn({ status: 'UNSUPPORTED' }) });
 
-    expect(within((await steps())[3]).getByText('Return not supported')).toBeTruthy();
+    const returned = (await steps())[3];
+    expect(within(returned).getByText('Return not supported')).toBeTruthy();
+    expect(within(returned).getByText('We can’t send money from your account yet, so no transfer was made.')).toBeTruthy();
+    expect(screen.getByText('The booking stays cancelled. RoomScanner support will arrange the guest’s money with you directly.')).toBeTruthy();
     expect(screen.getByText('Cancelled by you on 12 Jan. Return not supported.')).toBeTruthy();
     expect(screen.queryByText(/VNPAY/)).toBeNull();
   });
@@ -489,6 +515,60 @@ describe('Archive and Unarchive', () => {
       expect(screen.queryByRole('button', { name: 'Archive' }) !== null).toBe(offered);
     },
   );
+
+  it('offers only Unarchive on an archived booking, also on a confirmed one', async () => {
+    renderAt('/bookings/bk-8', changed('bk-8', { archivedAt: '2027-01-07T09:00:00Z' }));
+
+    await button('Unarchive');
+    expect(screen.queryByRole('button', { name: 'Cancel booking' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Archive' })).toBeNull();
+  });
+
+  it.each(['its own property', 'another property'])('opens the list with the booking in it when the filter is on %s', async (filter) => {
+    const { service } = open('bk-11');
+    const bookings = await service.listBookings();
+    const { branchId } = await service.getBooking('bk-11');
+    const other = bookings.find((b) => b.branchId !== branchId)!.branchId;
+    bookingFilterStore.setBranch(filter === 'another property' ? other : branchId);
+
+    await userEvent.click(await button('Archive'));
+
+    expect(await screen.findByRole('link', { name: 'Truong Minh Tam' })).toBeTruthy();
+    expect(bookingFilterStore.get().branchId).toBe(filter === 'another property' ? 'all' : branchId);
+  });
+
+  it('works once: a second click while it runs does nothing', async () => {
+    let calls = 0;
+    let finish: () => void = () => {};
+    open('bk-11', (service) => ({
+      archive: async (id) => {
+        calls++;
+        await new Promise<void>((resolve) => (finish = resolve));
+        return service.archive(id);
+      },
+    }));
+
+    await userEvent.click(await button('Archive'));
+    expect((await button('Archive')).getAttribute('aria-disabled')).toBe('true');
+    await userEvent.click(await button('Archive'));
+    expect(calls).toBe(1);
+
+    finish();
+    expect(await screen.findByRole('tab', { name: 'Archived 2', selected: true })).toBeTruthy();
+  });
+
+  it('says it can’t tell when the booking can’t be read either', async () => {
+    let down = false;
+    const { router } = open('bk-11', (service) => ({
+      getBooking: (id) => (down ? Promise.reject(new Error('down')) : service.getBooking(id)),
+      archive: () => ((down = true), Promise.reject(new Error('down'))),
+    }));
+
+    await userEvent.click(await button('Archive'));
+
+    expect(await screen.findByText('We can’t tell if the booking of Truong Minh Tam was archived. Reload the page to check.')).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/bookings/bk-11');
+  });
 
   it('keeps the page and the button when archiving failed', async () => {
     const { router } = open('bk-11', () => ({ archive: () => Promise.reject(new Error('down')) }));

@@ -75,7 +75,7 @@ export function statusOf(booking: BookingDetail, now: Date): { tone: StatusTone;
 
 /** A confirmed booking can be cancelled until the day of check-in at the property (2.5-2.6-frontend.md §3.5). */
 export function canCancel(booking: BookingListItem, now: Date) {
-  return booking.bookingStatus === 'APPROVED' && dateIn(booking.propertyTimeZone, now) < booking.checkIn;
+  return booking.bookingStatus === 'APPROVED' && !booking.archivedAt && dateIn(booking.propertyTimeZone, now) < booking.checkIn;
 }
 
 /** "2 × Deluxe Double, 3 nights". */
@@ -97,7 +97,7 @@ export function isCancelled({ bookingStatus }: BookingListItem) {
 
 /** Only a booking that is over. Archiving a confirmed one before the stay is still open with Room (2.5-2.6-frontend.md §7). */
 export function canArchive(booking: BookingListItem) {
-  return !booking.archivedAt && (isCancelled(booking) || booking.bookingStatus === 'COMPLETED');
+  return isCancelled(booking) || booking.bookingStatus === 'COMPLETED';
 }
 
 /** Null for a new request: it is not known yet if the stay happens. */
@@ -147,7 +147,7 @@ function cancellationStep(booking: BookingDetail, at: string): PaymentStep {
 const FAILURES: Record<string, string> = {
   RECEIVER_UNREGISTERED: 'PayPal: the receiving account can’t accept payments',
   PAYER_NOT_FOUND: 'We couldn’t find the PayPal account the guest paid with',
-  ALREADY_RETURNED: 'Money was already returned for this payment',
+  ALREADY_RETURNED: 'Another return for this payment was already made or sent',
 };
 
 function failureText(code: string | null) {
@@ -162,7 +162,7 @@ function moneyReturnStep(booking: BookingDetail, { status, reference, failureCod
     case 'PENDING':
     case 'UNKNOWN_REQUIRES_RECONCILIATION':
       return {
-        title: 'Money return sent',
+        title: 'Money return started',
         text: `${amount} from your account back to the guest. Separate transfer, not a card refund.${ref}`,
         at: null,
         state: 'pending',
@@ -172,7 +172,7 @@ function moneyReturnStep(booking: BookingDetail, { status, reference, failureCod
     case 'FAILED':
       return { title: 'Money return failed', text: failureText(failureCode), at: updatedAt, state: 'failed' };
     case 'UNSUPPORTED':
-      return { title: 'Return not supported', text: 'PayPal can’t send money from your account yet, so no transfer was made.', at: updatedAt, state: 'failed' };
+      return { title: 'Return not supported', text: 'We can’t send money from your account yet, so no transfer was made.', at: updatedAt, state: 'failed' };
   }
 }
 
@@ -199,6 +199,9 @@ export function paymentNotice(booking: BookingDetail): PaymentNotice | null {
       return { tone: 'ok', text: 'Done. The original payment and the return are both kept on this booking.' };
     case 'FAILED':
     case 'UNSUPPORTED':
+      if (booking.moneyReturn.failureCode === 'ALREADY_RETURNED') {
+        return { tone: 'info', text: 'The booking stays cancelled. No second transfer was made.' };
+      }
       // Figma says "We resend the same return request" for a failed one, but a failed return is final (contract PP-09, CP-05).
       return { tone: 'warning', text: 'The booking stays cancelled. RoomScanner support will arrange the guest’s money with you directly.' };
     default:

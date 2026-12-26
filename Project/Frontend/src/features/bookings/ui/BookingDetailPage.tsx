@@ -13,7 +13,7 @@ import { useBookingActions } from '../headless/useBookingActions';
 import { useBooking } from '../hooks/useBooking';
 import { tabOf, type BookingDetail } from '../types';
 import { BACK_LABEL, bookingNumber, canArchive, canCancel, momentText, paymentNotice, paymentSteps, priceText, reviewText, roomsText, stayDate, statusOf } from './bookingDetailText';
-import { archiveToast, cancelDialog, cancelToast, guestName, guestsText } from './bookingText';
+import { MONEY_RETURN_NOT_LOADED, archiveToast, cancelDialog, cancelToast, guestName, guestsText } from './bookingText';
 import '../../../components/common/ui.css';
 import './booking-detail.css';
 
@@ -24,7 +24,7 @@ export function BookingDetailPage({ now }: { now?: Date }) {
 }
 
 function BookingView({ bookingId, now }: { bookingId: string; now: Date }) {
-  const { state, tab, setTab, retry, apply, refresh } = useBooking(bookingId);
+  const { state, tab, showInList, retry, apply, refresh } = useBooking(bookingId);
   const { busyIds, cancel, archive, unarchive } = useBookingActions({ apply, refresh });
   const dialog = useConfirmDialog();
   const toast = useToast();
@@ -38,13 +38,13 @@ function BookingView({ bookingId, now }: { bookingId: string; now: Date }) {
     const outcome = await cancel(booking, answer.reason ?? '');
     if (!outcome) return;
     toast.show(cancelToast(booking, outcome));
-    // The answer has only the new status; the time and the money return come with the booking itself.
-    if (outcome.kind === 'done') void refresh();
     // The button goes away with the focus on it, so focus moves to the guest's name, or to the page when
     // the booking is gone too.
     const gone = outcome.kind === 'changed' && !outcome.booking;
     if (gone) page.current?.focus();
     else if (outcome.kind === 'done' || outcome.kind === 'changed') guest.current?.focus();
+    // The answer has only the new status; the time and the money return come with the booking itself.
+    if (outcome.kind === 'done' && !(await refresh()) && page.current) toast.show(MONEY_RETURN_NOT_LOADED);
   };
 
   // Archive and Unarchive open the list on the tab the booking is in now.
@@ -56,7 +56,7 @@ function BookingView({ bookingId, now }: { bookingId: string; now: Date }) {
     // No page any more: the provider has moved on, so leave them where they are.
     if (!page.current) return;
     if (outcome.kind === 'done') {
-      setTab(action === 'archive' ? 'archived' : tabOf({ ...booking, archivedAt: null }));
+      showInList(action === 'archive' ? 'archived' : tabOf({ ...booking, archivedAt: null }), booking.branchId);
       void navigate('/bookings');
     } else if (outcome.kind === 'changed') page.current.focus();
   };

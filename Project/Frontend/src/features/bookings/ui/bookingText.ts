@@ -134,6 +134,13 @@ export function cancelToast(booking: BookingListItem, outcome: ActionOutcome): T
   }
 }
 
+/** After a cancel that worked, when the booking could not be read again. */
+export const MONEY_RETURN_NOT_LOADED: ToastInput = {
+  message: 'We couldn’t load the money return. Reload the page to see it.',
+  tone: 'info',
+  durationMs: 0,
+};
+
 /** The message after Confirm or Decline. One that says the booking changed stays until it is closed, as in Figma. */
 export function outcomeToast(action: 'confirm' | 'decline', booking: BookingListItem, outcome: ActionOutcome): ToastInput {
   const name = booking.customerName?.trim() || 'the guest';

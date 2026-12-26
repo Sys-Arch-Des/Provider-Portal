@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { HttpError } from '../../../services/http/httpClient';
 import { bookingFilterStore, useBookingFilter } from '../../../stores/bookingFilterStore';
-import { withChange } from '../bookingList';
+import { ALL_PROPERTIES, withChange } from '../bookingList';
 import { useBookingService } from '../services/BookingServiceContext';
 import type { BookingChange } from '../services/bookingService';
 import type { BookingDetail, BookingTab } from '../types';
@@ -20,14 +20,19 @@ export interface UseBooking {
   state: BookingState;
   /** The tab the list is on. The filter store keeps it and the property, so a plain link to the list returns to both. */
   tab: BookingTab;
-  /** Chooses the tab the list opens on. */
-  setTab: (tab: BookingTab) => void;
+  /** Makes the list open on this tab, and on all properties when its filter would hide a booking of this property. */
+  showInList: (tab: BookingTab, branchId: string) => void;
   /** Loads from the start, with the loading state. */
   retry: () => void;
   /** Shows a change the server answered. An older one than on the page is ignored. */
   apply: (change: BookingChange) => void;
   /** Reads the booking again while the page stays in place: a list of one, empty when it is gone, null when that failed. */
   refresh: () => Promise<BookingDetail[] | null>;
+}
+
+function showInList(tab: BookingTab, branchId: string) {
+  bookingFilterStore.setTab(tab);
+  if (bookingFilterStore.get().branchId !== branchId) bookingFilterStore.setBranch(ALL_PROPERTIES);
 }
 
 export function useBooking(bookingId: string): UseBooking {
@@ -67,5 +72,5 @@ export function useBooking(bookingId: string): UseBooking {
     }
   }, [service, bookingId]);
 
-  return { state, tab, setTab: bookingFilterStore.setTab, retry, apply, refresh };
+  return { state, tab, showInList, retry, apply, refresh };
 }

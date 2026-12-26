@@ -48,7 +48,7 @@ export interface MoneyReturn {
   status: 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'UNSUPPORTED' | 'UNKNOWN_REQUIRES_RECONCILIATION';
   /** The payment provider's reference of the transfer; null until there is one. */
   reference: string | null;
-  /** Why it failed, as the payment provider says it, for example RECEIVER_UNREGISTERED. */
+  /** Why it failed: PayPal's own code, for example RECEIVER_UNREGISTERED, or the Customer Portal's, for example ALREADY_RETURNED. */
   failureCode: string | null;
   /** When the status last changed (ISO 8601). */
   updatedAt: string;
