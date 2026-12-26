@@ -1,0 +1,5 @@
+{
+  "messageId": "{{messageId}}", "correlationId": "{{correlationId}}", "type": "booking.lookup.request",
+  "timestamp": "{{now}}", "attempt": 1,
+  "payload": { "platformId": "platform-14", "customerId": "{{customerId}}", "orderId": "{{orderId}}" }
+}

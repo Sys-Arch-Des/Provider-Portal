@@ -63,6 +63,7 @@ describe('useBookings', () => {
   it('reports an error, and loads again when asked', async () => {
     let calls = 0;
     const flaky: BookingService = {
+      ...createMockBookingService(0),
       listBookings: (signal) => (++calls === 1 ? Promise.reject(new Error('down')) : createMockBookingService(0).listBookings(signal)),
     };
     const { result } = renderBookings(flaky);
@@ -77,7 +78,7 @@ describe('useBookings', () => {
 
   it('shows the newest load when an older one answers last', async () => {
     const pending: Array<(items: BookingListItem[]) => void> = [];
-    const racing: BookingService = { listBookings: () => new Promise((resolve) => pending.push(resolve)) };
+    const racing: BookingService = { ...createMockBookingService(0), listBookings: () => new Promise((resolve) => pending.push(resolve)) };
     const { result } = renderBookings(racing);
     const all = await createMockBookingService(0, () => NOW).listBookings();
 
@@ -93,12 +94,75 @@ describe('useBookings', () => {
 
   it('does not show an answer that arrives after the page is left', async () => {
     let finish: (items: BookingListItem[]) => void = () => {};
-    const slow: BookingService = { listBookings: () => new Promise((resolve) => (finish = resolve)) };
+    const slow: BookingService = { ...createMockBookingService(0), listBookings: () => new Promise((resolve) => (finish = resolve)) };
     const { result, unmount } = renderBookings(slow);
 
     unmount();
     finish([]);
 
     expect(result.current.state.status).toBe('loading');
+  });
+
+  it('applies an answered status, and an older list read before it does not undo it', async () => {
+    const mock = createMockBookingService(0, () => NOW);
+    const before = await mock.listBookings();
+    const { result } = renderBookings({ ...mock, listBookings: async () => before });
+    await ready(result);
+
+    act(() => result.current.apply({ bookingId: 'bk-1', bookingStatus: 'APPROVED', reservationVersion: 2 }));
+    expect((await ready(result)).counts).toMatchObject({ new: 5, confirmed: 4 });
+
+    await act(async () => void (await result.current.refresh()));
+    expect((await ready(result)).counts).toMatchObject({ new: 5, confirmed: 4 });
+  });
+
+  it('keeps the bookings on the page when a refresh fails', async () => {
+    const mock = createMockBookingService(0, () => NOW);
+    let calls = 0;
+    const { result } = renderBookings({ ...mock, listBookings: () => (++calls === 1 ? mock.listBookings() : Promise.reject(new Error('down'))) });
+    await ready(result);
+
+    let answer: BookingListItem[] | null = [];
+    await act(async () => void (answer = await result.current.refresh()));
+
+    expect(answer).toBeNull();
+    expect((await ready(result)).counts.new).toBe(6);
+  });
+
+  it('ignores an answered status that is older than the one on the page', async () => {
+    const { result } = renderBookings();
+    await ready(result);
+
+    act(() => result.current.apply({ bookingId: 'bk-1', bookingStatus: 'CANCELLED_BY_CUSTOMER', reservationVersion: 3 }));
+    act(() => result.current.apply({ bookingId: 'bk-1', bookingStatus: 'APPROVED', reservationVersion: 2 }));
+
+    expect((await ready(result)).counts).toMatchObject({ confirmed: 3, cancelled: 3 });
+  });
+
+  it('with two refreshes, shows the older answer when the newer one fails, and never the older one after the newer', async () => {
+    const mock = createMockBookingService(0, () => NOW);
+    const all = await mock.listBookings();
+    const waiting: { resolve: (items: BookingListItem[]) => void; reject: (e: Error) => void }[] = [];
+    let first = true;
+    const listBookings = () => {
+      if (first) {
+        first = false;
+        return Promise.resolve(all);
+      }
+      return new Promise<BookingListItem[]>((resolve, reject) => waiting.push({ resolve, reject }));
+    };
+    const { result } = renderBookings({ ...mock, listBookings });
+    await ready(result);
+    const refreshTwice = () => act(async () => void [result.current.refresh(), result.current.refresh()]);
+
+    await refreshTwice();
+    await act(async () => waiting[1].reject(new Error('down')));
+    await act(async () => waiting[0].resolve(all.slice(1)));
+    expect((await ready(result)).counts.new).toBe(5);
+
+    await refreshTwice();
+    await act(async () => waiting[3].resolve(all.slice(2)));
+    await act(async () => waiting[2].resolve(all));
+    expect((await ready(result)).counts.new).toBe(4);
   });
 });

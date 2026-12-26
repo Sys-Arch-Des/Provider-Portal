@@ -1,5 +1,6 @@
 package com.roomscanner.pp.account;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -12,14 +13,23 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.i18n.phonenumbers.NumberParseException;
 import com.google.i18n.phonenumbers.PhoneNumberUtil;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import com.roomscanner.pp.account.RegistrationFailure.FieldError;
 
 /**
- * Reads the signed-in provider's profile (PP-PROFILE-S01, U01) and the country reference list (M2-28a).
- * The directory says which shard holds the account; the profile is then read from that shard only.
+ * The signed-in provider's profile (PP-PROFILE-S01, U01): reads and the country list (M2-28a), and edits (M2-28b).
+ * The directory says which shard holds the account; the profile is then read and written on that shard only.
  */
 @Service
 final class ProfileService {
@@ -27,9 +37,13 @@ final class ProfileService {
     private static final List<String> EDITABLE_FIELDS =
             List.of("companyName", "phone", "countryOfResidence", "addressLine", "city", "category");
     private static final PhoneNumberUtil PHONES = PhoneNumberUtil.getInstance();
+    private static final Logger log = LoggerFactory.getLogger(ProfileService.class);
+    private static final int RECOVERY_BATCH_SIZE = 50;
 
     private final JdbcTemplate directory;
+    private final TransactionTemplate directoryTx;
     private final Map<String, JdbcTemplate> shards;
+    private final Map<String, TransactionTemplate> shardTx;
     private final ObjectMapper json;
 
     ProfileService(@Qualifier("directoryDataSource") DataSource directory,
@@ -38,19 +52,15 @@ final class ProfileService {
                    ObjectMapper json) {
         this.json = json;
         this.directory = new JdbcTemplate(directory);
+        directoryTx = new TransactionTemplate(new JdbcTransactionManager(directory));
         shards = Map.of("shard-1", new JdbcTemplate(shard1), "shard-2", new JdbcTemplate(shard2));
+        shardTx = Map.of("shard-1", new TransactionTemplate(new JdbcTransactionManager(shard1)),
+                "shard-2", new TransactionTemplate(new JdbcTransactionManager(shard2)));
     }
 
     ProfileView profile(UUID accountId) {
-        String destination = directory.query("""
-                SELECT s.destination_ref
-                  FROM account_placement p
-                  JOIN shard s ON s.shard_id = p.shard_id
-                 WHERE p.account_id = ? AND p.status = 'PLACED'
-                """, (rs, row) -> rs.getString("destination_ref"), accountId).stream().findFirst()
-                .orElseThrow(ProfileFailure::notFound);
-        JdbcTemplate shard = shards.get(destination);
-        if (shard == null) throw ProfileFailure.unavailable();
+        String destination = destination(accountId);
+        JdbcTemplate shard = shard(destination);
 
         // FENCED rows are still served: reads keep working from the source shard during a move (design §6).
         AccountRow account = shard.query("""
@@ -65,10 +75,252 @@ final class ProfileService {
                         rs.getString("city"), rs.getString("category"), rs.getString("logo")),
                 accountId).stream().findFirst().orElseThrow(ProfileFailure::notFound);
 
-        String ssoProvider = "SSO".equals(account.authMethod())
-                ? directory.query("SELECT issuer FROM sso_identity WHERE account_id = ?",
-                        (rs, row) -> ssoProvider(rs.getString("issuer")), accountId).stream().findFirst().orElse(null)
-                : null;
+        return view(accountId, account, "SSO".equals(account.authMethod()) ? ssoProviderOf(accountId) : null);
+    }
+
+    /**
+     * PATCH /api/v1/providers/me/profile (M2-28b). Applies the edit only if {@code expectedVersion} is current, and
+     * at most once per {@code idempotencyKey}: a repeat with the same body returns the first response.
+     *
+     * <p>A repeated key is answered from {@code profile_edit} before the directory is touched, so a repeat never
+     * reserves, frees or restores a phone number.
+     *
+     * <p>A new phone number is reserved in the directory before the shard commits, so it can never be claimed by
+     * two accounts. After the shard step the reservation is settled against the shard: it replaces the old number
+     * only if the shard now holds it, and is released otherwise. If the request stops between the two,
+     * {@link #recoverPhoneChanges()} settles it the same way.
+     */
+    ProfileView update(UUID accountId, long expectedVersion, UUID idempotencyKey, ProfileEdit edit) {
+        String destination = destination(accountId);
+        shard(destination);
+        String targetDestination = edit.countryOfResidence() == null ? null : countryDestination(edit.countryOfResidence());
+        String ssoProvider = ssoProviderOf(accountId);
+        UUID changeId = UUID.nameUUIDFromBytes((accountId + ":" + idempotencyKey).getBytes(StandardCharsets.US_ASCII));
+
+        // A repeat is answered before the phone is reserved: it must not change the directory or fail on a number
+        // that has since moved to another account.
+        ProfileView repeat = previousResponse(shard(destination), accountId, idempotencyKey, edit.fingerprint());
+        if (repeat != null) return repeat;
+
+        String phone = edit.phone();
+        boolean reserved = phone != null && directoryTx.execute(status -> reservePhone(accountId, phone, changeId));
+        try {
+            return shardTx.get(destination).execute(status -> apply(destination, accountId, expectedVersion,
+                    idempotencyKey, edit, targetDestination, ssoProvider));
+        } finally {
+            // Also after a failure: the shard row was locked, so whatever it holds now is final for this request.
+            if (reserved) settlePhoneOrLeaveForRecovery(destination, accountId, changeId, phone);
+        }
+    }
+
+    /** The stored response of an earlier request with this key, or null; 409 if that request had another body. */
+    private ProfileView previousResponse(JdbcTemplate shard, UUID accountId, UUID idempotencyKey, String fingerprint) {
+        var previous = shard.query("""
+                SELECT request_hash, response::text AS response FROM profile_edit
+                 WHERE account_id = ? AND idempotency_key = ?
+                """, (rs, row) -> new String[] {rs.getString("request_hash"), rs.getString("response")},
+                accountId, idempotencyKey).stream().findFirst();
+        if (previous.isEmpty()) return null;
+        if (!previous.get()[0].equals(fingerprint)) throw ProfileFailure.idempotencyConflict();
+        return read(previous.get()[1], ProfileView.class);
+    }
+
+    private void settlePhoneOrLeaveForRecovery(String destination, UUID accountId, UUID changeId, String phone) {
+        try {
+            settlePhone(destination, accountId, changeId, phone);
+        } catch (DataAccessException | TransactionException e) {
+            log.warn("Phone change {} is left for the recovery job", changeId);
+        }
+    }
+
+    /**
+     * Finishes the reservation if the shard holds the reserved number, and releases it otherwise. The number a
+     * replayed or refused request reserved is never made current, so an old number cannot come back.
+     */
+    private void settlePhone(String destination, UUID accountId, UUID changeId, String phone) {
+        String saved = shard(destination).query("SELECT phone FROM provider_account WHERE account_id = ?",
+                (rs, row) -> rs.getString("phone"), accountId).stream().findFirst().orElse(null);
+        if (phone.equals(saved)) {
+            directoryTx.executeWithoutResult(status -> finishPhone(accountId, changeId, phone));
+        } else {
+            releasePhone(accountId, changeId, phone);
+        }
+    }
+
+    private ProfileView apply(String destination, UUID accountId, long expectedVersion, UUID idempotencyKey,
+                              ProfileEdit edit, String targetDestination, String ssoProvider) {
+        JdbcTemplate shard = shards.get(destination);
+        LockedAccount locked = shard.query("""
+                SELECT a.company_name, a.address, a.country_of_residence, a.email, a.phone, a.auth_method, a.version,
+                       a.display_name, a.city, a.category, a.logo::text AS logo, g.mode
+                  FROM provider_account a
+                  JOIN shard_account_guard g ON g.account_id = a.account_id
+                 WHERE a.account_id = ? AND a.account_status = 'ACTIVE'
+                   FOR UPDATE OF a, g
+                """, (rs, row) -> new LockedAccount(new AccountRow(rs.getString("company_name"),
+                        rs.getString("address"), rs.getString("country_of_residence"), rs.getString("email"),
+                        rs.getString("phone"), rs.getString("auth_method"), rs.getLong("version"),
+                        rs.getString("display_name"), rs.getString("city"), rs.getString("category"),
+                        rs.getString("logo")), rs.getString("mode")),
+                accountId).stream().findFirst().orElseThrow(ProfileFailure::notFound);
+
+        // Checked again under the row lock, for a repeat that raced the first request. A repeat is answered
+        // before any other check, so a retry after success never fails on the new version.
+        String fingerprint = edit.fingerprint();
+        ProfileView repeat = previousResponse(shard, accountId, idempotencyKey, fingerprint);
+        if (repeat != null) return repeat;
+
+        switch (locked.mode()) {
+            case "SERVING" -> { }
+            case "FENCED", "STAGED" -> throw ProfileFailure.migrating();
+            default -> throw ProfileFailure.notFound();
+        }
+        AccountRow current = locked.account();
+        if (current.version() != expectedVersion) throw ProfileFailure.versionConflict();
+        if (edit.countryOfResidence() != null && !edit.countryOfResidence().equals(current.countryOfResidence())
+                && !destination.equals(targetDestination)) {
+            throw ProfileFailure.moveNotAvailable();
+        }
+
+        AccountRow updated = new AccountRow(
+                or(edit.companyName(), current.companyName()), or(edit.addressLine(), current.address()),
+                or(edit.countryOfResidence(), current.countryOfResidence()), current.email(),
+                or(edit.phone(), current.phone()), current.authMethod(), current.version() + 1,
+                current.displayName(), or(edit.city(), current.city()), or(edit.category(), current.category()),
+                current.logo());
+        shard.update("""
+                UPDATE provider_account
+                   SET company_name = ?, address = ?, country_of_residence = ?, phone = ?, city = ?, category = ?,
+                       version = ?
+                 WHERE account_id = ?
+                """, updated.companyName(), updated.address(), updated.countryOfResidence(), updated.phone(),
+                updated.city(), updated.category(), updated.version(), accountId);
+        ProfileView view = view(accountId, updated, "SSO".equals(updated.authMethod()) ? ssoProvider : null);
+        shard.update("""
+                INSERT INTO profile_edit (account_id, idempotency_key, request_hash, response)
+                VALUES (?, ?, ?, CAST(? AS jsonb))
+                """, accountId, idempotencyKey, fingerprint, write(view));
+        return view;
+    }
+
+    /** Returns true when this request holds a reservation it must finish or release. */
+    private boolean reservePhone(UUID accountId, String phone, UUID changeId) {
+        int inserted = directory.update("""
+                INSERT INTO login_directory_entry (identifier_type, identifier_value, account_id, state, change_id)
+                VALUES ('PHONE', ?, ?, 'RESERVED', ?)
+                ON CONFLICT (identifier_type, identifier_value) DO NOTHING
+                """, phone, accountId, changeId);
+        if (inserted == 1) return true;
+        var holder = directory.query("""
+                SELECT account_id, state, change_id FROM login_directory_entry
+                 WHERE identifier_type = 'PHONE' AND identifier_value = ? FOR UPDATE
+                """, (rs, row) -> new PhoneHolder(rs.getObject("account_id", UUID.class), rs.getString("state"),
+                        rs.getObject("change_id", UUID.class)), phone).stream().findFirst()
+                .orElseThrow(ProfileFailure::editInProgress);
+        if (!holder.accountId().equals(accountId)) throw ProfileFailure.phoneAlreadyUsed();
+        if ("CURRENT".equals(holder.state())) return false;
+        if (changeId.equals(holder.changeId())) return true;
+        throw ProfileFailure.editInProgress();
+    }
+
+    /** Frees only this number: a request reusing a key shares its change ID with the first request. */
+    private void releasePhone(UUID accountId, UUID changeId, String phone) {
+        try {
+            directory.update("""
+                    DELETE FROM login_directory_entry
+                     WHERE identifier_type = 'PHONE' AND identifier_value = ? AND account_id = ? AND change_id = ?
+                       AND state = 'RESERVED'
+                    """, phone, accountId, changeId);
+        } catch (DataAccessException e) {
+            log.warn("Phone reservation {} is left for the recovery job", changeId);
+        }
+    }
+
+    /** Makes the reserved number the account's sign-in phone and frees the old one. Safe to run twice. */
+    private void finishPhone(UUID accountId, UUID changeId, String phone) {
+        boolean open = !directory.query("""
+                SELECT 1 FROM login_directory_entry
+                 WHERE identifier_type = 'PHONE' AND identifier_value = ? AND account_id = ? AND change_id = ?
+                   AND state = 'RESERVED' FOR UPDATE
+                """, (rs, row) -> 1, phone, accountId, changeId).isEmpty();
+        if (!open) return;
+        directory.update("""
+                DELETE FROM login_directory_entry
+                 WHERE identifier_type = 'PHONE' AND account_id = ? AND state = 'CURRENT' AND identifier_value <> ?
+                """, accountId, phone);
+        directory.update("""
+                UPDATE login_directory_entry SET state = 'CURRENT', change_id = NULL
+                 WHERE identifier_type = 'PHONE' AND identifier_value = ?
+                """, phone);
+    }
+
+    /**
+     * Every minute: a phone reservation older than five minutes belongs to a request that stopped. If the shard
+     * saved that number, the switch is finished; otherwise the number is released.
+     */
+    @Scheduled(fixedDelay = 60_000, initialDelay = 60_000)
+    synchronized void recoverPhoneChanges() {
+        List<OpenChange> open;
+        try {
+            open = directory.query("""
+                    SELECT e.account_id, e.change_id, e.identifier_value, s.destination_ref
+                      FROM login_directory_entry e
+                      JOIN account_placement p ON p.account_id = e.account_id
+                      JOIN shard s ON s.shard_id = p.shard_id
+                     WHERE e.identifier_type = 'PHONE' AND e.state = 'RESERVED' AND e.change_id IS NOT NULL
+                       AND e.reserved_at <= now() - interval '5 minutes'
+                     ORDER BY e.reserved_at LIMIT ?
+                    """, (rs, row) -> new OpenChange(rs.getObject("account_id", UUID.class),
+                            rs.getObject("change_id", UUID.class), rs.getString("identifier_value"),
+                            rs.getString("destination_ref")), RECOVERY_BATCH_SIZE);
+        } catch (DataAccessException e) {
+            log.warn("Phone change recovery could not read the directory");
+            return;
+        }
+        for (OpenChange change : open) {
+            try {
+                settlePhone(change.destination(), change.accountId(), change.changeId(), change.phone());
+            } catch (DataAccessException | TransactionException | ProfileFailure e) {
+                log.warn("Phone change {} is still pending", change.changeId());
+            }
+        }
+    }
+
+    private String destination(UUID accountId) {
+        return directory.query("""
+                SELECT s.destination_ref
+                  FROM account_placement p
+                  JOIN shard s ON s.shard_id = p.shard_id
+                 WHERE p.account_id = ? AND p.status = 'PLACED'
+                """, (rs, row) -> rs.getString("destination_ref"), accountId).stream().findFirst()
+                .orElseThrow(ProfileFailure::notFound);
+    }
+
+    /** The shard a country of residence maps to, as registration resolves it. */
+    private String countryDestination(String country) {
+        return directory.query("""
+                SELECT s.destination_ref
+                  FROM country c
+                  LEFT JOIN residence_shard_map m ON m.country_code = c.country_code
+                  LEFT JOIN shard s ON s.shard_id = m.shard_id OR (m.shard_id IS NULL AND s.is_default)
+                 WHERE c.country_code = ?
+                """, (rs, row) -> rs.getString("destination_ref"), country).stream().findFirst()
+                .orElseThrow(() -> ProfileFailure.validation(List.of(new FieldError("countryOfResidence",
+                        "Choose a country of residence from the list."))));
+    }
+
+    private JdbcTemplate shard(String destination) {
+        JdbcTemplate shard = destination == null ? null : shards.get(destination);
+        if (shard == null) throw ProfileFailure.unavailable();
+        return shard;
+    }
+
+    private String ssoProviderOf(UUID accountId) {
+        return directory.query("SELECT issuer FROM sso_identity WHERE account_id = ?",
+                (rs, row) -> ssoProvider(rs.getString("issuer")), accountId).stream().findFirst().orElse(null);
+    }
+
+    private ProfileView view(UUID accountId, AccountRow account, String ssoProvider) {
         Phone phone = split(account.phone());
         // Until the provider sets a public name, guests see the company name (design §3.1).
         String displayName = account.displayName() != null ? account.displayName() : account.companyName();
@@ -78,12 +330,27 @@ final class ProfileService {
     }
 
     private LogoView logo(String stored) {
-        if (stored == null) return null;
+        return stored == null ? null : read(stored, LogoView.class);
+    }
+
+    private <T> T read(String stored, Class<T> type) {
         try {
-            return json.readValue(stored, LogoView.class);
+            return json.readValue(stored, type);
         } catch (JsonProcessingException e) {
-            throw new IllegalStateException("Stored logo is not a LogoView", e);
+            throw new IllegalStateException("Stored JSON is not a " + type.getSimpleName(), e);
         }
+    }
+
+    private String write(Object value) {
+        try {
+            return json.writeValueAsString(value);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Cannot store the profile response", e);
+        }
+    }
+
+    private static String or(String edited, String current) {
+        return edited != null ? edited : current;
     }
 
     List<CountryView> countries() {
@@ -126,6 +393,10 @@ final class ProfileService {
                               String phone, String authMethod, long version, String displayName, String city,
                               String category, String logo) {}
 
+    private record LockedAccount(AccountRow account, String mode) {}
+    private record PhoneHolder(UUID accountId, String state, UUID changeId) {}
+    private record OpenChange(UUID accountId, UUID changeId, String phone, String destination) {}
+
     /** GET /api/v1/providers/me/profile. city, category and logo are null until the provider sets them. */
     record ProfileView(UUID accountId, long version, String authType, String ssoProvider, String email,
                        String companyName, String displayName, String phoneCountryCode, String phoneNumber,
@@ -141,11 +412,19 @@ final class ProfileService {
     static final class ProfileFailure extends RuntimeException {
         final HttpStatus status;
         final String code;
+        final boolean retryable;
+        final List<FieldError> fieldErrors;
 
         ProfileFailure(HttpStatus status, String code, String message) {
+            this(status, code, message, false, List.of());
+        }
+
+        ProfileFailure(HttpStatus status, String code, String message, boolean retryable, List<FieldError> fieldErrors) {
             super(message);
             this.status = status;
             this.code = code;
+            this.retryable = retryable;
+            this.fieldErrors = List.copyOf(fieldErrors);
         }
 
         static ProfileFailure unauthenticated() {
@@ -159,7 +438,56 @@ final class ProfileService {
 
         static ProfileFailure unavailable() {
             return new ProfileFailure(HttpStatus.SERVICE_UNAVAILABLE, "TEMPORARILY_UNAVAILABLE",
-                    "Your profile is temporarily unavailable. Try again.");
+                    "Your profile is temporarily unavailable. Try again.", true, List.of());
+        }
+
+        static ProfileFailure validation(List<FieldError> errors) {
+            return new ProfileFailure(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Check the highlighted fields.",
+                    false, errors);
+        }
+
+        static ProfileFailure notEditable(List<FieldError> errors) {
+            return new ProfileFailure(HttpStatus.FORBIDDEN, "FIELD_NOT_EDITABLE",
+                    "One of these fields cannot be changed for your account.", false, errors);
+        }
+
+        static ProfileFailure versionRequired() {
+            return new ProfileFailure(HttpStatus.PRECONDITION_REQUIRED, "VERSION_REQUIRED",
+                    "Send the profile version you edited in If-Match.");
+        }
+
+        static ProfileFailure versionConflict() {
+            return new ProfileFailure(HttpStatus.CONFLICT, "VERSION_CONFLICT",
+                    "Your profile was changed somewhere else. Reload to see the latest version.");
+        }
+
+        static ProfileFailure idempotencyConflict() {
+            return new ProfileFailure(HttpStatus.CONFLICT, "IDEMPOTENCY_CONFLICT",
+                    "This Idempotency-Key was already used for a different edit.");
+        }
+
+        static ProfileFailure phoneAlreadyUsed() {
+            return new ProfileFailure(HttpStatus.CONFLICT, "PHONE_ALREADY_USED",
+                    "This phone number is used by another account.", false,
+                    List.of(new FieldError("phone", "This phone number is used by another account.")));
+        }
+
+        /** Another edit of this account is switching to the same number right now. */
+        static ProfileFailure editInProgress() {
+            return new ProfileFailure(HttpStatus.CONFLICT, "EDIT_IN_PROGRESS",
+                    "Another change to this profile is still being saved. Try again.", true, List.of());
+        }
+
+        static ProfileFailure migrating() {
+            return new ProfileFailure(HttpStatus.LOCKED, "ACCOUNT_MIGRATING",
+                    "Your account is being moved to its new region. Try again in a few seconds.", true, List.of());
+        }
+
+        /** Until the shard move (M2-28c) exists, a country that maps to another shard cannot be saved. */
+        static ProfileFailure moveNotAvailable() {
+            return new ProfileFailure(HttpStatus.CONFLICT, "ACCOUNT_MOVE_NOT_AVAILABLE",
+                    "Moving your account to that country is not available yet. Nothing was saved.", false,
+                    List.of(new FieldError("countryOfResidence", "Moving to this country is not available yet.")));
         }
     }
 }

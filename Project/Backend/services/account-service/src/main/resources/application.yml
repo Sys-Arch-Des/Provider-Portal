@@ -12,6 +12,10 @@ spring:
   jackson:
     parser:
       strict-duplicate-detection: true
+  data:
+    redis:
+      repositories:
+        enabled: false
   mail:
     host: ${ACCOUNT_SMTP_HOST:localhost}
     port: ${ACCOUNT_SMTP_PORT:1025}
@@ -25,6 +29,15 @@ account:
     key: ${ACCOUNT_REGISTRATION_KEY:}
     activation-base-url: ${ACCOUNT_ACTIVATION_BASE_URL:http://localhost:8080}
     mail-from: ${ACCOUNT_MAIL_FROM:provider-portal@example.test}
+  session:
+    # Two different random 32-byte keys in Base64. Sign-in returns 503 while either is blank.
+    access-key: ${ACCOUNT_ACCESS_TOKEN_KEY:}
+    refresh-key: ${ACCOUNT_REFRESH_TOKEN_KEY:}
+    # Holds only revocation markers. Routing and caches use other Redis instances.
+    revocation-redis:
+      host: ${ACCOUNT_REVOCATION_REDIS_HOST:localhost}
+      port: ${ACCOUNT_REVOCATION_REDIS_PORT:6379}
+      password: ${ACCOUNT_REVOCATION_REDIS_PASSWORD:}
 
 eureka:
   client:
@@ -37,6 +50,8 @@ management:
   health:
     mail:
       enabled: false # An SMTP outage leaves queued mail retryable without taking down other Account Service APIs.
+    redis:
+      enabled: false # Session checks return 503 without the revocation store. Registration and activation keep working.
   endpoints:
     web:
       exposure:

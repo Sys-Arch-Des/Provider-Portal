@@ -57,4 +57,12 @@ class OrderDirectory {
             return new Bound(row.getObject("branch_id", UUID.class), ShardId.of(row.getInt("shard_id")), hash);
         }, request.platformId(), request.orderId());
     }
+
+    /** Approve, cancel and PP-05 carry only the booking, so they find its shard here. A repeated call changes nothing. */
+    void recordBooking(UUID bookingId, Bound route) {
+        directory.update("""
+                INSERT INTO booking_locator (ref_type, ref_value, branch_id, shard_id) VALUES ('BOOKING', ?, ?, ?)
+                ON CONFLICT (ref_type, ref_value) DO NOTHING
+                """, bookingId, route.branchId(), route.shard().value());
+    }
 }
