@@ -13,7 +13,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"eureka.client.enabled=false"})
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "eureka.client.enabled=false", "spring.kafka.listener.auto-startup=false"})
 class SearchServiceApplicationTest extends SearchDatabasesTestSupport {
 
     @Autowired
@@ -41,12 +42,5 @@ class SearchServiceApplicationTest extends SearchDatabasesTestSupport {
     @Test
     void startsWithTheTwoSquadCountries() {
         assertThat(databases.countries()).containsExactlyInAnyOrder("VN", "US");
-    }
-
-    private static void register(DynamicPropertyRegistry registry, String name,
-            SearchDatabaseProperties.Connection connection) {
-        registry.add(name + ".url", connection::url);
-        registry.add(name + ".username", connection::username);
-        registry.add(name + ".password", connection::password);
     }
 }
