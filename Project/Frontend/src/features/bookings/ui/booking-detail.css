@@ -13,7 +13,7 @@
 .bd-back:hover { text-decoration: underline; text-underline-offset: 3px; }
 .bd-back:focus-visible, .bd-head__guest:focus-visible, .bd-page:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
 
-/* The Cancel button is beside the guest on wide screens and under everything on phones. */
+/* The Cancel or Archive button is beside the guest on wide screens and under everything on phones. */
 .bd-detail { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 22px; width: 100%; }
 .bd-head { display: flex; align-items: flex-end; gap: 20px; grid-column: 1; padding-bottom: 20px; border-bottom: 1px solid var(--pp-border-subtle); }
 .bd-head:not(:has(+ .bd-action)) { grid-column: 1 / -1; }
@@ -83,7 +83,7 @@
   .bd-detail { grid-template-columns: minmax(0, 1fr); row-gap: 16px; }
   .bd-head { padding-bottom: 0; border-bottom: 0; }
   .bd-action { order: 1; padding: 0; border-bottom: 0; }
-  .bd-cancel { flex: 1; }
+  .bd-action > * { flex: 1; }
   .bd-head__photo { display: none; }
   .bd-head__text { gap: 16px; }
   .bd-head__guest { font-size: var(--e-type-dialog-title-size); line-height: var(--e-type-dialog-title-line); letter-spacing: var(--e-type-dialog-title-tracking); }

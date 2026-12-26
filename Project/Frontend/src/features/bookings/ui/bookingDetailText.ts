@@ -95,6 +95,11 @@ export function isCancelled({ bookingStatus }: BookingListItem) {
   return bookingStatus === 'CANCELLED_BY_CUSTOMER' || bookingStatus === 'CANCELLED_BY_PROVIDER';
 }
 
+/** Only a booking that is over. Archiving a confirmed one before the stay is still open with Room (2.5-2.6-frontend.md §7). */
+export function canArchive(booking: BookingListItem) {
+  return !booking.archivedAt && (isCancelled(booking) || booking.bookingStatus === 'COMPLETED');
+}
+
 /** Null for a new request: it is not known yet if the stay happens. */
 export function reviewText(booking: BookingDetail) {
   if (isCancelled(booking)) return 'Cancelled stays can’t be reviewed';
@@ -134,18 +139,19 @@ function cancellationStep(booking: BookingDetail, at: string): PaymentStep {
     const reason = booking.cancellationReason?.trim();
     return { title: 'The guest cancelled', text: reason ? `Reason: “${reason}” ${free}` : free, at, state: 'done' };
   }
-  return { title: booking.approvedAt ? 'You cancelled' : 'You declined', text: `${free} The guest was told by email.`, at, state: 'done' };
+  return { title: booking.approvedAt ? 'You cancelled' : 'You declined', text: `${free} The guest was told in the RoomScanner app.`, at, state: 'done' };
 }
 
-/** What a failure code means. A code that is not here is shown as it is. */
+/** What a CP-05 failure code means. CP can also refuse a return itself, so only PayPal's own codes name PayPal. */
 const FAILURES: Record<string, string> = {
-  RECEIVER_UNREGISTERED: 'the receiving account can’t accept payments',
+  RECEIVER_UNREGISTERED: 'PayPal: the receiving account can’t accept payments',
+  PAYER_NOT_FOUND: 'We couldn’t find the PayPal account the guest paid with',
+  ALREADY_RETURNED: 'Money was already returned for this payment',
 };
 
 function failureText(code: string | null) {
-  if (!code) return 'PayPal could not make the transfer.';
-  const meaning = FAILURES[code];
-  return meaning ? `PayPal: ${meaning} (${code}).` : `PayPal could not make the transfer (${code}).`;
+  if (!code) return 'The money could not be sent back.';
+  return `${FAILURES[code] ?? 'The money could not be sent back'} (${code}).`;
 }
 
 function moneyReturnStep(booking: BookingDetail, { status, reference, failureCode, updatedAt }: MoneyReturn): PaymentStep {

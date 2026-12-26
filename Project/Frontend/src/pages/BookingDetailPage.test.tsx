@@ -336,7 +336,7 @@ describe('a cancelled booking', () => {
 
     const [, , cancelled, returned] = await steps();
     expect(within(cancelled).getByText('You cancelled')).toBeTruthy();
-    expect(within(cancelled).getByText('The rooms are free again. The guest was told by email.')).toBeTruthy();
+    expect(within(cancelled).getByText('The rooms are free again. The guest was told in the RoomScanner app.')).toBeTruthy();
     expect(within(cancelled).getByText('12 Jan 09:15')).toBeTruthy();
     expect(within(returned).getByText('Money return sent')).toBeTruthy();
     expect(within(returned).getByText('₫2,700,000 from your account back to the guest. Separate transfer, not a card refund. Ref RP-7F3A21-1.')).toBeTruthy();
@@ -365,8 +365,10 @@ describe('a cancelled booking', () => {
 
   it.each([
     ['RECEIVER_UNREGISTERED', 'PayPal: the receiving account can’t accept payments (RECEIVER_UNREGISTERED).'],
-    ['SOMETHING_NEW', 'PayPal could not make the transfer (SOMETHING_NEW).'],
-    [null, 'PayPal could not make the transfer.'],
+    ['SOMETHING_NEW', 'The money could not be sent back (SOMETHING_NEW).'],
+    // CP decides this one itself, so it doesn't name PayPal.
+    ['ALREADY_RETURNED', 'Money was already returned for this payment (ALREADY_RETURNED).'],
+    [null, 'The money could not be sent back.'],
   ])('shows a failed return with the reason %s, while the cancellation stays done', async (failureCode, text) => {
     open({ moneyReturn: moneyReturn({ status: 'FAILED', failureCode }) });
 
@@ -435,5 +437,120 @@ describe('the message after Confirm in the list', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Nguyen Thi Mai' })).toBeTruthy();
     expect(screen.getByText('Confirmed on 8 Jan.')).toBeTruthy();
+  });
+});
+
+describe('Archive and Unarchive', () => {
+  const button = (name: 'Archive' | 'Unarchive') => screen.findByRole('button', { name });
+
+  /** One mock for the whole test, so an action changes what is read later. */
+  function open(id: string, methods: (service: BookingService) => Partial<BookingService> = () => ({})) {
+    const service = mock();
+    return { service, router: renderAt(`/bookings/${id}`, { ...service, ...methods(service) }) };
+  }
+
+  it('archives a cancelled booking: the list opens on Archived, and the status and the money stay as they were', async () => {
+    const { service, router } = open('bk-11');
+    const before = await service.getBooking('bk-11');
+
+    await userEvent.click(await button('Archive'));
+
+    expect(await screen.findByRole('tab', { name: 'Archived 2', selected: true })).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/bookings');
+    expect(screen.getByRole('link', { name: 'Truong Minh Tam' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Cancelled 1' })).toBeTruthy();
+    expect(screen.getByText('Booking archived. Nothing changes for the guest or the money.')).toBeTruthy();
+    expect(await service.getBooking('bk-11')).toEqual({ ...before, archivedAt: NOW.toISOString() });
+  });
+
+  it('unarchives from the page: the list opens on the tab of its status', async () => {
+    open('bk-14');
+
+    await userEvent.click(await button('Unarchive'));
+
+    expect(await screen.findByRole('tab', { name: 'Checked out 3', selected: true })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Vu Khanh Chi' })).toBeTruthy();
+    expect(screen.getByText('Booking unarchived. It’s back in Checked out.')).toBeTruthy();
+  });
+
+  it.each([['bk-10', 'one the guest cancelled', true], ['bk-12', 'a past stay', true], ['bk-1', 'a new request', false], ['bk-8', 'a confirmed booking', false]])(
+    'is offered only when the booking is over: %s, %s',
+    async (id, _what, offered) => {
+      open(id);
+
+      await screen.findByText('Total paid');
+      expect(screen.queryByRole('button', { name: 'Archive' }) !== null).toBe(offered);
+    },
+  );
+
+  it('keeps the page and the button when archiving failed', async () => {
+    const { router } = open('bk-11', () => ({ archive: () => Promise.reject(new Error('down')) }));
+
+    await userEvent.click(await button('Archive'));
+
+    expect((await screen.findByRole('alert')).textContent).toBe('We couldn’t archive the booking of Truong Minh Tam. Please try again.');
+    expect(router.state.location.pathname).toBe('/bookings/bk-11');
+    expect(document.activeElement).toBe(await button('Archive'));
+  });
+
+  it.each([['bk-11', 'Archive', 'Archived 2'], ['bk-14', 'Unarchive', 'Checked out 3']] as const)(
+    'counts as done when only the answer got lost: %s, %s',
+    async (id, name, tab) => {
+      const loseAnswer = (action: BookingService['archive']) => async (bookingId: string) => {
+        await action(bookingId);
+        throw new Error('connection lost');
+      };
+      open(id, (service) => ({ archive: loseAnswer(service.archive), unarchive: loseAnswer(service.unarchive) }));
+
+      await userEvent.click(await button(name));
+
+      expect(await screen.findByRole('tab', { name: tab, selected: true })).toBeTruthy();
+      expect(screen.getByText(new RegExp(`^Booking ${name.toLowerCase()}d\\.`))).toBeTruthy();
+    },
+  );
+
+  it('keeps focus on the page when the booking is gone', async () => {
+    let gone = false;
+    const missing = () => Promise.reject(new HttpError(404, { code: 'BOOKING_NOT_FOUND', message: 'x', retryable: false }));
+    open('bk-11', (service) => ({
+      getBooking: (id) => (gone ? missing() : service.getBooking(id)),
+      archive: () => ((gone = true), missing()),
+    }));
+
+    await userEvent.click(await button('Archive'));
+
+    const title = await screen.findByRole('heading', { level: 1, name: 'Booking not found' });
+    expect(document.activeElement).toBe(title.closest('section'));
+  });
+
+  it('leaves the provider where they are when they moved on before the answer', async () => {
+    let finish: () => void = () => {};
+    const { router } = open('bk-11', (service) => ({
+      archive: async (id) => {
+        await new Promise<void>((resolve) => (finish = resolve));
+        return service.archive(id);
+      },
+    }));
+
+    await userEvent.click(await button('Archive'));
+    await act(() => router.navigate('/bookings/bk-8'));
+    await act(async () => finish());
+
+    expect(await screen.findByText(/^Booking archived\./)).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/bookings/bk-8');
+  });
+
+  it('unarchives from the list: the row leaves, the tab stays, and focus stays in the list', async () => {
+    bookingFilterStore.setTab('archived');
+    renderAt('/bookings');
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Unarchive Vu Khanh Chi' }));
+
+    expect(await screen.findByText('Nothing archived')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Archived 0', selected: true })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Checked out 3' })).toBeTruthy();
+    expect(screen.getByText('Booking unarchived. It’s back in Checked out.')).toBeTruthy();
+    expect(document.activeElement?.contains(screen.getByText('Nothing archived'))).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
   });
 });

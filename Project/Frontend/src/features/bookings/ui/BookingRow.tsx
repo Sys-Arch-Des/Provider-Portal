@@ -7,14 +7,12 @@ import { formatMoney } from '../../../utils/money';
 import type { BookingListItem, BookingTab } from '../types';
 import { checkInDay, guestName, moneyNote, roomText, stayText, timeAgo } from './bookingText';
 
-// Unarchive is drawn but does nothing until #241.
-const SOON = 'Not available yet';
-
 export interface RowActions {
-  /** An action on this booking is running, so neither button works. */
+  /** An action on this booking is running, so its buttons do nothing. */
   busy: boolean;
   onConfirm: () => void;
   onDecline: () => void;
+  onUnarchive: () => void;
 }
 
 function State({ booking, tab, now }: { booking: BookingListItem; tab: BookingTab; now: Date }) {
@@ -37,7 +35,7 @@ function State({ booking, tab, now }: { booking: BookingListItem; tab: BookingTa
   }
 }
 
-function Actions({ tab, guest, busy, onConfirm, onDecline }: { tab: BookingTab; guest: string } & RowActions) {
+function Actions({ tab, guest, busy, onConfirm, onDecline, onUnarchive }: { tab: BookingTab; guest: string } & RowActions) {
   if (tab === 'new') {
     return (
       <>
@@ -53,7 +51,7 @@ function Actions({ tab, guest, busy, onConfirm, onDecline }: { tab: BookingTab; 
   }
   if (tab === 'archived') {
     return (
-      <Button disabled title={SOON} aria-label={`Unarchive ${guest}`}>
+      <Button aria-disabled={busy || undefined} aria-label={`Unarchive ${guest}`} onClick={busy ? undefined : onUnarchive}>
         Unarchive
       </Button>
     );

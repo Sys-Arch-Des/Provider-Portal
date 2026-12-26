@@ -121,6 +121,14 @@ export function createMockBookingService(latencyMs = 300, now: () => Date = () =
     return result;
   }
 
+  async function setArchived(bookingId: string, archivedAt: string | null): Promise<BookingChange> {
+    await sleep(latencyMs);
+    const booking = bookings().find((b) => b.bookingId === bookingId);
+    if (!booking) throw refusal(404, 'BOOKING_NOT_FOUND');
+    changes.set(bookingId, { ...changes.get(bookingId), archivedAt });
+    return { bookingId, bookingStatus: booking.bookingStatus, reservationVersion: booking.reservationVersion, archivedAt };
+  }
+
   return {
     async listBookings() {
       await sleep(latencyMs);
@@ -134,5 +142,7 @@ export function createMockBookingService(latencyMs = 300, now: () => Date = () =
     },
     approve: (bookingId) => change(bookingId, ['PENDING'], 'APPROVED', { approvedAt: now().toISOString() }),
     cancel: (bookingId, message) => change(bookingId, ['PENDING', 'APPROVED'], 'CANCELLED_BY_PROVIDER', cancellation(now(), message)),
+    archive: (bookingId) => setArchived(bookingId, now().toISOString()),
+    unarchive: (bookingId) => setArchived(bookingId, null),
   };
 }

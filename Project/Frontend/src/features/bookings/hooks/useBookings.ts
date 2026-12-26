@@ -2,7 +2,7 @@
 // tab counts, the properties to choose from, and the rows of the open tab.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { bookingFilterStore, useBookingFilter, type BookingFilterStore } from '../../../stores/bookingFilterStore';
-import { ALL_PROPERTIES, countByTab, inProperty, propertiesOf, visibleBookings, type PropertyOption } from '../bookingList';
+import { ALL_PROPERTIES, countByTab, inProperty, propertiesOf, visibleBookings, withChange, type PropertyOption } from '../bookingList';
 import { useBookingService } from '../services/BookingServiceContext';
 import type { BookingChange } from '../services/bookingService';
 import type { BookingListItem, BookingTab } from '../types';
@@ -33,7 +33,7 @@ export interface UseBookings {
   reload: () => void;
   /** Reads the bookings again while the page stays in place. Null when that failed; the page then keeps what it shows. */
   refresh: () => Promise<BookingListItem[] | null>;
-  /** Shows a status the server answered, without reading the whole list again. An older one than on the page is ignored. */
+  /** Shows a change the server answered, without reading the whole list again. An older one than on the page is ignored. */
   apply: (change: BookingChange) => void;
 }
 
@@ -100,7 +100,7 @@ export function useBookings(store: BookingFilterStore = bookingFilterStore): Use
 
   const apply = useCallback((change: BookingChange) => {
     setLoad((l) =>
-      l.status === 'ready' ? { status: 'ready', items: l.items.map((b) => (b.bookingId === change.bookingId && change.reservationVersion > b.reservationVersion ? { ...b, ...change } : b)) } : l,
+      l.status === 'ready' ? { status: 'ready', items: l.items.map((b) => (b.bookingId === change.bookingId ? withChange(b, change) : b)) } : l,
     );
   }, []);
 
