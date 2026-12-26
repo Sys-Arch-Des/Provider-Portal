@@ -192,6 +192,22 @@ services:
     <<: *pp-service
     build: { <<: *backend, dockerfile: services/search-service/Dockerfile }
     image: provider-portal/search-service
+    environment:
+      EUREKA_URL: *eureka-url
+      LOGGING_LEVEL_COM_NETFLIX_DISCOVERY_SHARED_TRANSPORT_DECORATOR: WARN # this block replaces the shared environment
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SEARCH_DIRECTORY_URL: jdbc:postgresql://postgres:5432/search_directory
+      SEARCH_VN_URL: jdbc:postgresql://postgres:5432/search_vn
+      SEARCH_US_URL: jdbc:postgresql://postgres:5432/search_us
+      SEARCH_DB_USER: ${POSTGRES_USER}
+      SEARCH_DB_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      discovery:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
 
   booking-service:
     <<: *pp-service
