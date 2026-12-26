@@ -79,10 +79,67 @@ class CancelBookingTest extends BookingDatabasesTestSupport {
                 .containsEntry("change_kind", "STATUS").containsEntry("from_status", from)
                 .containsEntry("to_status", "CANCELLED_BY_PROVIDER").containsEntry("actor", "RECEPTIONIST");
         assertNightsFreedOnce();
-        JsonNode event = JSON.readTree(shard.queryForObject("SELECT payload::text FROM outbox_event", String.class));
+        JsonNode event = message("rs.pp.booking.outcome");
         assertThat(event.at("/payload/status").asText()).isEqualTo("CANCELLED_BY_PROVIDER");
         assertThat(event.at("/payload/reservationVersion").asInt()).isEqualTo(2);
         assertThat(event.at("/payload/reviewEligibilityStatus").asText()).isEqualTo("NOT_ELIGIBLE");
+        assertThat(event.at("/payload/payment/returnPayoutStatus").asText()).isEqualTo("PENDING");
+    }
+
+    /**
+     * The payload of contract §4.9. The customer paid in another currency than the room's price, and the money goes back
+     * as it was paid. Escrow money is refunded by CP, so no provider account is named.
+     */
+    @ParameterizedTest
+    @CsvSource({"SUCCEEDED, RETURN_PAYOUT, '\"PP_PROVIDER_ACCOUNT\"', PENDING", "CAPTURED_HELD, REFUND, null, NOT_REQUIRED"})
+    void cancellingAsksCpToReturnTheMoney(String payment, String operation, String accountOwner, String returnPayout)
+            throws Exception {
+        shard.update("UPDATE payment SET status = ?, gateway_amount = 11000, gateway_currency = 'EUR'", payment);
+
+        assertThat(cancel(seeded.provider(), seeded.booking(), "Closed").status()).isEqualTo(200);
+
+        Map<String, Object> stored = shard.queryForMap("SELECT * FROM payment_operation");
+        String id = stored.get("operation_id").toString();
+        JsonNode request = message("rs.cp.payment.command.request");
+        assertThat(request.path("payload")).isEqualTo(JSON.readTree("""
+                {"operationId": "%1$s", "idempotencyKey": "pp-booking-%2$s-return-v1", "orderId": "o-%2$s",
+                 "bookingId": "%2$s", "cpPaymentId": "pay-%2$s", "paymentProvider": "PAYPAL", "operation": "%3$s",
+                 "sourceAccountOwner": %4$s, "providerId": "%5$s", "originalCaptureReference": "cap-%2$s",
+                 "amount": {"amount": 11000, "currency": "EUR"}, "reasonCode": "PROVIDER_CANCELLED"}
+                """.formatted(id, seeded.booking(), operation, accountOwner, seeded.provider())));
+        assertThat(request.path("type").asText()).isEqualTo("payment.operation.request");
+        assertThat(request.path("attempt").asInt()).isEqualTo(1);
+        assertThat(request.path("correlationId").asText()).isEqualTo(id);
+        assertThat(shard.queryForObject("SELECT aggregate_id FROM outbox_event WHERE topic = 'rs.cp.payment.command.request'",
+                String.class)).isEqualTo(id);
+        assertThat(stored).containsEntry("type", operation).containsEntry("status", "PENDING")
+                .containsEntry("idempotency_key", "pp-booking-" + seeded.booking() + "-return-v1")
+                .containsEntry("amount", 11000L).containsEntry("currency", "EUR")
+                .containsEntry("reason_code", "PROVIDER_CANCELLED").containsEntry("attempts", 1);
+        assertThat(stored.get("payload_hash").toString()).matches("[0-9a-f]{64}");
+        assertThat(message("rs.pp.booking.outcome").at("/payload/payment/returnPayoutStatus").asText())
+                .isEqualTo(returnPayout);
+    }
+
+    @Test
+    void aFreeBookingIsCancelledWithoutAMoneyReturn() throws Exception {
+        shard.update("UPDATE payment SET gateway_amount = 0");
+
+        assertThat(cancel(seeded.provider(), seeded.booking(), "Closed").status()).isEqualTo(200);
+
+        assertThat(count("payment_operation")).isZero();
+        assertThat(count("outbox_event")).isOne();
+        assertThat(message("rs.pp.booking.outcome").at("/payload/payment/returnPayoutStatus").asText())
+                .isEqualTo("NOT_REQUIRED");
+    }
+
+    /** Better no cancellation than one where nobody returns the money. */
+    @Test
+    void aPaymentThatCannotBeReturnedStopsTheCancel() throws Exception {
+        shard.update("UPDATE payment SET status = 'UNKNOWN_REQUIRES_RECONCILIATION'");
+
+        assertThat(cancel(seeded.provider(), seeded.booking(), "Closed").status()).isEqualTo(503);
+        assertUnchanged("PENDING");
     }
 
     @Test
@@ -178,7 +235,7 @@ class CancelBookingTest extends BookingDatabasesTestSupport {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"outbox_event", "booking_status_history"})
+    @ValueSource(strings = {"outbox_event", "booking_status_history", "payment_operation"})
     void ifAnythingCannotBeStoredNothingChangesAndItCanBeRepeated(String table) throws Exception {
         shard.execute("ALTER TABLE " + table + " ADD CONSTRAINT no_rows CHECK (false) NOT VALID");
         try {
@@ -205,7 +262,7 @@ class CancelBookingTest extends BookingDatabasesTestSupport {
     private static MockMvc instance() {
         var outcomes = new BookingOutcomes(DATABASES_UNDER_TEST, new EnvelopeCodec());
         return MockMvcBuilders.standaloneSetup(new BookingController(new ReceptionistBookingService(DATABASES_UNDER_TEST,
-                        new ShardRouter(DATABASES_UNDER_TEST), outcomes, new BookingCancellation(outcomes))))
+                        new ShardRouter(DATABASES_UNDER_TEST), outcomes, new BookingCancellation(new MoneyReturn(new EnvelopeCodec()), outcomes))))
                 .setControllerAdvice(new ApiExceptionHandler()).build();
     }
 
@@ -244,7 +301,8 @@ class CancelBookingTest extends BookingDatabasesTestSupport {
         assertThat(shard.queryForMap("SELECT status, version FROM booking"))
                 .isEqualTo(Map.of("status", "CANCELLED_BY_PROVIDER", "version", version));
         assertThat(count("booking_status_history")).isEqualTo(version);
-        assertThat(count("outbox_event")).isEqualTo(version - 1);
+        assertThat(count("outbox_event")).isEqualTo(version); // one CP-01 per change after version 1, and one PP-09
+        assertThat(count("payment_operation")).isOne();
         assertNightsFreedOnce();
     }
 
@@ -253,6 +311,7 @@ class CancelBookingTest extends BookingDatabasesTestSupport {
                 .isEqualTo(Map.of("status", status, "version", 1));
         assertThat(count("booking_status_history")).isOne();
         assertThat(count("outbox_event")).isZero();
+        assertThat(count("payment_operation")).isZero();
         assertThat(reserved()).containsExactly(1, 3, 3, 3, 1);
     }
 
@@ -265,6 +324,11 @@ class CancelBookingTest extends BookingDatabasesTestSupport {
 
     private List<Integer> reserved() {
         return shard.queryForList("SELECT reserved_quantity FROM room_inventory_day ORDER BY stay_date", Integer.class);
+    }
+
+    /** The only message for this topic. */
+    private JsonNode message(String topic) throws Exception {
+        return JSON.readTree(shard.queryForObject("SELECT payload::text FROM outbox_event WHERE topic = ?", String.class, topic));
     }
 
     private int count(String table) {

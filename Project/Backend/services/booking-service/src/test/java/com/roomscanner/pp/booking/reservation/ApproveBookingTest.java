@@ -193,7 +193,7 @@ class ApproveBookingTest extends BookingDatabasesTestSupport {
     private static MockMvc instance() {
         var outcomes = new BookingOutcomes(DATABASES_UNDER_TEST, new EnvelopeCodec());
         return instance(new ReceptionistBookingService(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST),
-                outcomes, new BookingCancellation(outcomes)));
+                outcomes, new BookingCancellation(new MoneyReturn(new EnvelopeCodec()), outcomes)));
     }
 
     private static MockMvc instance(ReceptionistBookingApi service) {

@@ -147,7 +147,7 @@ Tests: `ApproveBookingTest` (every answer, two instances, rollback).
 
 ## Cancel a booking (#263)
 
-`POST /api/v1/bookings/{bookingId}/cancel` with `{"reason": "..."}`, through the Gateway, for the receptionist. The booking becomes `CANCELLED_BY_PROVIDER` with the next version. Its nights become free, and the history row and the message to CP are stored, in the same transaction (`BookingCancellation`).
+`POST /api/v1/bookings/{bookingId}/cancel` with `{"reason": "..."}`, through the Gateway, for the receptionist. The booking becomes `CANCELLED_BY_PROVIDER` with the next version. In the same transaction its nights become free, and the history row, the request to return the money (PP-09) and the message to CP (CP-01) are stored (`BookingCancellation`).
 
 | Answer | When |
 |---|---|
@@ -159,9 +159,25 @@ Tests: `ApproveBookingTest` (every answer, two instances, rollback).
 
 - **Cutoff:** until the check-in day starts in the property's time zone. This is our proposal for contract D18, which is still open with CP.
 - **Cancel and approve at once** wait for each other on the booking row. A cancelled booking can never be approved.
-- **Escrow** bookings can be cancelled too, while CP still holds the money.
 
-Tests: `CancelBookingTest` (every answer, two instances, cancel against approve, time zones, rollback).
+### The money return (PP-09)
+
+`MoneyReturn` stores one row in `payment_operation` (`PENDING`) and one `payment.operation.request` in the outbox, for `rs.cp.payment.command.request`. PP decides that the money goes back; CP moves it.
+
+| Payment | Operation |
+|---|---|
+| `SUCCEEDED` (pay-now) | `RETURN_PAYOUT`: the provider's account sends it back. CP-01 then says `returnPayoutStatus: PENDING` |
+| `CAPTURED_HELD` (escrow) | `REFUND`: CP still holds the money |
+| Amount 0 | None |
+| Anything else | The cancel fails with `503` and nothing changes |
+
+- **Amount:** `gateway_amount` in `gateway_currency`, what the customer really paid. CP refuses any other currency than that of the capture.
+- **One return per booking:** the idempotency key is `pp-booking-<bookingId>-return-v1`, and it is unique.
+- **For a resend:** `operationId`, the key and the `correlationId` (it equals `operationId`) must stay the same.
+- **If the payment topic does not exist yet,** the request waits in the outbox and goes out once it does. CP-01 messages still arrive meanwhile.
+- **Not built yet:** reading CP's acknowledgement and result (CP-05), and resending a return that stays open.
+
+Tests: `CancelBookingTest` (every answer, two instances, cancel against approve, time zones, rollback, the PP-09 payload) and `MissingPaymentTopicTest` (real Kafka without the payment topic).
 
 ## Booking outcomes for CP (CP-01, #145)
 

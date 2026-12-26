@@ -11,17 +11,23 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
-/** Cancels a booking and frees its rooms (contract §4.7), the same way for the receptionist and the customer. */
+/**
+ * Cancels a booking, frees its rooms and asks for the money back (contract §4.7), the same way for the receptionist and
+ * the customer.
+ */
 @Component
 class BookingCancellation {
 
     enum Canceller {
-        RECEPTIONIST("CANCELLED_BY_PROVIDER"), CUSTOMER("CANCELLED_BY_CUSTOMER");
+        RECEPTIONIST("CANCELLED_BY_PROVIDER", "PROVIDER_CANCELLED"),
+        CUSTOMER("CANCELLED_BY_CUSTOMER", "CUSTOMER_CANCELLED");
 
         private final String bookingStatus;
+        private final String moneyReason;
 
-        Canceller(String bookingStatus) {
+        Canceller(String bookingStatus, String moneyReason) {
             this.bookingStatus = bookingStatus;
+            this.moneyReason = moneyReason;
         }
     }
 
@@ -31,9 +37,11 @@ class BookingCancellation {
         }
     }
 
+    private final MoneyReturn moneyReturn;
     private final BookingOutcomes outcomes;
 
-    BookingCancellation(BookingOutcomes outcomes) {
+    BookingCancellation(MoneyReturn moneyReturn, BookingOutcomes outcomes) {
+        this.moneyReturn = moneyReturn;
         this.outcomes = outcomes;
     }
 
@@ -49,7 +57,8 @@ class BookingCancellation {
         }
         BookingChange change = save(shard, bookingId, booking.status(), by, reason);
         freeNights(shard, bookingId, ChronoUnit.DAYS.between(booking.checkIn(), booking.checkOut()));
-        outcomes.enqueue(id, bookingId);
+        moneyReturn.request(shard, bookingId, by.moneyReason);
+        outcomes.enqueue(id, bookingId); // last: it tells CP that the return is pending
         return change;
     }
 
