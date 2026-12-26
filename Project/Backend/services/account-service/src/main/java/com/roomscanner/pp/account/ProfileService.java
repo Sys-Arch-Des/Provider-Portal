@@ -28,7 +28,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.roomscanner.pp.account.RegistrationFailure.FieldError;
 
 /**
- * The signed-in provider's profile (PP-PROFILE-S01, U01): reads and the country list (M2-28a), and edits (M2-28b).
+ * The signed-in provider's profile (PP-PROFILE-S01, U01): reads and the country list (M2-28a), edits (M2-28b) and
+ * country transfer (M2-28c), which {@link AccountMover} carries out.
  * The directory says which shard holds the account; the profile is then read and written on that shard only.
  */
 @Service
@@ -45,12 +46,14 @@ final class ProfileService {
     private final Map<String, JdbcTemplate> shards;
     private final Map<String, TransactionTemplate> shardTx;
     private final ObjectMapper json;
+    private final AccountMover mover;
 
     ProfileService(@Qualifier("directoryDataSource") DataSource directory,
                    @Qualifier("shard1DataSource") DataSource shard1,
                    @Qualifier("shard2DataSource") DataSource shard2,
-                   ObjectMapper json) {
+                   ObjectMapper json, AccountMover mover) {
         this.json = json;
+        this.mover = mover;
         this.directory = new JdbcTemplate(directory);
         directoryTx = new TransactionTemplate(new JdbcTransactionManager(directory));
         shards = Map.of("shard-1", new JdbcTemplate(shard1), "shard-2", new JdbcTemplate(shard2));
@@ -63,12 +66,14 @@ final class ProfileService {
         JdbcTemplate shard = shard(destination);
 
         // FENCED rows are still served: reads keep working from the source shard during a move (design §6).
+        // STAGED rows are served too: the placement names the destination only after the switch, when the copy is
+        // complete, and its guard may stay STAGED until the clean-up or the recovery job sets it to SERVING.
         AccountRow account = shard.query("""
                 SELECT a.company_name, a.address, a.country_of_residence, a.email, a.phone, a.auth_method, a.version,
                        a.display_name, a.city, a.category, a.logo::text AS logo
                   FROM provider_account a
                   JOIN shard_account_guard g ON g.account_id = a.account_id
-                 WHERE a.account_id = ? AND a.account_status = 'ACTIVE' AND g.mode IN ('SERVING', 'FENCED')
+                 WHERE a.account_id = ? AND a.account_status = 'ACTIVE' AND g.mode IN ('SERVING', 'FENCED', 'STAGED')
                 """, (rs, row) -> new AccountRow(rs.getString("company_name"), rs.getString("address"),
                         rs.getString("country_of_residence"), rs.getString("email"), rs.getString("phone"),
                         rs.getString("auth_method"), rs.getLong("version"), rs.getString("display_name"),
@@ -104,12 +109,32 @@ final class ProfileService {
 
         String phone = edit.phone();
         boolean reserved = phone != null && directoryTx.execute(status -> reservePhone(accountId, phone, changeId));
+        AccountMover.Move move = null;
         try {
-            return shardTx.get(destination).execute(status -> apply(destination, accountId, expectedVersion,
-                    idempotencyKey, edit, targetDestination, ssoProvider));
+            // A country served by another shard moves the whole account there (M2-28c).
+            if (edit.countryOfResidence() != null && !destination.equals(targetDestination)) {
+                move = mover.begin(accountId, destination, targetDestination, edit.countryOfResidence());
+            }
+            AccountMover.Move started = move;
+            Outcome outcome = shardTx.get(destination).execute(status -> apply(destination, accountId,
+                    expectedVersion, idempotencyKey, edit, ssoProvider, started));
+            return switch (outcome) {
+                case Saved saved -> {
+                    // A repeat, or the country did not change after all: nothing was fenced.
+                    if (started != null) mover.abandon(started);
+                    yield saved.view();
+                }
+                case Fenced fenced -> mover.complete(started, fenced.snapshot(), target ->
+                        save(target, accountId, fenced.current(), edit, idempotencyKey, ssoProvider));
+            };
+        } catch (RuntimeException e) {
+            // Rolls back only a move that did not reach the switch; complete() has usually done so already.
+            if (move != null) mover.rollBack(move);
+            throw e;
         } finally {
             // Also after a failure: the shard row was locked, so whatever it holds now is final for this request.
-            if (reserved) settlePhoneOrLeaveForRecovery(destination, accountId, changeId, phone);
+            // After a move the account's shard is the new one.
+            if (reserved) settlePhoneOrLeaveForRecovery(accountId, changeId, phone, destination);
         }
     }
 
@@ -125,8 +150,12 @@ final class ProfileService {
         return read(previous.get()[1], ProfileView.class);
     }
 
-    private void settlePhoneOrLeaveForRecovery(String destination, UUID accountId, UUID changeId, String phone) {
+    private void settlePhoneOrLeaveForRecovery(UUID accountId, UUID changeId, String phone, String before) {
         try {
+            String destination = directory.query("""
+                    SELECT s.destination_ref FROM account_placement p JOIN shard s ON s.shard_id = p.shard_id
+                     WHERE p.account_id = ?
+                    """, (rs, row) -> rs.getString("destination_ref"), accountId).stream().findFirst().orElse(before);
             settlePhone(destination, accountId, changeId, phone);
         } catch (DataAccessException | TransactionException e) {
             log.warn("Phone change {} is left for the recovery job", changeId);
@@ -147,8 +176,8 @@ final class ProfileService {
         }
     }
 
-    private ProfileView apply(String destination, UUID accountId, long expectedVersion, UUID idempotencyKey,
-                              ProfileEdit edit, String targetDestination, String ssoProvider) {
+    private Outcome apply(String destination, UUID accountId, long expectedVersion, UUID idempotencyKey,
+                          ProfileEdit edit, String ssoProvider, AccountMover.Move move) {
         JdbcTemplate shard = shards.get(destination);
         LockedAccount locked = shard.query("""
                 SELECT a.company_name, a.address, a.country_of_residence, a.email, a.phone, a.auth_method, a.version,
@@ -168,7 +197,7 @@ final class ProfileService {
         // before any other check, so a retry after success never fails on the new version.
         String fingerprint = edit.fingerprint();
         ProfileView repeat = previousResponse(shard, accountId, idempotencyKey, fingerprint);
-        if (repeat != null) return repeat;
+        if (repeat != null) return new Saved(repeat);
 
         switch (locked.mode()) {
             case "SERVING" -> { }
@@ -177,11 +206,17 @@ final class ProfileService {
         }
         AccountRow current = locked.account();
         if (current.version() != expectedVersion) throw ProfileFailure.versionConflict();
-        if (edit.countryOfResidence() != null && !edit.countryOfResidence().equals(current.countryOfResidence())
-                && !destination.equals(targetDestination)) {
-            throw ProfileFailure.moveNotAvailable();
+        if (move != null && !edit.countryOfResidence().equals(current.countryOfResidence())) {
+            // The source stays exactly as it is, so a failed move leaves the original account.
+            return new Fenced(current, mover.fence(shard, move));
         }
+        return new Saved(save(shard, accountId, current, edit, idempotencyKey, ssoProvider));
+    }
 
+    /** Writes the edit and its stored response on the shard that holds, or is about to hold, the account. */
+    private ProfileView save(JdbcTemplate shard, UUID accountId, AccountRow current, ProfileEdit edit,
+                             UUID idempotencyKey, String ssoProvider) {
+        String fingerprint = edit.fingerprint();
         AccountRow updated = new AccountRow(
                 or(edit.companyName(), current.companyName()), or(edit.addressLine(), current.address()),
                 or(edit.countryOfResidence(), current.countryOfResidence()), current.email(),
@@ -394,6 +429,13 @@ final class ProfileService {
                               String category, String logo) {}
 
     private record LockedAccount(AccountRow account, String mode) {}
+
+    private sealed interface Outcome permits Saved, Fenced {}
+
+    private record Saved(ProfileView view) implements Outcome {}
+
+    /** The account is fenced for a move; the edit is applied on the destination. */
+    private record Fenced(AccountRow current, AccountMover.Snapshot snapshot) implements Outcome {}
     private record PhoneHolder(UUID accountId, String state, UUID changeId) {}
     private record OpenChange(UUID accountId, UUID changeId, String phone, String destination) {}
 
@@ -483,11 +525,5 @@ final class ProfileService {
                     "Your account is being moved to its new region. Try again in a few seconds.", true, List.of());
         }
 
-        /** Until the shard move (M2-28c) exists, a country that maps to another shard cannot be saved. */
-        static ProfileFailure moveNotAvailable() {
-            return new ProfileFailure(HttpStatus.CONFLICT, "ACCOUNT_MOVE_NOT_AVAILABLE",
-                    "Moving your account to that country is not available yet. Nothing was saved.", false,
-                    List.of(new FieldError("countryOfResidence", "Moving to this country is not available yet.")));
-        }
     }
 }
