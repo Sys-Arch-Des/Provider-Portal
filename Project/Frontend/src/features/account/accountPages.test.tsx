@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
@@ -47,7 +47,8 @@ describe('account pages with the mock', () => {
     await userEvent.click(screen.getByRole('link', { name: 'Open mock activation link' }));
     await screen.findByRole('button', { name: 'Turn on account' });
     await click('Turn on account');
-    expect(document.activeElement).toBe(await heading('Your account is on'));
+    const title = await heading('Your account is on');
+    await waitFor(() => expect(document.activeElement).toBe(title));
     await userEvent.click(screen.getByRole('link', { name: 'Sign in' }));
 
     expect(router.state.location.pathname).toBe('/sign-in');
@@ -120,7 +121,8 @@ describe('register page', () => {
 
     await click('Wrong email? Go back');
 
-    expect(document.activeElement).toBe(await heading('Register your property'));
+    const title = await heading('Register your property');
+    await waitFor(() => expect(document.activeElement).toBe(title));
     expect(screen.getByLabelText<HTMLInputElement>('Email').value).toBe(validForm.email);
     expect(screen.getByLabelText<HTMLInputElement>('Password', { exact: true }).value).toBe('');
   });
