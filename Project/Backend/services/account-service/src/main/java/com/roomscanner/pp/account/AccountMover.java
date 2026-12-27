@@ -53,10 +53,12 @@ final class AccountMover {
     private final TransactionTemplate directoryTx;
     private final Map<String, JdbcTemplate> shards;
     private final Map<String, TransactionTemplate> shardTx;
+    private final RedisLoginRouteResolver routes;
 
     AccountMover(@Qualifier("directoryDataSource") DataSource directory,
                  @Qualifier("shard1DataSource") DataSource shard1,
-                 @Qualifier("shard2DataSource") DataSource shard2) {
+                 @Qualifier("shard2DataSource") DataSource shard2, RedisLoginRouteResolver routes) {
+        this.routes = routes;
         this.directory = new JdbcTemplate(directory);
         directoryTx = new TransactionTemplate(new JdbcTransactionManager(directory));
         shards = Map.of("shard-1", new JdbcTemplate(shard1), "shard-2", new JdbcTemplate(shard2));
@@ -156,12 +158,16 @@ final class AccountMover {
     }
 
     /**
-     * After the switch: serve the destination, then delete the source rows and keep a MOVED guard there. On each
+     * After the switch: delete the saved email route, serve the destination, then delete the source rows and keep a MOVED guard there. On each
      * shard the account row is locked before the guard, in the same order as a profile edit, so the two never
      * deadlock.
      */
     void finish(Move move) {
         try {
+            directory.queryForList("""
+                    SELECT identifier_value FROM login_directory_entry
+                     WHERE account_id = ? AND identifier_type = 'EMAIL' AND state = 'CURRENT'
+                    """, String.class, move.accountId()).forEach(routes::forget);
             shardTx.get(move.target()).executeWithoutResult(status -> {
                 JdbcTemplate target = shards.get(move.target());
                 lockAccount(target, move.accountId());

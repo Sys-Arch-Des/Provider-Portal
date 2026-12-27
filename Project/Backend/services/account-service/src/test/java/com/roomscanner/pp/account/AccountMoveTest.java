@@ -20,6 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -33,6 +34,8 @@ import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.testcontainers.DockerClientFactory;
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -48,13 +51,18 @@ class AccountMoveTest {
     private static final String PASSWORD = "Example7!";
     private static final String PASSWORD_HASH = Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8().encode(PASSWORD);
 
+    private static final String TO_US = "{\"countryOfResidence\": \"US\"}";
+
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine")
             .withInitScript("account-test-databases.sql");
+    @Container
+    static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
 
     @Autowired TestRestTemplate rest;
     @Autowired CredentialLookup credentials;
     @Autowired AccountMover mover;
+    @Autowired @Qualifier("routingRedis") StringRedisTemplate routes;
     @Autowired @Qualifier("directoryDataSource") DataSource directory;
     @Autowired @Qualifier("shard1DataSource") DataSource shard1;
     @Autowired @Qualifier("shard2DataSource") DataSource shard2;
@@ -70,6 +78,8 @@ class AccountMoveTest {
                     registry.add(prefix + ".username", POSTGRES::getUsername);
                     registry.add(prefix + ".password", POSTGRES::getPassword);
                 });
+        registry.add("account.routing.redis.host", REDIS::getHost);
+        registry.add("account.routing.redis.port", () -> REDIS.getMappedPort(6379));
     }
 
     @BeforeEach
@@ -257,6 +267,52 @@ class AccountMoveTest {
     }
 
     @Test
+    void aMoveDeletesTheSavedEmailRoute() {
+        Seeded account = seed("+84901000651");
+        assertThat(credentials.verify(account.email(), PASSWORD)).isEqualTo(signedIn(account, "shard-1"));
+        assertThat(routes.hasKey(routeKey(account))).isTrue();
+
+        assertThat(patch(account.id(), "1", UUID.randomUUID(), TO_US).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        assertThat(routes.hasKey(routeKey(account))).isFalse();
+        assertThat(credentials.verify(account.email(), PASSWORD)).isEqualTo(signedIn(account, "shard-2"));
+    }
+
+    @Test
+    void aMoveFinishedByRecoveryDeletesTheSavedEmailRoute() throws Exception {
+        Seeded account = seed("+84901000652");
+        try (var failure = failOn(shard2, "BEFORE UPDATE", "shard_account_guard", account.id())) {
+            assertThat(patch(account.id(), "1", UUID.randomUUID(), TO_US).getStatusCode()).isEqualTo(HttpStatus.OK);
+        }
+        assertThat(moveStates(account.id())).containsExactly("SWITCHED");
+        // A sign-in that read the directory just before the switch can save the old route after it.
+        routes.opsForValue().set(routeKey(account), account.id() + "|shard-1");
+        backdateMoves(account.id());
+
+        mover.recoverMoves();
+
+        assertThat(moveStates(account.id())).containsExactly("CLEANED");
+        assertThat(routes.hasKey(routeKey(account))).isFalse();
+        assertThat(credentials.verify(account.email(), PASSWORD)).isEqualTo(signedIn(account, "shard-2"));
+    }
+
+    @Test
+    void aFrozenRedisDoesNotFailAMove() {
+        Seeded account = seed("+84901000653");
+        assertThat(credentials.verify(account.email(), PASSWORD)).isEqualTo(signedIn(account, "shard-1"));
+
+        var docker = DockerClientFactory.lazyClient();
+        docker.pauseContainerCmd(REDIS.getContainerId()).exec();
+        try {
+            assertThat(patch(account.id(), "1", UUID.randomUUID(), TO_US).getStatusCode()).isEqualTo(HttpStatus.OK);
+        } finally {
+            docker.unpauseContainerCmd(REDIS.getContainerId()).exec();
+        }
+        assertThat(moveStates(account.id())).containsExactly("CLEANED");
+        assertThat(credentials.verify(account.email(), PASSWORD)).isEqualTo(signedIn(account, "shard-2"));
+    }
+
+    @Test
     void theProfileIsReadFromTheNewShardBeforeItsGuardServes() {
         Seeded account = seed("+84901000609");
 
@@ -331,6 +387,15 @@ class AccountMoveTest {
         assertThat(code(refused)).isEqualTo("ACCOUNT_MIGRATING");
         assertThat(placement(account.id())).isEqualTo(1);
         assertThat(guard(shard1, account.id())).isEqualTo("SERVING:0");
+    }
+
+    private static String routeKey(Seeded account) {
+        return "pp:route:email:" + account.email();
+    }
+
+    private static CredentialLookup.Authenticated signedIn(Seeded account, String destination) {
+        return new CredentialLookup.Authenticated(new LoginRouteResolver.Route(account.id(), destination),
+                "RECEPTIONIST");
     }
 
     private void assertOriginalIsServed(Seeded account, Map<String, List<String>> before) {

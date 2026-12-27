@@ -89,6 +89,15 @@ final class RedisLoginRouteResolver implements LoginRouteResolver {
         return current;
     }
 
+    /** Deletes the saved route of an email whose account has moved. A Redis failure is only logged. */
+    void forget(String email) {
+        try {
+            redis.delete(EMAIL + email);
+        } catch (DataAccessException failure) {
+            stopUsingRedis(failure);
+        }
+    }
+
     private void save(String key, Route route) {
         try {
             redis.opsForValue().set(key, route.accountId() + "|" + route.destinationRef(), ROUTE_LIFETIME);
