@@ -1,7 +1,7 @@
 -- Note: gen_random_uuid() is built into PostgreSQL 13+.
 -- On PostgreSQL < 13, enable: CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE TYPE event_request_status AS ENUM (
-    
+    PENDING
 );
 CREATE TABLE event_request (
     correlation_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -14,19 +14,20 @@ CREATE TABLE event_request (
     request_topic VARCHAR(255) NOT NULL,
     city_code VARCHAR(50) NOT NULL,
     country_code VARCHAR(10) NOT NULL,
+   
     
     attempt int NOT NULL DEFAULT 1,
     status event_request_status NOT NULL DEFAULT 'PENDING',
 
-    event_starts_at TIMESTAMPZ NOT NULL,
-    event_ends_at TIMESTAMPZ,
+    event_starts_at TIMESTAMPTZ NOT NULL,
+    event_ends_at TIMESTAMPTZ NOT NULL,
 
     error_code VARCHAR(100),
     error_message TEXT,
 
-    created_at TIMESTAMPZ NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     
-    published_at TIMESTAMPZ NOT NULL,
+    published_at TIMESTAMPTZ NOT NULL,
     
     search_link VARCHAR(255) NOT NULL,
     
@@ -34,35 +35,38 @@ CREATE TABLE event_request (
     CONSTRAINT chk_event_request_attempt CHECK (attempt >= 1),
     CONSTRAINT chk_event_request_city CHECK (TRIM(event_city) <> ''),
     CONSTRAINT chk_event_request_country CHECK (TRIM(country_code) <> ''),
+    
 
-);
+)
 
 CREATE TABLE event_message(   
         message_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        correlation_id UUID NOT NULL UNIQUE FOREIGN KEY REFERENCES event_request(correlation_id),
-        message_type VARCHAR(255) NOT NULL DEFAULT 'event.suggestion.response',
+        correlation_id UUID NOT NULL UNIQUE REFERENCES event_request(correlation_id),
+        message_type VARCHAR(255) NOT NULL DEFAULT 'event.suggestions.response',
         
         event_id UUID NOT NULL,
         favorite_id UUID NOT NULL,
-
+        
         event_topic VARCHAR(255) NOT NULL,
         event_name VARCHAR(255) NOT NULL,
         event_city VARCHAR(255) NOT NULL,
         event_address VARCHAR(255) NOT NULL,
         event_description text NOT NULL,
+        country_code VARCHAR(10) NOT NULL,
 
-        event_starts_at TIMESTAMPZ NOT NULL,
-        event_ends_at TIMESTAMPZ NOT NULL,
+        event_starts_at TIMESTAMPTZ NOT NULL,
+        event_ends_at TIMESTAMPTZ NOT NULL,
 
-        top_providers jsonb NOT NULL,
+        providers jsonb NOT NULL,
         search_link text NOT NULL,
         
-        published_at TIMESTAMPZ NOT NULL DEFAULT NOW(),
+        published_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
         CONSTRAINT chk_message_event_dates CHECK (event_starts_at < event_ends_at OR event_ends_at IS NULL),
-        CONSTRAINT chk_top_providers_array CHECK (jsonb_typeof(top_providers) = 'array'),
+        CONSTRAINT chk_providers_array CHECK (jsonb_typeof(providers) = 'array'),
         CONSTRAINT chk_event_message_country CHECK (TRIM(country_code) <> ''),
-        CONSTRAINT chk_event_message_city CHECK (TRIM(event_city) <> '')
+        CONSTRAINT chk_event_message_city CHECK (TRIM(event_city) <> ''),
+        CONSTRAINT chk_providers_array_two_or_less CHECK (jsonb_array_length(providers) < 3)
 );
 
 CREATE TABLE event_inbox (
