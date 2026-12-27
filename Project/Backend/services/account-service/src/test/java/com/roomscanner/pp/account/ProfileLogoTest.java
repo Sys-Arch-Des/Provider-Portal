@@ -259,6 +259,27 @@ class ProfileLogoTest {
     }
 
     @Test
+    void refusesAJpegWhoseSegmentLengthIsTooShortToCountItsScans() throws IOException {
+        UUID id = seed("SERVING", "+84901000720");
+        JsonNode current = upload(id.toString(), png(solid(400, 400, Color.BLUE)), "logo.png").getBody();
+        // A comment segment of length 0 right after SOI: the JDK decoder skips it and decodes every scan after it.
+        byte[] tooMany = repeatLastScan(progressiveJpeg(solid(600, 400, Color.RED)), LogoImages.MAX_JPEG_SCANS);
+        byte[] crafted = new byte[tooMany.length + 4];
+        System.arraycopy(tooMany, 0, crafted, 0, 2);
+        crafted[2] = (byte) 0xFF;
+        crafted[3] = (byte) 0xFE;
+        System.arraycopy(tooMany, 2, crafted, 6, tooMany.length - 2);
+        // The file decodes, so only the scan check can refuse it.
+        assertThat(ImageIO.read(new ByteArrayInputStream(crafted))).isNotNull();
+
+        var refused = upload(id.toString(), crafted, "crafted.jpg");
+
+        assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+        assertThat(code(refused)).isEqualTo("IMAGE_UNREADABLE");
+        assertCurrentLogo(id, current);
+    }
+
+    @Test
     void acceptsANormalProgressiveJpeg() throws IOException {
         UUID id = seed("SERVING", "+84901000717");
         byte[] progressive = progressiveJpeg(solid(600, 400, Color.GREEN));

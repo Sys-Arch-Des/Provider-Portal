@@ -220,7 +220,10 @@ class LogoImages {
     static final class JpegScans {
         private JpegScans() {}
 
-        /** Stops counting once {@code limit} is passed, so a crafted file is not walked to its end. */
+        /**
+         * Stops counting once {@code limit} is passed, so a crafted file is not walked to its end. A segment length
+         * below 2 is refused as {@code IMAGE_UNREADABLE}, because the decoder would read on past it.
+         */
         static int count(byte[] b, int limit) {
             int scans = 0;
             int i = 2; // after SOI
@@ -241,7 +244,9 @@ class LogoImages {
                 }
                 if (i + 3 >= b.length) break;
                 int length = ((b[i + 2] & 0xFF) << 8) | (b[i + 3] & 0xFF);
-                if (length < 2) break;
+                // A length counts its own two bytes, so below 2 the file is damaged. The JDK decoder skips such a
+                // segment and decodes on, so stopping the count here would let every scan after it through.
+                if (length < 2) throw ProfileFailure.unreadableImage();
                 i += 2 + length;
                 if (marker == 0xDA) {
                     if (++scans > limit) return scans;
