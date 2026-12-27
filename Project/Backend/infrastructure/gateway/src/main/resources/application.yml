@@ -63,7 +63,9 @@ pp:
   gateway:
     retry-after-seconds: ${GATEWAY_RETRY_AFTER_SECONDS:5}  # Retry-After on a 503 when a service cannot be reached (BE-U07)
     session-check-timeout: 2s  # how long Account Service may take to check a token
-    # Only read when the dev profile is active: the test provider every request is treated as coming from.
+    # Development only: with the dev profile and this set to true, no token is checked and every request is treated
+    # as coming from dev-provider-id. Either one alone changes nothing.
+    dev-identity-enabled: ${DEV_IDENTITY_ENABLED:false}
     dev-provider-id: ${DEV_PROVIDER_ID:}
 
 eureka:
