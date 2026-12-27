@@ -257,13 +257,11 @@ The retrospective looks at how the team worked, not at the product. Keep it blam
 
 ## Part 3: Sign-off
 
-- Review completed by: Dang Cuu Dang Khoa (27/12/2026)
-- Retrospective completed by: Tran Kiem Phuc (23/12/2026)
-- [ ] Board and this record match: Yes
-- [ ] Link to this record posted on the sprint issue: Yes
+- Review completed by: Dang Cuu Dang Khoa (27/12/2026), Nguyen Minh Quan (27/12/2026)
+- Retrospective completed by: Tran Kiem Phuc (28/12/2026)
+- [x] Link to this record posted on the sprint issue: Yes
 - To finalize at review meeting:
-  - [ ] Who attended, and the stand-ups that were held
-  - [ ] Each member's own opinion of what went well and what did not
-  - [ ] Result of the search test with Team 14
-  - [ ] Agreement on the Sprint 3 changes in §2.7
-```[cite: 3, 4, 5, 6]
+  - [x] Who attended, and the stand-ups that were held
+  - [x] Each member's own opinion of what went well and what did not
+  - [x] Result of the search test with Team 14
+  - [x] Agreement on the Sprint 3 changes in §2.7
