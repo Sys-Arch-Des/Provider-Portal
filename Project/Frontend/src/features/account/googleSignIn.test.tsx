@@ -1,7 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { routes } from '../../app/routes';
 import { openAddress } from '../../services/http/openAddress';
 import { GoogleSignInPage, RegisterPage, RequireSession, SignInPage } from './index';
@@ -43,6 +43,8 @@ beforeEach(() => {
   vi.mocked(openAddress).mockReset();
 });
 
+afterEach(() => vi.useRealTimers());
+
 describe('starting Google sign-in', () => {
   it.each([['/sign-in', 'Continue with Google'], ['/register', 'Register with Google']])('from %s opens Google', async (path, button) => {
     const service = stubService();
@@ -77,6 +79,25 @@ describe('starting Google sign-in', () => {
     await click('Continue with Google');
 
     expect(service.startGoogle).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: 'Continue with Google' }).getAttribute('aria-disabled')).toBe('true');
+  });
+
+  // A second attempt replaces the cookie of the first, and Google would then return to an expired sign-in.
+  it('does not start again while the browser is still leaving, but does after coming back', async () => {
+    vi.useFakeTimers();
+    const service = stubService();
+    service.startGoogle.mockResolvedValue(GOOGLE);
+    renderAt('/sign-in', service);
+    const button = screen.getByRole('button', { name: 'Continue with Google' });
+
+    await act(async () => { fireEvent.click(button); });
+    expect(openAddress).toHaveBeenCalledOnce();
+    await act(async () => { fireEvent.click(button); });
+    expect(service.startGoogle).toHaveBeenCalledOnce();
+
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await act(async () => { fireEvent.click(button); });
+    expect(service.startGoogle).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -95,6 +116,7 @@ describe('returning from Google', () => {
     await heading('Portal');
     const { pathname, search, hash } = router.state.location;
     expect(pathname + search + hash).toBe('/rooms/deluxe/edit?tab=photos#top');
+    expect(router.state.historyAction).toBe('REPLACE');
     expect(service.exchangeGoogleCode).toHaveBeenCalledExactlyOnceWith('code-1');
     // Neither tokens nor the page to return to stay behind.
     expect({ ...sessionStorage, ...localStorage }).toEqual({});
@@ -132,6 +154,41 @@ describe('returning from Google', () => {
     expect(service.exchangeGoogleCode).not.toHaveBeenCalled();
   });
 
+  it.each(['Continue with Google', 'Email and password'])('still opens the page first asked for after a failed try and then %s', async (way) => {
+    sessionStorage.setItem('pp.google.returnTo', '/promotions');
+    const service = stubService();
+    service.startGoogle.mockResolvedValue(GOOGLE);
+    service.signIn.mockResolvedValue(TOKENS);
+    const router = renderAt('/sign-in/google#error=GOOGLE_SIGN_IN_FAILED', service);
+    await heading('We couldn’t confirm your Google account');
+    expect(sessionStorage.getItem('pp.google.returnTo')).toBe('/promotions');
+
+    if (way === 'Continue with Google') {
+      await click(way);
+      expect(sessionStorage.getItem('pp.google.returnTo')).toBe('/promotions');
+      return;
+    }
+    await userEvent.click(screen.getByRole('link', { name: 'Back to sign in' }));
+    await userEvent.type(screen.getByLabelText('Email or phone'), 'frontdesk@example.com');
+    await userEvent.type(screen.getByLabelText('Password'), 'Room2026!');
+    await click('Sign in');
+
+    await heading('Portal');
+    expect(router.state.location.pathname).toBe('/promotions');
+  });
+
+  it('uses a new answer that arrives while an earlier one is shown', async () => {
+    const service = stubService();
+    service.exchangeGoogleCode.mockRejectedValueOnce(refusal(401, 'GOOGLE_SIGN_IN_EXPIRED')).mockResolvedValueOnce(NEW_USER);
+    const router = renderAt('/sign-in/google#code=code-1', service);
+    await heading('This Google sign-in has expired');
+
+    await act(() => router.navigate('/sign-in/google#code=code-2'));
+
+    await heading('Finish your registration');
+    expect(service.exchangeGoogleCode.mock.calls).toEqual([['code-1'], ['code-2']]);
+  });
+
   it('sends a provider whose email has an account back to the way they registered', async () => {
     const service = stubService();
     service.exchangeGoogleCode.mockRejectedValue(refusal(409, 'GOOGLE_EMAIL_IN_USE'));
@@ -145,16 +202,20 @@ describe('returning from Google', () => {
 
   it('sends the same code again after a temporary failure', async () => {
     const service = stubService();
+    let finish!: (tokens: SessionTokens) => void;
     service.exchangeGoogleCode
       .mockRejectedValueOnce(refusal(503, 'TEMPORARILY_UNAVAILABLE'))
       .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValueOnce(TOKENS);
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     renderAt('/sign-in/google#code=code-1', service);
 
     await heading('Sign-in could not be completed');
     await click('Try again');
     await heading('Sign-in could not be completed');
     await click('Try again');
+    await heading('Signing you in…');
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    finish(TOKENS);
 
     await heading('Portal');
     expect(service.exchangeGoogleCode.mock.calls).toEqual([['code-1'], ['code-1'], ['code-1']]);
@@ -255,8 +316,49 @@ describe('registering with Google', () => {
 
     await click('Create account');
     await click('Creating account…');
+    await userEvent.type(screen.getByLabelText('Address'), ' 2');
 
     expect(service.registerWithGoogle).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: 'Creating account…' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByLabelText<HTMLInputElement>('Address').value).toBe(validDetails.address);
+  });
+
+  it('clears a message when the provider changes a field or submits again', async () => {
+    const service = stubService();
+    service.registerWithGoogle.mockRejectedValue(new Error('offline'));
+    await openForm(service);
+    await click('Create account');
+    await fillDetails();
+    expect(screen.queryByText(/^Enter a/)).toBeNull();
+
+    await click('Create account');
+    await screen.findByRole('alert');
+    await userEvent.type(screen.getByLabelText('Address'), 'x');
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await click('Create account');
+    await screen.findByRole('alert');
+    service.registerWithGoogle.mockReturnValue(new Promise(() => {}));
+    await click('Create account');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows the first message of a field, and a general one when the form has no such field', async () => {
+    const service = stubService();
+    const refuse = (...fields: [string, string][]) => new AccountError(400, 'Check.',
+      fields.map(([field, message]) => ({ field, message })), 'VALIDATION_ERROR');
+    service.registerWithGoogle
+      .mockRejectedValueOnce(refuse(['phone', 'First.'], ['phone', 'Second.']))
+      .mockRejectedValueOnce(refuse(['body', 'Send a valid JSON request.']));
+    await openForm(service);
+    await fillDetails();
+
+    await click('Create account');
+    await screen.findByText('First.');
+    expect(screen.queryByText('Second.')).toBeNull();
+    await click('Create account');
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Registration could not be completed. Try again.');
   });
 });
 

@@ -6,6 +6,9 @@ import { useAccountService } from '../services/AccountServiceContext';
 // Going to Google unloads the app, so the page to come back to waits in this tab's storage. Tokens never go there.
 const RETURN_TO = 'pp.google.returnTo';
 
+/** How long the button waits for the browser to leave. The Back button can bring this page back as it was. */
+const LEAVING_MS = 5000;
+
 export function readGoogleReturnTo(): string {
   return sessionStorage.getItem(RETURN_TO) ?? '/';
 }
@@ -21,6 +24,11 @@ export function useStartGoogle(returnTo: string) {
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
 
+  function release() {
+    inFlight.current = false;
+    setBusy(false);
+  }
+
   async function start() {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -29,15 +37,14 @@ export function useStartGoogle(returnTo: string) {
       const address = await service.startGoogle();
       sessionStorage.setItem(RETURN_TO, returnTo);
       openAddress(address);
+      // Another start meanwhile would replace the cookie that Google's answer is checked against.
+      setTimeout(release, LEAVING_MS);
     } catch {
+      release();
       toast.show({
         message: 'Google sign-in is not available right now. Use your email or phone, or try again later.',
         tone: 'danger',
       });
-    } finally {
-      // Also after success: the browser's Back button can bring this page back as it was.
-      inFlight.current = false;
-      setBusy(false);
     }
   }
 
