@@ -41,7 +41,7 @@ Not rehearsed: PayPal, CP's own states (`RECONCILIATION_REQUIRED`, Confirmed, em
 | CP-04 responder (`rs.cp.customer.request`) | Tri (CP #59) | **Open.** Every live quote fails without it | CP #59, CP #62 |
 | PP Booking, PP Eureka and PP Gateway on Machine 4 | Khoa, with the Team 14 operator | **Not deployed** on 24 Dec, 23:52: Eureka and Gateway refused connections. Booking not checked | `machine4-readiness.md` |
 | Kafka topics for the four cases | Team 14 operator | Ready on 24 Dec: `rs.pp.booking.request` and `.response`, `rs.pp.booking.outcome`, `rs.cp.customer.request` and `.response`, `pp.discount.request` and `.response`, `pp.room.events` | `machine4-readiness.md` |
-| Two test rooms published by PP: one with 1 unit (case 3), one with 2 or more | MilkySin, with Dinh | **To agree.** Send the room IDs to CP before the slot | |
+| Two test rooms published by PP: one with 1 unit (case 3), one with 2 or more | MilkySin, with Dinh | **To agree.** The setup is ready (M2-49a, `test-rooms.md`): a 1-unit and a 3-unit room, with the nights of each case. Not run on Machine 4 yet. Send the room IDs and dates to CP before the slot | `test-rooms.md` |
 | PayPal sandbox buyers: one that pays, one that is declined | Dinh | Not confirmed | CP #62 |
 | Slot (Saturday, after the PP-06b check) with Khoa, Long, Tri and Dinh; both build IDs written down | Dinh | Not agreed | CP #62, #155 |
 
