@@ -66,12 +66,14 @@ final class ProfileService {
         JdbcTemplate shard = shard(destination);
 
         // FENCED rows are still served: reads keep working from the source shard during a move (design §6).
+        // STAGED rows are served too: the placement names the destination only after the switch, when the copy is
+        // complete, and its guard may stay STAGED until the clean-up or the recovery job sets it to SERVING.
         AccountRow account = shard.query("""
                 SELECT a.company_name, a.address, a.country_of_residence, a.email, a.phone, a.auth_method, a.version,
                        a.display_name, a.city, a.category, a.logo::text AS logo
                   FROM provider_account a
                   JOIN shard_account_guard g ON g.account_id = a.account_id
-                 WHERE a.account_id = ? AND a.account_status = 'ACTIVE' AND g.mode IN ('SERVING', 'FENCED')
+                 WHERE a.account_id = ? AND a.account_status = 'ACTIVE' AND g.mode IN ('SERVING', 'FENCED', 'STAGED')
                 """, (rs, row) -> new AccountRow(rs.getString("company_name"), rs.getString("address"),
                         rs.getString("country_of_residence"), rs.getString("email"), rs.getString("phone"),
                         rs.getString("auth_method"), rs.getLong("version"), rs.getString("display_name"),

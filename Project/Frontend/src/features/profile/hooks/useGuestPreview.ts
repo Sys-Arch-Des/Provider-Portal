@@ -10,7 +10,7 @@ import { PROVIDER_CATEGORIES, type GuestPreviewStats, type ProviderCategory } fr
 /** Profile values the preview reads; null until the profile has loaded. */
 export interface GuestPreviewInput {
   displayName: string;
-  category: ProviderCategory;
+  category: ProviderCategory | null;
   addressLine: string;
   city: string;
   logoUrl: string | null;

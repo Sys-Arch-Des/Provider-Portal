@@ -46,14 +46,14 @@ Use the configured role's existing password when rerunning the bootstrap. Accoun
 
 ## Local registration and activation
 
-Set `ACCOUNT_REGISTRATION_KEY` in `Project/Infra/.env` to a stable random key generated with `openssl rand -base64 32`. The service uses it to authenticate retries and encrypt activation tokens awaiting delivery. From `Project/Infra`, run `docker compose up -d --build --wait gateway account-service`. MailHog catches SMTP on port 1025 inside Compose and shows the inbox at `http://localhost:8025`. Activation links use the local Gateway port by default. Set `ACCOUNT_ACTIVATION_BASE_URL` to the public HTTPS Gateway address when using a different environment.
+Set `ACCOUNT_REGISTRATION_KEY` in `Project/Infra/.env` to a stable random key generated with `openssl rand -base64 32`. The service uses it to authenticate retries and encrypt activation tokens awaiting delivery. From `Project/Infra`, run `docker compose up -d --build --wait gateway account-service`. MailHog catches SMTP on port 1025 inside Compose and shows the inbox at `http://localhost:8025`. Activation links open the web portal's `/activate` page, by default on the Vite dev server (`http://localhost:5173`). Start it with `VITE_USE_MOCK_API=false npm run dev` in `Project/Frontend`. Set `ACCOUNT_ACTIVATION_BASE_URL` to the portal's public HTTPS address when using a different environment.
 
 Send requests to the Gateway.
 
 | Request | Body and headers | Result |
 | --- | --- | --- |
 | `POST /api/account/register` | JSON with `companyName`, `address`, `countryOfResidence` (ISO alpha-2), `email`, `phone` (with `+` and calling code), `password`, and `confirmPassword`. Set `Idempotency-Key` to a random UUID v4 and reuse it for retries of the same form. | `202` with `accountId` and `status`. The account initially has status `PENDING_ACTIVATION`. |
-| `POST /api/account/activate` | JSON with `accountId`, `version`, and `token` from the email link. For manual testing, open the link from MailHog and select **Activate account**. | `200` with status `ACTIVE` or `ALREADY_ACTIVE`. An expired link returns `410`. The browser confirmation page offers a resend when the link has expired. |
+| `POST /api/account/activate` | JSON with `accountId`, `version`, and `token` from the email link. For manual testing, open the link from MailHog and select **Turn on account**. | `200` with status `ACTIVE` or `ALREADY_ACTIVE`. An expired link returns `410`. The page offers a new link when the link has expired. `GET /api/account/activate` still serves a plain HTML page for links sent before the portal had its own. |
 | `POST /api/account/resend-activation` | JSON with `accountId` and either the original `registrationKey` or the email's `version` and `token`. Send a new UUID v4 `Idempotency-Key` for each resend and keep it on retries. | `202` with `status` and `sendId`. A still-valid link can be sent again. An expired link is replaced. New resends within one minute return `429`. |
 
 Validation returns `400` with `{ "error": { "code", "message", "retryable", "fieldErrors": [{ "field", "message" }] } }`. An email or phone already claimed in the directory returns `409` with the field in conflict.
@@ -64,7 +64,7 @@ If SMTP fails, the API returns a retryable `503`. Retrying the same request reus
 
 ## Profile, logo and countries (M2-28a, M2-28b, M2-28c, M2-28d)
 
-Send requests to the Gateway. The account comes from the `X-Provider-Id` header that the Gateway sets (from `DEV_PROVIDER_ID` with the `dev` profile, from the JWE later). The service never reads it from the path or body. The one exception is the public logo image, which listings load with a plain `<img>`.
+Send requests to the Gateway. The account comes from the `X-Provider-Id` header that the Gateway sets from the access token. For local development it can be `DEV_PROVIDER_ID` instead, which needs both the `dev` profile and `DEV_IDENTITY_ENABLED=true`. The service never reads it from the path or body. The one exception is the public logo image, which listings load with a plain `<img>`.
 
 | Request | Result |
 | --- | --- |
@@ -86,7 +86,7 @@ A repeated `Idempotency-Key` is answered from the stored response before the dir
 4. `SWITCHED`: `account_placement` names the destination, so email and phone sign-in and the profile go there. The provider ID and the login directory entries do not change. This is the commit point.
 5. `CLEANED`: the destination serves the account; the source keeps only a `MOVED` guard.
 
-A failure before the switch deletes the staged copy (its guard becomes `RETIRED`) and serves the source again, unchanged, with any newly reserved phone released. A failure after the switch still returns `200`; only the clean-up is left. Every minute, a task finishes a switched move, or rolls back an unswitched one, when its last step is more than a minute old. A new shard table with an `account_id` column must be added to `AccountMover.ACCOUNT_TABLES`; `AccountMoveTest` fails until it is.
+A failure before the switch deletes the staged copy (its guard becomes `RETIRED`) and serves the source again, unchanged, with any newly reserved phone released. A failure after the switch still returns `200`; only the clean-up is left, and the profile is read from the destination while its guard is still `STAGED`. The clean-up locks the account row before the guard on each shard, in the same order as an edit, so the two cannot deadlock. Every minute, a task finishes a switched move, or rolls back an unswitched one, when its last step is more than a minute old. A new shard table with an `account_id` column must be added to `AccountMover.ACCOUNT_TABLES`; `AccountMoveTest` fails until it is.
 
 ## Local verification
 

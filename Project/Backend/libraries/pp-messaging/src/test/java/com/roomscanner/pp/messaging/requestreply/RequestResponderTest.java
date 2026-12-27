@@ -59,6 +59,48 @@ class RequestResponderTest {
     }
 
     @Test
+    void anEnvelopeHandlerSeesTheSameCorrelationIdOnAResendAndANewMessageId() {
+        List<MessageEnvelope<JsonNode>> received = new CopyOnWriteArrayList<>();
+        responder.onEnvelope(OPERATION, request -> {
+            received.add(request);
+            return Reply.ok(Map.of("echo", request.payload().get("providerId").asText()));
+        });
+
+        responder.onRecord("k", request(OPERATION.requestType(), 1)).join();
+        responder.onRecord("k", request(OPERATION.requestType(), 2)).join();
+
+        assertThat(received).extracting(MessageEnvelope::correlationId).containsExactly("corr-1", "corr-1");
+        assertThat(received).extracting(MessageEnvelope::attempt).containsExactly(1, 2);
+        assertThat(received).extracting(MessageEnvelope::messageId).doesNotHaveDuplicates();
+        assertThat(sent).hasSize(2).allSatisfy(reply -> {
+            assertThat(reply.topic()).isEqualTo(OPERATION.replyTopic());
+            assertThat(reply.envelope().correlationId()).isEqualTo("corr-1");
+            assertThat(reply.envelope().payload().at("/data/echo").asText()).isEqualTo("p-1");
+        });
+    }
+
+    @Test
+    void anEnvelopeHandlerRunsOnItsExecutor() {
+        List<Runnable> waiting = new CopyOnWriteArrayList<>();
+        responder.onEnvelope(OPERATION, request -> Reply.ok(Map.of()), waiting::add);
+
+        CompletableFuture<Void> answered = responder.onRecord("k", request(OPERATION.requestType(), 1));
+        assertThat(sent).isEmpty();
+
+        waiting.get(0).run();
+        answered.join();
+        assertThat(sent).hasSize(1);
+    }
+
+    @Test
+    void oneRequestTypeCannotHaveAPayloadHandlerAndAnEnvelopeHandler() {
+        responder.on(OPERATION, payload -> Reply.ok(Map.of()));
+
+        assertThatThrownBy(() -> responder.onEnvelope(OPERATION, request -> Reply.ok(Map.of())))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining(OPERATION.requestType());
+    }
+
+    @Test
     void anErrorReplyKeepsItsCodeAndRetryableFlag() {
         responder.on(OPERATION, payload -> Reply.failed("FORBIDDEN", "not your branch", false));
 

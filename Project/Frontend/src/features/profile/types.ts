@@ -47,21 +47,22 @@ export interface ProfileView {
   /** ISO 3166-1 alpha-2. Shard key: changing it can move the account. */
   countryOfResidence: string;
   addressLine: string;
-  city: string;
-  category: ProviderCategory;
+  /** Null until the provider sets it here: registration does not ask for a city or category. */
+  city: string | null;
+  category: ProviderCategory | null;
   logo: LogoView | null;
   editableFields: EditableField[];
 }
 
 /**
  * PATCH body: any subset of companyName, phoneCountryCode, phoneNumber,
- * countryOfResidence, addressLine, city, category. Email is never sent.
+ * countryOfResidence, addressLine, city, category. Email is never sent, and a field cannot be cleared to null.
  */
 export type ProfilePatchRequest = Partial<
-  Pick<
-    ProfileView,
-    'companyName' | 'phoneCountryCode' | 'phoneNumber' | 'countryOfResidence' | 'addressLine' | 'city' | 'category'
-  >
+  Pick<ProfileView, 'companyName' | 'phoneCountryCode' | 'phoneNumber' | 'countryOfResidence' | 'addressLine'> & {
+    city: string;
+    category: ProviderCategory;
+  }
 >;
 
 export interface Country {

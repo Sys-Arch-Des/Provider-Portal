@@ -3,6 +3,7 @@ package com.roomscanner.pp.search.query;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -108,14 +109,15 @@ class SearchRepositoryTest extends SearchDatabasesTestSupport {
 
         assertThat(search("lotus")).containsExactly(room);
         var japan = new ListingQuery("JP", "da-nang", "lotus", Set.of(), Set.of(), Set.of());
-        assertThatThrownBy(() -> repository.findRooms(japan)).isInstanceOf(UnknownCountryException.class);
+        assertThatThrownBy(() -> search(japan)).isInstanceOf(UnknownCountryException.class);
     }
 
     @Test
-    void aRoomWithoutAProviderProfileIsStillFoundByItsWords() {
-        UUID room = addRoom(vietnam, "VN", null, null, "DOUBLE_BED", "", "Quiet");
+    void aProviderWithoutANameOrCategoryIsNotShown() {
+        addRoom(vietnam, "VN", null, null, "DOUBLE_BED", "", "Quiet"); // the contract promises both
 
-        assertThat(search("quiet")).containsExactly(room);
+        assertThat(search("quiet")).isEmpty();
+        assertThat(search("")).isEmpty();
     }
 
     @Test
@@ -142,6 +144,14 @@ class SearchRepositoryTest extends SearchDatabasesTestSupport {
 
     private List<UUID> search(String keyword, Set<RoomType> types, Set<ProviderCategory> categories,
             Set<Amenity> amenities) {
-        return repository.findRooms(new ListingQuery("VN", "da-nang", keyword, types, categories, amenities));
+        return search(new ListingQuery("VN", "da-nang", keyword, types, categories, amenities));
+    }
+
+    /** Every room here has its own provider, so the providers found name the rooms. */
+    private List<UUID> search(ListingQuery query) {
+        var stay = new Stay(LocalDate.parse("2027-01-10"), LocalDate.parse("2027-01-12"));
+        return repository.findProviders(new SearchCriteria(query, stay, 2, 0, 1), null, 50).stream()
+                .map(found -> vietnam.queryForObject("SELECT room_id FROM search_listing WHERE provider_id = ?",
+                        UUID.class, found.summary().providerId())).toList();
     }
 }

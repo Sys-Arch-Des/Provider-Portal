@@ -2,10 +2,13 @@ package com.roomscanner.pp.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.sql.Connection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import javax.sql.DataSource;
 
@@ -254,6 +257,66 @@ class AccountMoveTest {
     }
 
     @Test
+    void theProfileIsReadFromTheNewShardBeforeItsGuardServes() {
+        Seeded account = seed("+84901000609");
+
+        ResponseEntity<JsonNode> moved;
+        try (var ignored = failOn(shard2, "BEFORE UPDATE", "shard_account_guard", account.id())) {
+            moved = patch(account.id(), "1", UUID.randomUUID(), "{\"countryOfResidence\": \"US\"}");
+        }
+
+        // The switch is saved, but the new shard's guard could not be set to SERVING.
+        assertThat(moved.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(placement(account.id())).isEqualTo(2);
+        assertThat(guard(shard2, account.id())).isEqualTo("STAGED:1");
+        assertThat(moveStates(account.id())).containsExactly("SWITCHED");
+        var profile = getEntity(account.id());
+        assertThat(profile.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(profile.getBody().path("countryOfResidence").asText()).isEqualTo("US");
+
+        backdateMoves(account.id());
+        mover.recoverMoves();
+
+        assertThat(moveStates(account.id())).containsExactly("CLEANED");
+        assertThat(guard(shard2, account.id())).isEqualTo("SERVING:1");
+        assertThat(guard(shard1, account.id())).isEqualTo("MOVED:1");
+    }
+
+    @Test
+    void theCleanUpWaitsForAnEditThatLockedTheAccountFirst() throws Exception {
+        Seeded account = seed("+84901000610");
+        try (var ignored = failOn(shard1, "BEFORE DELETE", "provider_account", account.id())) {
+            assertThat(patch(account.id(), "1", UUID.randomUUID(), "{\"countryOfResidence\": \"US\"}")
+                    .getStatusCode()).isEqualTo(HttpStatus.OK);
+        }
+        assertThat(moveStates(account.id())).containsExactly("SWITCHED");
+        backdateMoves(account.id());
+
+        // An edit, or a logo upload, on the old shard locks the account row and then its guard.
+        try (Connection edit = shard1.getConnection()) {
+            edit.setAutoCommit(false);
+            try (var lock = edit.prepareStatement("SELECT 1 FROM provider_account WHERE account_id = ? FOR UPDATE")) {
+                lock.setObject(1, account.id());
+                lock.executeQuery().close();
+            }
+            CompletableFuture<Void> cleanUp = CompletableFuture.runAsync(mover::recoverMoves);
+            awaitLockWait(shard1);
+            try (var timeout = edit.createStatement();
+                 var lock = edit.prepareStatement("SELECT mode FROM shard_account_guard WHERE account_id = ? FOR UPDATE")) {
+                timeout.execute("SET LOCAL lock_timeout = '5s'");
+                lock.setObject(1, account.id());
+                lock.executeQuery().close();
+            }
+            edit.commit();
+            cleanUp.get(30, TimeUnit.SECONDS);
+        }
+
+        assertThat(moveStates(account.id())).containsExactly("CLEANED");
+        assertThat(guard(shard1, account.id())).isEqualTo("MOVED:1");
+        assertThat(rows(shard1, account.id()).values()).allMatch(List::isEmpty);
+    }
+
+    @Test
     void anUnfinishedMoveRefusesAnotherOne() {
         Seeded account = seed("+84901000608");
         new JdbcTemplate(directory).update("""
@@ -349,9 +412,27 @@ class AccountMoveTest {
     }
 
     private JsonNode get(UUID id) {
+        return getEntity(id).getBody();
+    }
+
+    private ResponseEntity<JsonNode> getEntity(UUID id) {
         var headers = new HttpHeaders();
         headers.set(ProfileController.PROVIDER_HEADER, id.toString());
-        return rest.exchange(PROFILE, HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class).getBody();
+        return rest.exchange(PROFILE, HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
+    }
+
+    /** Waits until a session on this database waits for a row lock. */
+    private static void awaitLockWait(DataSource database) throws InterruptedException {
+        var jdbc = new JdbcTemplate(database);
+        for (int i = 0; i < 200; i++) {
+            Integer waiting = jdbc.queryForObject("""
+                    SELECT count(*)::int FROM pg_stat_activity
+                     WHERE datname = current_database() AND wait_event_type = 'Lock'
+                    """, Integer.class);
+            if (waiting != null && waiting > 0) return;
+            Thread.sleep(50);
+        }
+        throw new AssertionError("Nothing waited for a lock");
     }
 
     private static String code(ResponseEntity<JsonNode> response) {

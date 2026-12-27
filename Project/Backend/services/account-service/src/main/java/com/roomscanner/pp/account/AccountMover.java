@@ -155,14 +155,24 @@ final class AccountMover {
         }
     }
 
-    /** After the switch: serve the destination, then delete the source rows and keep a MOVED guard there. */
+    /**
+     * After the switch: serve the destination, then delete the source rows and keep a MOVED guard there. On each
+     * shard the account row is locked before the guard, in the same order as a profile edit, so the two never
+     * deadlock.
+     */
     void finish(Move move) {
         try {
-            shards.get(move.target()).update("""
-                    UPDATE shard_account_guard SET mode = 'SERVING' WHERE account_id = ? AND move_id = ? AND mode = 'STAGED'
-                    """, move.accountId(), move.moveId());
+            shardTx.get(move.target()).executeWithoutResult(status -> {
+                JdbcTemplate target = shards.get(move.target());
+                lockAccount(target, move.accountId());
+                target.update("""
+                        UPDATE shard_account_guard SET mode = 'SERVING'
+                         WHERE account_id = ? AND move_id = ? AND mode = 'STAGED'
+                        """, move.accountId(), move.moveId());
+            });
             shardTx.get(move.source()).executeWithoutResult(status -> {
                 JdbcTemplate source = shards.get(move.source());
+                lockAccount(source, move.accountId());
                 int guard = source.update("""
                         UPDATE shard_account_guard SET mode = 'MOVED'
                          WHERE account_id = ? AND move_id = ? AND mode IN ('FENCED', 'MOVED')
@@ -235,6 +245,12 @@ final class AccountMover {
                 UPDATE shard_account_guard SET mode = 'RETIRED' WHERE account_id = ? AND move_id = ? AND mode = 'STAGED'
                 """, move.accountId(), move.moveId());
         if (guard == 1) deleteRows(target, move.accountId());
+    }
+
+    /** Locks the account row if the shard still has it. A repeated clean-up finds none and goes on. */
+    private static void lockAccount(JdbcTemplate shard, UUID accountId) {
+        shard.queryForList("SELECT account_id FROM provider_account WHERE account_id = ? FOR UPDATE", UUID.class,
+                accountId);
     }
 
     private static void deleteRows(JdbcTemplate shard, UUID accountId) {
