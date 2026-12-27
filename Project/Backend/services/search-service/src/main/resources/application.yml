@@ -1,0 +1,60 @@
+# search-service: 2.5 Search (PP-01, PP-02, PP-03)
+server:
+  port: ${PORT:8083}
+
+spring:
+  application:
+    name: search-service
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest  # a new Search Service loads the rooms that already exist
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
+# One Search Directory DB + one search DB per country (PP-SEARCH-U01). To add a country, give it a URL, user and password
+# here or as SEARCH_DATABASES_COUNTRIES_<code>_URL, _USERNAME and _PASSWORD; its tables are created at the next start.
+search:
+  databases:
+    directory:
+      url: ${SEARCH_DIRECTORY_URL:jdbc:postgresql://localhost:5432/search_directory}
+      username: ${SEARCH_DB_USER:search}
+      password: ${SEARCH_DB_PASSWORD:search}
+    countries:  # quote the codes: YAML reads NO (Norway) as false
+      "VN":
+        url: ${SEARCH_VN_URL:jdbc:postgresql://localhost:5432/search_vn}
+        username: ${SEARCH_DB_USER:search}
+        password: ${SEARCH_DB_PASSWORD:search}
+      "US":
+        url: ${SEARCH_US_URL:jdbc:postgresql://localhost:5432/search_us}
+        username: ${SEARCH_DB_USER:search}
+        password: ${SEARCH_DB_PASSWORD:search}
+    pool:
+      max-size: 5
+      connection-timeout: 1s  # wait for a free connection
+      socket-timeout: 2s      # wait for the database's answer
+    retry-interval: 10s       # how often a database that was down at start is tried again
+  room-events:
+    topic: pp.room.events
+    group: rs.pp.search.room-events  # Machine 4 lets the pp user read only groups that start with rs.pp.
+    retry:  # wait between tries of an event that failed because a database is down
+      initial: 1s
+      max: 30s
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when-authorized
+      probes:
+        enabled: true  # adds /actuator/health/liveness and /actuator/health/readiness

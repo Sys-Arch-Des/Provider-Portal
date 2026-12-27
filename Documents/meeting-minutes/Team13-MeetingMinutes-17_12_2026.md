@@ -1,23 +1,23 @@
-# Team Bi-weekly Meeting – Week 8
+# Team Deployment and Kafka Discussion – Week 8
 
- Field | Value |
+| Field | Value |
 |---|---|
 | **Week** | 8 |
 | **Date** | 17 Dec 2026 |
-| **Meeting topic** | Team Sprint Retrospective and Review |
+| **Meeting topic** | Team Deployment and Kafka Discussion |
 | **Place** | Online |
 
 ## Attendees
 
 | Student ID | Name | Attendance |
 |---|---|---|
-| S3988776 | Tran Quang Minh | [x] |
-| S3979159 | Dang Cuu Dang Khoa | [x] |
-| S3975128 | Nguyen Minh Quan | [x] |
-| S3927187 | Tran Kiem Phuc | [x] |
-| S3979034 | Khuu Thien Quang | [x] |
+| S3988776 | Tran Quang Minh | Present |
+| S3979159 | Dang Cuu Dang Khoa | Present |
+| S3975128 | Nguyen Minh Quan | Present |
+| S3927187 | Tran Kiem Phuc | Present |
+| S3979034 | Khuu Thien Quang | Present |
 
- Agenda Details
+## Agenda Details
 
 Set up Kafka config, connect to the Squad Tailscale server, and deliberate on using Azure versus self-hosting for the 3-member deployment setup (Khoa, Phuc, Quan).
 
@@ -48,4 +48,3 @@ Set up Kafka config, connect to the Squad Tailscale server, and deliberate on us
   - **DEP-U02:** Machines 1 and 2 host backend microservices (with optional databases/caches).
   - **DEP-U03:** Machine 3 hosts the frontend separately from the backend machines.
   - **DEP-U04:** Machine 4 (shared) hosts Kafka, the API Gateway, and Service Registry.
-

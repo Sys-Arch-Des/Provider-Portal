@@ -1,0 +1,80 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HttpClient } from '../../../services/http/httpClient';
+import { SessionStore } from '../../../services/http/sessionStore';
+import { validForm } from '../testing';
+import { AccountError, createHttpAccountService, readActivationLink } from './accountService';
+import { createMockAccountService } from './accountService.mock';
+
+const link = { accountId: '9d6f5c0e-6f0a-4c39-9d8c-0a3a5a1f7f10', version: 1, token: 'secret' };
+
+function reply(status: number, body: unknown) {
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(JSON.stringify(body), { status }));
+  vi.stubGlobal('fetch', fetch);
+  return fetch;
+}
+
+function httpService() {
+  const sessionStore = new SessionStore();
+  sessionStore.start('someone-signed-in');
+  return createHttpAccountService(new HttpClient({ baseUrl: '', sessionStore }));
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('http account service', () => {
+  it.each([
+    ['register', '/api/account/register', () => httpService().register(validForm, 'key-1'), validForm, 'key-1'],
+    ['activate', '/api/account/activate', () => httpService().activate(link), link, null],
+    ['resend', '/api/account/resend-activation', () => httpService().resend(link, 'key-2'), link, 'key-2'],
+  ])('%s posts JSON without a session', async (_name, path, send, body, key) => {
+    const fetch = reply(202, { status: 'ACTIVE' });
+
+    await expect(send()).resolves.toEqual({ status: 'ACTIVE' });
+
+    const [url, init] = fetch.mock.calls[0];
+    const headers = new Headers(init?.headers);
+    expect(url).toBe(path);
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(String(init?.body))).toEqual(body);
+    expect(headers.get('Idempotency-Key')).toBe(key);
+    expect(headers.get('Authorization')).toBeNull();
+  });
+
+  it('turns an error reply into an AccountError with its code and fields', async () => {
+    const fieldErrors = [{ field: 'email', message: 'This email is already registered.' }];
+    reply(409, { error: { code: 'IDENTIFIER_IN_USE', message: 'In use.', retryable: false, fieldErrors } });
+
+    const failure = await httpService().register(validForm, 'key').catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(AccountError);
+    expect(failure).toMatchObject({ status: 409, code: 'IDENTIFIER_IN_USE', message: 'In use.', fieldErrors });
+  });
+
+  it('leaves a reply without an error body to the caller', async () => {
+    vi.stubGlobal('fetch', async () => new Response('<h1>Bad gateway</h1>', { status: 502 }));
+
+    await expect(httpService().activate(link)).rejects.not.toBeInstanceOf(AccountError);
+  });
+});
+
+describe('mock account service', () => {
+  it('resends an expired link, replays the same resend, and activates once', async () => {
+    let time = 0;
+    const service = createMockAccountService(() => time);
+    const { accountId } = await service.register(validForm, 'registration-key');
+    const sentLink = () => readActivationLink(new URL(service.previewActivation!(accountId)!, 'http://localhost').searchParams)!;
+    const first = sentLink();
+
+    await expect(service.resend(first, 'early-resend')).rejects.toMatchObject({ status: 429 });
+    time += 24 * 60 * 60 * 1000;
+    await expect(service.activate(first)).rejects.toMatchObject({ status: 410 });
+    const result = await service.resend(first, 'resend-key');
+    expect(result.status).toBe('PENDING_ACTIVATION');
+    await expect(service.resend(first, 'resend-key')).resolves.toEqual(result);
+    const replacement = sentLink();
+    expect(replacement.version).toBe(first.version + 1);
+    await expect(service.activate(first)).rejects.toMatchObject({ status: 410 });
+    await expect(service.activate(replacement)).resolves.toEqual({ status: 'ACTIVE' });
+    await expect(service.activate(replacement)).resolves.toEqual({ status: 'ALREADY_ACTIVE' });
+  });
+});
