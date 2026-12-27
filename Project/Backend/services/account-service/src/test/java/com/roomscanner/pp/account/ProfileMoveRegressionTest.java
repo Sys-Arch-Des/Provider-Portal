@@ -93,6 +93,11 @@ class ProfileMoveRegressionTest {
         registry.add("account.session.revocation-redis.host", REDIS::getHost);
         registry.add("account.session.revocation-redis.port", () -> REDIS.getMappedPort(6379));
         registry.add("account.session.revocation-redis.password", () -> "revocation-test");
+        // Sign-in reads placements through the routing cache (#229). Without its own Redis it would always fall
+        // back to the directory, and a stale cache after a move would stay hidden.
+        registry.add("account.routing.redis.host", REDIS::getHost);
+        registry.add("account.routing.redis.port", () -> REDIS.getMappedPort(6379));
+        registry.add("account.routing.redis.password", () -> "revocation-test");
     }
 
     @BeforeEach
@@ -103,15 +108,28 @@ class ProfileMoveRegressionTest {
                 + "ON CONFLICT DO NOTHING");
         accounts.directory.update("INSERT INTO residence_shard_map (country_code, shard_id) VALUES ('TH', 1) "
                 + "ON CONFLICT DO NOTHING");
+        // ON CONFLICT keeps an existing mapping, so check that each move is still the one its name says.
+        for (String[] expected : new String[][] {{"VN", "1"}, {"TH", "1"}, {"US", "2"}}) {
+            assertThat(accounts.directory.queryForObject(
+                    "SELECT shard_id FROM residence_shard_map WHERE country_code = ?", Integer.class, expected[0]))
+                    .as("shard of " + expected[0]).isEqualTo(Integer.parseInt(expected[1]));
+        }
     }
 
     @ParameterizedTest
     @EnumSource(Move.class)
     void theProfileReadRightAfterTheMoveIsFreshAndKeepsTheProvider(Move move) {
         Account account = accounts.activeAccount(1);
+        // Test data only: the provider can't set these through PATCH, and the move must keep the whole record.
+        account.shard().update("""
+                UPDATE provider_account SET display_name = 'Fixture Lodge by the Sea',
+                    logo = '{"url": "https://cdn.example.test/logo.webp", "width": 256, "height": 256, "sizeBytes": 4096}'
+                WHERE account_id = ?""", account.id());
         UUID provider = providerOf(signIn(account.email()));
         JsonNode before = profile(provider).getBody();
         assertThat(before.path("countryOfResidence").asText()).isEqualTo("VN");
+        assertThat(before.path("displayName").asText()).isEqualTo("Fixture Lodge by the Sea");
+        assertThat(before.at("/logo/url").asText()).isEqualTo("https://cdn.example.test/logo.webp");
 
         var moved = edit(provider, 1, UUID.randomUUID(), Map.of("countryOfResidence", move.country));
 
@@ -200,6 +218,24 @@ class ProfileMoveRegressionTest {
         assertThat(moved.getBody().path("phoneNumber").asText()).isEqualTo(number);
         assertThat(providerOf(signIn(move.dialCode + number))).isEqualTo(account.id());
         assertThat(login(account.phone(), AccountFixtures.PASSWORD).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Move.class)
+    void anEditMadeBeforeTheMoveRepeatedAfterItReturnsItsFirstResponse(Move move) {
+        Account account = accounts.activeAccount(1);
+        UUID provider = providerOf(signIn(account.email()));
+        UUID key = UUID.randomUUID();
+        var first = edit(provider, 1, key, Map.of("city", "Old Quarter"));
+        assertThat(first.getStatusCode()).isEqualTo(HttpStatus.OK);
+        var moved = edit(provider, 2, UUID.randomUUID(), Map.of("countryOfResidence", move.country));
+        assertThat(moved.getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        var repeat = edit(provider, 1, key, Map.of("city", "Old Quarter"));
+
+        assertThat(repeat.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(repeat.getBody()).isEqualTo(first.getBody());
+        assertThat(profile(provider).getBody()).isEqualTo(moved.getBody());
     }
 
     @ParameterizedTest

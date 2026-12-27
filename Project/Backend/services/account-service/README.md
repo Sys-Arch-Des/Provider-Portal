@@ -92,7 +92,7 @@ Run the module's tests from `Project/Backend` with Java 21 and Docker. The tests
 ./mvnw -B -pl services/account-service -am verify
 ```
 
-`ProfileMoveRegressionTest` (M2-49b) checks a change of country of residence from the outside, over HTTP only. It plays the Gateway: it signs in, checks the token at `/api/v1/auth/session`, and calls the profile as the provider the session names. Each case runs for a same-shard move (VN to TH, a test-only country on shard 1) and a cross-shard move (VN to US). After the move it checks a fresh profile read, the same provider ID, email and phone sign-in, a session opened before the move, a wrong password, a repeated edit, a new phone and the next edit. It does not replace the live Gateway check.
+`ProfileMoveRegressionTest` (M2-49b) checks a change of country of residence from the outside, over HTTP only. It plays the Gateway: it signs in, checks the token at `/api/v1/auth/session`, and calls the profile as the provider the session names. Each case runs for a same-shard move (VN to TH, a test-only country on shard 1) and a cross-shard move (VN to US). After the move it checks a fresh profile read that keeps every other field (display name and logo included), the same provider ID, email and phone sign-in, a session opened before the move, a wrong password, a repeated edit (made after the move, and made before it), a new phone and the next edit. `setUp` checks that TH and VN are on shard 1 and US on shard 2, so each move is the kind its name says. Sign-in uses the routing Redis of the suite's own container, so a stale route after a move fails the suite instead of falling back to the directory. It does not replace the live Gateway check.
 
 ## Local credential lookup
 
