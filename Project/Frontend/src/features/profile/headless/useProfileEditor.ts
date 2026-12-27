@@ -3,6 +3,7 @@
 // backend error mapping. Renders nothing; any UI can sit on top of it.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useShowAccountName } from '../services/AccountNameContext';
 import { useProfileApi } from '../services/ProfileApiContext';
 import { toProfileApiError } from '../services/profileApi';
 import type {
@@ -21,7 +22,8 @@ export interface ProfileFormValues {
   countryOfResidence: string;
   addressLine: string;
   city: string;
-  category: ProviderCategory;
+  /** Null until the provider chooses one. */
+  category: ProviderCategory | null;
 }
 
 export type ProfileFormField = keyof ProfileFormValues;
@@ -41,7 +43,7 @@ const toValues = (p: ProfileView): ProfileFormValues => ({
   phone: p.phoneNumber ? formatPhone(p.phoneCountryCode, p.phoneNumber) : '',
   countryOfResidence: p.countryOfResidence,
   addressLine: p.addressLine,
-  city: p.city,
+  city: p.city ?? '',
   category: p.category,
 });
 
@@ -109,7 +111,7 @@ function buildPatch(saved: ProfileView, values: ProfileFormValues, countries: Co
   if (values.companyName.trim() !== base.companyName) patch.companyName = values.companyName.trim();
   if (values.addressLine.trim() !== base.addressLine) patch.addressLine = values.addressLine.trim();
   if (values.city.trim() !== base.city) patch.city = values.city.trim();
-  if (values.category !== base.category) patch.category = values.category;
+  if (values.category && values.category !== base.category) patch.category = values.category;
   if (values.countryOfResidence !== base.countryOfResidence)
     patch.countryOfResidence = values.countryOfResidence;
   const phone = parsePhone(values.phone, countries);
@@ -162,6 +164,7 @@ function noticeFor(err: ProfileApiError): Notice {
 
 export function useProfileEditor() {
   const api = useProfileApi();
+  const showAccountName = useShowAccountName();
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [saved, setSaved] = useState<ProfileView | null>(null);
   const [values, setValues] = useState<ProfileFormValues | null>(null);
@@ -202,6 +205,12 @@ export function useProfileEditor() {
     void load(ctrl.signal);
     return () => ctrl.abort();
   }, [load]);
+
+  // Keep the name in the portal header in step with the profile, including after a save.
+  const displayName = saved?.displayName;
+  useEffect(() => {
+    if (displayName) showAccountName(displayName);
+  }, [displayName, showAccountName]);
 
   const clientErrors = useMemo<FieldErrors>(() => (values ? validate(values, countries) : {}), [values, countries]);
 

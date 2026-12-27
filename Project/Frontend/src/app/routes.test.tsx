@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -77,6 +77,23 @@ describe('app routes', () => {
     expect(within(mainNav()).getByRole('link', { name: 'Guest view' }).getAttribute('aria-current')).toBe('page');
     expect(within(mainNav()).queryByRole('link', { name: 'Search' })).toBeNull();
     expect(within(tabBar()).getByRole('link', { name: 'Search' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it.each([
+    ['/bookings/bk-8', 'Ngo Thi Lan'],
+    ['/guest-view/rooms/lotus-riverside-1', 'Room as guests see it'],
+  ])('opens %s from a link only while signed in', async (path, title) => {
+    sessionStore.clear();
+    const router = renderAt(path);
+
+    expect(router.state.location.pathname).toBe('/sign-in');
+    expect(router.state.location.state).toEqual({ from: path });
+
+    act(() => sessionStore.start('test-session'));
+    await act(() => router.navigate(path));
+
+    expect(await screen.findByRole('heading', { level: 1, name: title }, { timeout: 3000 })).toBeTruthy();
+    expect(mainNav()).toBeTruthy();
   });
 
   it('shows Not found for unknown paths, still inside the layout', async () => {

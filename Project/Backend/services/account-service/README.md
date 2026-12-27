@@ -88,6 +88,37 @@ Registration and the internal `CredentialLookup` service share email and phone v
 
 `LoginRouteResolver` accepts a canonical identifier and returns one account ID and configured destination, or an empty result. The directory resolver requires a current identifier and placed account. Redis email routing can wrap the directory lookup through the same interface.
 
-The selected shard checks identifier ownership, the serving guard and active local account state. Each valid attempt that reaches a credential outcome makes one password comparison. Eligible accounts use their stored hash. Generic rejections use a dummy hash. A checked wrong password for an eligible account carries its internal route for account-level lockout in #159.
+The selected shard checks identifier ownership, the serving guard and active local account state. Each valid attempt that reaches a credential outcome makes one password comparison. Eligible accounts use their stored hash. Generic rejections use a dummy hash. A checked wrong password for an eligible account carries its internal route for the account-level lockout below.
 
-A fenced account or stale route returns a generic rejection without attributing a password failure. This preserves the one-shard boundary and keeps account state out of the credential result. Storage errors propagate separately as availability failures. The account move and availability policies are tracked in [#153](https://github.com/Sys-Arch-Des/Provider-Portal/issues/153) and [#165](https://github.com/Sys-Arch-Des/Provider-Portal/issues/165). HTTP and session handling are downstream of this component. See [credential lookup #158](https://github.com/Sys-Arch-Des/Provider-Portal/issues/158) and [Redis email routing #164](https://github.com/Sys-Arch-Des/Provider-Portal/issues/164).
+A fenced account or stale route returns a generic rejection without attributing a password failure. This preserves the one-shard boundary and keeps account state out of the credential result. Storage errors propagate separately as availability failures. The account move and availability policies are tracked in [#153](https://github.com/Sys-Arch-Des/Provider-Portal/issues/153) and [#165](https://github.com/Sys-Arch-Des/Provider-Portal/issues/165). HTTP and session handling are described below. See [credential lookup #158](https://github.com/Sys-Arch-Des/Provider-Portal/issues/158) and [Redis email routing #164](https://github.com/Sys-Arch-Des/Provider-Portal/issues/164).
+
+## Sign-in lockout
+
+Five wrong passwords within 60 seconds block password sign-in for that account for five minutes. Failures through email and phone count together, because `failed_login` stores the account ID. Each decision locks the account row, so concurrent failures trigger one block. The fifth failure sets `blocked_until`. Attempts during the block are not counted and do not move its end, and the correct password is refused too. Sign-in works again when the five minutes end, and no manual step is needed. A successful sign-in does not clear earlier failures. Sessions that are already open keep working, so a stranger who guesses passwords cannot sign the provider out.
+
+An unknown account, a wrong password, a blocked account and an account that cannot use password sign-in return the same `401 SIGN_IN_REJECTED` body and headers. The message always mentions the five-minute wait, so it does not reveal a block or whether the account exists. Response time still differs, because a checked wrong password also writes to the shard. In the review of #207, the median on local PostgreSQL was 26.2 ms for an unknown account, 27.5 ms for a pending one, 28.8 ms for a blocked one and 32.2 ms for a wrong password on an active one. Repeated requests can therefore show that an account is active or blocked. A database outage returns `503` and adds no failure.
+
+## Sessions
+
+| Request | Input | Result |
+| --- | --- | --- |
+| `POST /api/v1/auth/login` | JSON with `identifier` (email or international phone) and `password` | `200` with `tokenType`, `accessToken`, `accessExpiresAt`, `refreshToken` and `refreshExpiresAt` |
+| `POST /api/v1/auth/refresh` | JSON with `refreshToken` | `200` with a new pair in the same format. The old refresh token and the old access token stop working. |
+| `POST /api/v1/auth/logout` | JSON with `refreshToken` | `204`. Both tokens of the session stop working. A repeated logout also returns `204`. |
+| `GET /api/v1/auth/session` | `Authorization: Bearer <accessToken>` | `200` with `accountId`, `role`, `sessionId` and `expiresAt` for a usable access token |
+
+A missing, expired, altered or revoked token returns `401 INVALID_SESSION`. When a store cannot be checked, or the account is being moved between shards, the result is a retryable `503 TEMPORARILY_UNAVAILABLE`. Errors use the same envelope as registration.
+
+**Tokens.** Both tokens are JWEs with `alg` `dir` and `enc` `A256GCM`. Access lasts 15 minutes, or until the refresh deadline if that is sooner. The refresh deadline is seven days after sign-in and does not move. The access token has the claims `iss`, `sub` (account ID), `role`, `sid`, `jti`, `iat` and `exp`. `ACCOUNT_ACCESS_TOKEN_KEY` and `ACCOUNT_REFRESH_TOKEN_KEY` must be two different 32-byte Base64 keys. Whoever holds a key can also create tokens with it, so share only the access key, and only with a service that must read access tokens. There is one active key of each kind, so changing it ends all sessions.
+
+**Rotation.** A refresh token works once. `app_session` stores only the SHA-256 hash of its ID. Using a rotated token again ends the whole session, because someone holds a copy. A client must therefore send one refresh at a time. If a refresh response is lost, the provider signs in again.
+
+**Revocation.** The dedicated Redis (`ACCOUNT_REVOCATION_REDIS_*`) holds `pp:revoked:session:<sid>` after logout or reuse, and `pp:revoked:access:<jti>` for an access token replaced by a refresh. Each marker expires with the access token it blocks. An access token is valid only if neither key exists and `app_session.revoked_at` is empty.
+
+- Logout saves `revoked_at` first and then writes the marker. If Redis fails, the response is `503`, the saved logout still applies, and a repeated logout writes the marker.
+- Reuse of a rotated token saves `revoked_at` first too. The response is `401` even if Redis fails, because the saved revocation already ends the session.
+- Refresh writes the marker before its database commit. If Redis fails, nothing changes and the same refresh token can be retried.
+
+Redis calls time out after 300 ms, because a refresh waits for Redis while it holds a database connection.
+
+Redis is not part of the service health check, so registration and activation keep working when it is down.

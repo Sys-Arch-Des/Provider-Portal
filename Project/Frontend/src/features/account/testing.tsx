@@ -24,6 +24,7 @@ export function stubService() {
     register: vi.fn<AccountService['register']>(),
     activate: vi.fn<AccountService['activate']>(),
     resend: vi.fn<AccountService['resend']>(),
+    signOut: vi.fn<AccountService['signOut']>(),
     signIn: vi.fn<AccountService['signIn']>(),
     refreshSession: vi.fn<AccountService['refreshSession']>(),
   };

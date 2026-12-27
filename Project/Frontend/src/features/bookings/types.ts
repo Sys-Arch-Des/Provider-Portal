@@ -42,6 +42,36 @@ export interface BookingListItem extends BookingSummary {
   archivedAt: string | null;
 }
 
+/** The transfer that gives the guest's money back after a cancellation (PP-09, CP-05). Never part of the booking's status. */
+export interface MoneyReturn {
+  /** PP-09's operation status. The two not-final ones are PENDING and UNKNOWN_REQUIRES_RECONCILIATION. */
+  status: 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'UNSUPPORTED' | 'UNKNOWN_REQUIRES_RECONCILIATION';
+  /** The payment provider's reference of the transfer; null until there is one. */
+  reference: string | null;
+  /** Why it failed: PayPal's own code, for example RECEIVER_UNREGISTERED, or the Customer Portal's, for example ALREADY_RETURNED. */
+  failureCode: string | null;
+  /** When the status last changed (ISO 8601). */
+  updatedAt: string;
+}
+
+/** One booking with what its own page shows. The Booking Service stores all of it; its detail endpoint is Sprint 3. */
+export interface BookingDetail extends BookingListItem {
+  membership: 'STANDARD' | 'PREMIUM';
+  /** The price before the discount. `totalAmount` is what the guest paid. */
+  subtotalAmount: Money;
+  /** 10 means 10%. Null when there was no discount. */
+  discountPercent: number | null;
+  /** When the provider confirmed (ISO 8601). Stays set when the booking is cancelled later. */
+  approvedAt: string | null;
+  /** From when the guest can review the stay (ISO 8601). Null when the booking gives no review. */
+  reviewEligibleFrom: string | null;
+  /** The provider's or the guest's cancellation (ISO 8601), and the words that came with it. */
+  cancelledAt: string | null;
+  cancellationReason: string | null;
+  /** Null when no money has to go back. */
+  moneyReturn: MoneyReturn | null;
+}
+
 export type BookingTab = 'new' | 'confirmed' | 'cancelled' | 'checked-out' | 'archived';
 
 /** Tab names are Figma's (they replace the design doc's Pending / Approved / … names). */
