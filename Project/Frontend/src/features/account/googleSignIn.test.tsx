@@ -38,6 +38,13 @@ async function fillDetails(phone = '+84 912 345 678', country = validDetails.cou
   await userEvent.type(screen.getByLabelText('Address'), validDetails.address);
 }
 
+async function signInWithPassword() {
+  await userEvent.type(screen.getByLabelText('Email or phone'), 'frontdesk@example.com');
+  await userEvent.type(screen.getByLabelText('Password'), 'Room2026!');
+  await click('Sign in');
+  await heading('Portal');
+}
+
 beforeEach(() => {
   sessionStorage.clear();
   vi.mocked(openAddress).mockReset();
@@ -98,6 +105,28 @@ describe('starting Google sign-in', () => {
     await act(() => vi.advanceTimersByTimeAsync(5000));
     await act(async () => { fireEvent.click(button); });
     expect(service.startGoogle).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('leaving the page before Google opens', () => {
+  it.each([
+    ['answers late', (resolve: (address: string) => void) => resolve(GOOGLE)],
+    ['fails late', (_: unknown, reject: (reason: Error) => void) => reject(new Error('offline'))],
+  ])('stays in the portal after a password sign-in when the server %s', async (_name, settle) => {
+    const service = stubService();
+    let finish!: () => void;
+    service.startGoogle.mockReturnValue(new Promise((resolve, reject) => { finish = () => settle(resolve, reject); }));
+    service.signIn.mockResolvedValue(TOKENS);
+    renderAt('/sign-in', service);
+
+    await click('Continue with Google');
+    await signInWithPassword();
+    await act(async () => finish());
+
+    expect(openAddress).not.toHaveBeenCalled();
+    expect(sessionStorage.length).toBe(0);
+    expect(screen.queryByText(/^Google sign-in is not available/)).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Portal' })).toBeTruthy();
   });
 });
 
@@ -169,11 +198,8 @@ describe('returning from Google', () => {
       return;
     }
     await userEvent.click(screen.getByRole('link', { name: 'Back to sign in' }));
-    await userEvent.type(screen.getByLabelText('Email or phone'), 'frontdesk@example.com');
-    await userEvent.type(screen.getByLabelText('Password'), 'Room2026!');
-    await click('Sign in');
+    await signInWithPassword();
 
-    await heading('Portal');
     expect(router.state.location.pathname).toBe('/promotions');
   });
 
@@ -243,6 +269,18 @@ describe('registering with Google', () => {
 
     await heading('Portal');
     expect(service.registerWithGoogle).toHaveBeenCalledExactlyOnceWith('token-1', validDetails);
+  });
+
+  it('opens the page first asked for when the provider signs in with a password instead', async () => {
+    sessionStorage.setItem('pp.google.returnTo', '/promotions');
+    const service = stubService();
+    service.signIn.mockResolvedValue(TOKENS);
+    const router = await openForm(service);
+
+    await userEvent.click(screen.getByRole('link', { name: 'Sign in' }));
+    await signInWithPassword();
+
+    expect(router.state.location.pathname).toBe('/promotions');
   });
 
   it('sends a local phone number with the calling code of the chosen country', async () => {

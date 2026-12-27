@@ -12,10 +12,12 @@ export interface GoogleRegistrationFormProps {
   registrationToken: string;
   /** The address Google confirmed. It cannot be changed here. */
   email: string;
+  /** The portal page to open once signed in. */
+  returnTo: string;
   onStop: (stop: GoogleStop) => void;
 }
 
-export function GoogleRegistrationForm({ registrationToken, email, onStop }: GoogleRegistrationFormProps) {
+export function GoogleRegistrationForm({ registrationToken, email, returnTo, onStop }: GoogleRegistrationFormProps) {
   const { values, errors, error, busy, rejections, change, submit } = useGoogleRegistrationForm(registrationToken, onStop);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -55,7 +57,7 @@ export function GoogleRegistrationForm({ registrationToken, email, onStop }: Goo
           </Button>
         </div>
       </form>
-      <p className="account-text">Already registered? <Link to="/sign-in">Sign in</Link></p>
+      <p className="account-text">Already registered? <Link to="/sign-in" state={{ from: returnTo }}>Sign in</Link></p>
       <p className="account-note">You’ll sign in with Google, so you don’t need a password.</p>
     </AccountScreen>
   );

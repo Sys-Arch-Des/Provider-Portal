@@ -38,7 +38,7 @@ function GoogleResult({ code, error, returnTo }: { code: string | null; error: s
     case 'checking':
       return <AccountScreen title="Signing you in…" focusTitle />;
     case 'details':
-      return <GoogleRegistrationForm {...step.registration} onStop={stop} />;
+      return <GoogleRegistrationForm {...step.registration} returnTo={returnTo} onStop={stop} />;
     case 'interrupted':
       return (
         <AccountScreen title="Sign-in could not be completed" focusTitle
