@@ -68,7 +68,7 @@ class AccountServiceApplicationTest {
 
         List<String> shardTables = List.of("provider_account", "activation_challenge", "activation_send",
                 "resend_request", "app_session", "failed_login", "shard_account_guard",
-                "shard_registration_outcome", "outbox_event", "inbox_message", "profile_edit");
+                "shard_registration_outcome", "outbox_event", "inbox_message", "profile_edit", "provider_logo");
         assertThat(domainTables(SHARD_1)).containsExactlyInAnyOrderElementsOf(shardTables);
         assertThat(domainTables(SHARD_2)).containsExactlyInAnyOrderElementsOf(shardTables);
 
@@ -79,8 +79,8 @@ class AccountServiceApplicationTest {
                 ORDER BY map.country_code
                 """)).containsExactly("US:shard-2:false", "VN:shard-1:true");
         assertThat(migrationVersions(DIRECTORY)).containsExactly("1", "2", "3", "3.1", "4", "5");
-        assertThat(migrationVersions(SHARD_1)).containsExactly("1", "2", "3", "4");
-        assertThat(migrationVersions(SHARD_2)).containsExactly("1", "2", "3", "4");
+        assertThat(migrationVersions(SHARD_1)).containsExactly("1", "2", "3", "4", "5");
+        assertThat(migrationVersions(SHARD_2)).containsExactly("1", "2", "3", "4", "5");
         for (String shard : List.of(SHARD_1, SHARD_2)) {
             assertMessagingMigrations(shard);
             assertThat(values(shard, """
@@ -193,15 +193,15 @@ class AccountServiceApplicationTest {
                 }
             }).hasStackTraceContaining("retry_shard_2");
             assertThat(migrationVersions("retry_directory")).containsExactly("1", "2", "3", "3.1", "4", "5");
-            assertThat(migrationVersions("retry_shard_1")).containsExactly("1", "2", "3", "4");
+            assertThat(migrationVersions("retry_shard_1")).containsExactly("1", "2", "3", "4", "5");
 
             execute(admin, "CREATE DATABASE retry_shard_2");
         }
         try (var context = startService("retry_directory", "retry_shard_1", "retry_shard_2")) {
             assertThat(context.isActive()).isTrue();
             assertThat(migrationVersions("retry_directory")).containsExactly("1", "2", "3", "3.1", "4", "5");
-            assertThat(migrationVersions("retry_shard_1")).containsExactly("1", "2", "3", "4");
-            assertThat(migrationVersions("retry_shard_2")).containsExactly("1", "2", "3", "4");
+            assertThat(migrationVersions("retry_shard_1")).containsExactly("1", "2", "3", "4", "5");
+            assertThat(migrationVersions("retry_shard_2")).containsExactly("1", "2", "3", "4", "5");
         }
     }
 
