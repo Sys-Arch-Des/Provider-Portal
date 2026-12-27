@@ -138,6 +138,11 @@ a.ui-btn { text-decoration: none; }
 }
 .ui-header__menu:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: -2px; }
 
+/* Desktop: a long account name is cut off instead of pushing the nav out of view. */
+@media (min-width: 1024px) {
+  .ui-header__property { max-width: 18%; }
+}
+
 /* Tablets: brand + property on the first row, the nav on its own scrollable row. */
 @media (min-width: 768px) and (max-width: 1023px) {
   .ui-header { flex-wrap: wrap; height: auto; column-gap: 1rem; row-gap: 0; padding-top: 0.75rem; }

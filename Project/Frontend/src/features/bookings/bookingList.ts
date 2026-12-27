@@ -1,4 +1,5 @@
 // Pure rules of the Bookings list: which bookings a tab shows, in which order, and the counts on the tabs.
+import type { BookingChange } from './services/bookingService';
 import { tabOf, type BookingListItem, type BookingTab } from './types';
 
 export const ALL_PROPERTIES = 'all';
@@ -43,4 +44,13 @@ export function visibleBookings(items: readonly BookingListItem[], tab: BookingT
   return inProperty(items, branchId)
     .filter((b) => tabOf(b) === tab)
     .sort(ORDER[tab]);
+}
+
+/**
+ * The booking after an action's answer. An answer that is not newer than the booking changes only the archive time:
+ * archiving does not raise the version.
+ */
+export function withChange<B extends BookingListItem>(booking: B, change: BookingChange): B {
+  if (change.reservationVersion > booking.reservationVersion) return { ...booking, ...change };
+  return change.archivedAt === undefined ? booking : { ...booking, archivedAt: change.archivedAt };
 }

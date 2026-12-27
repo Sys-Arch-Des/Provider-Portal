@@ -20,9 +20,11 @@ import org.springframework.http.ResponseEntity;
         "spring.cloud.gateway.server.webflux.routes[0].id=no-instance",
         "spring.cloud.gateway.server.webflux.routes[0].uri=lb://missing-service",
         "spring.cloud.gateway.server.webflux.routes[0].predicates[0]=Path=/api/v1/missing/**",
+        "spring.cloud.gateway.server.webflux.routes[0].metadata.public=true",
         "spring.cloud.gateway.server.webflux.routes[1].id=refused",
         "spring.cloud.gateway.server.webflux.routes[1].uri=http://127.0.0.1:59999",
-        "spring.cloud.gateway.server.webflux.routes[1].predicates[0]=Path=/api/v1/refused/**"})
+        "spring.cloud.gateway.server.webflux.routes[1].predicates[0]=Path=/api/v1/refused/**",
+        "spring.cloud.gateway.server.webflux.routes[1].metadata.public=true"})
 class ServiceUnavailableTest {
 
     @Autowired

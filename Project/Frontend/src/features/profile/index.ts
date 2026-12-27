@@ -2,6 +2,8 @@
 export { PropertyProfilePage } from './ui/PropertyProfilePage';
 export { PasswordSignInPage } from './ui/PasswordSignInPage';
 export { ProfileApiProvider } from './services/ProfileApiContext';
+export { AccountNameProvider } from './services/AccountNameContext';
+export { useAccountName } from './hooks/useAccountName';
 export { createHttpProfileApi } from './services/profileApi';
 export { createMockProfileApi } from './services/profileApi.mock';
 export { useProfileEditor } from './headless/useProfileEditor';
