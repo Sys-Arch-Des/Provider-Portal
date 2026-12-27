@@ -39,6 +39,12 @@ public final class RequestResponder {
         Reply<?> handle(JsonNode payload);
     }
 
+    /** Answers one request that must be stored or recognised: it also gets the correlationId and the other fields. */
+    @FunctionalInterface
+    public interface EnvelopeHandler {
+        Reply<?> handle(MessageEnvelope<JsonNode> request);
+    }
+
     private final EnvelopeSender sender;
     private final EnvelopeCodec codec;
     private final Map<String, Registered> handlers = new ConcurrentHashMap<>();
@@ -63,6 +69,19 @@ public final class RequestResponder {
      * asker resends it (D1).
      */
     public RequestResponder on(KafkaOperation operation, Handler handler, Executor executor) {
+        return onEnvelope(operation, request -> handler.handle(request.payload()), executor);
+    }
+
+    /**
+     * Like {@link #on(KafkaOperation, Handler)}, for a handler that needs the whole request. A resend has the same
+     * correlationId but a new messageId, so use the correlationId to find an earlier reply.
+     */
+    public RequestResponder onEnvelope(KafkaOperation operation, EnvelopeHandler handler) {
+        return onEnvelope(operation, handler, Runnable::run);
+    }
+
+    /** Like {@link #on(KafkaOperation, Handler, Executor)}, for a handler that needs the whole request. */
+    public RequestResponder onEnvelope(KafkaOperation operation, EnvelopeHandler handler, Executor executor) {
         Registered previous = handlers.putIfAbsent(operation.requestType(), new Registered(operation, handler, executor));
         if (previous != null) {
             throw new IllegalStateException("A handler for " + operation.requestType() + " is already registered");
@@ -128,13 +147,13 @@ public final class RequestResponder {
 
     private Reply<?> answer(Registered registered, MessageEnvelope<JsonNode> request) {
         try {
-            return Objects.requireNonNull(registered.handler().handle(request.payload()), "the handler returned no reply");
+            return Objects.requireNonNull(registered.handler().handle(request), "the handler returned no reply");
         } catch (RuntimeException e) {
             log.error("Handler for {} failed (correlationId {})", request.type(), request.correlationId(), e);
             return Reply.failed(ErrorCode.TEMPORARILY_UNAVAILABLE, "The request could not be processed. Try again.");
         }
     }
 
-    private record Registered(KafkaOperation operation, Handler handler, Executor executor) {
+    private record Registered(KafkaOperation operation, EnvelopeHandler handler, Executor executor) {
     }
 }

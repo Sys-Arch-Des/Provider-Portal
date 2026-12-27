@@ -78,7 +78,7 @@ class AccountServiceApplicationTest {
                 JOIN shard USING (shard_id)
                 ORDER BY map.country_code
                 """)).containsExactly("US:shard-2:false", "VN:shard-1:true");
-        assertThat(migrationVersions(DIRECTORY)).containsExactly("1", "2", "3", "3.1", "4");
+        assertThat(migrationVersions(DIRECTORY)).containsExactly("1", "2", "3", "3.1", "4", "5");
         assertThat(migrationVersions(SHARD_1)).containsExactly("1", "2", "3", "4");
         assertThat(migrationVersions(SHARD_2)).containsExactly("1", "2", "3", "4");
         for (String shard : List.of(SHARD_1, SHARD_2)) {
@@ -192,14 +192,14 @@ class AccountServiceApplicationTest {
                     // Startup should fail while the third database is missing.
                 }
             }).hasStackTraceContaining("retry_shard_2");
-            assertThat(migrationVersions("retry_directory")).containsExactly("1", "2", "3", "3.1", "4");
+            assertThat(migrationVersions("retry_directory")).containsExactly("1", "2", "3", "3.1", "4", "5");
             assertThat(migrationVersions("retry_shard_1")).containsExactly("1", "2", "3", "4");
 
             execute(admin, "CREATE DATABASE retry_shard_2");
         }
         try (var context = startService("retry_directory", "retry_shard_1", "retry_shard_2")) {
             assertThat(context.isActive()).isTrue();
-            assertThat(migrationVersions("retry_directory")).containsExactly("1", "2", "3", "3.1", "4");
+            assertThat(migrationVersions("retry_directory")).containsExactly("1", "2", "3", "3.1", "4", "5");
             assertThat(migrationVersions("retry_shard_1")).containsExactly("1", "2", "3", "4");
             assertThat(migrationVersions("retry_shard_2")).containsExactly("1", "2", "3", "4");
         }
