@@ -5,6 +5,8 @@ server:
 spring:
   application:
     name: event-service
+  flyway:
+    enabled: false
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
 
