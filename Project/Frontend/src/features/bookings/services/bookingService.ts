@@ -9,6 +9,8 @@ export interface BookingChange {
   bookingStatus: BookingStatus;
   /** Goes up with every change, so the newer of two answers is known. */
   reservationVersion: number;
+  /** Only after Archive and Unarchive, which change neither the status nor the version. */
+  archivedAt?: string | null;
 }
 
 export interface BookingService {
@@ -20,10 +22,13 @@ export interface BookingService {
   approve(bookingId: string): Promise<BookingChange>;
   /** Cancels a booking for the provider; on a new request this is "Decline". The guest reads the message. */
   cancel(bookingId: string, message: string): Promise<BookingChange>;
+  /** Moves a booking to the Archived tab, or back. Nothing changes for the guest or the money. */
+  archive(bookingId: string): Promise<BookingChange>;
+  unarchive(bookingId: string): Promise<BookingChange>;
 }
 
 export function createHttpBookingService(http: HttpClient): BookingService {
-  // The Booking Service has no list, no detail and no provider cancel yet (Sprint 3). Failing here shows the page's error
+  // The Booking Service has no list, no detail, no provider cancel and no archive yet (Sprint 3). Failing here shows the page's error
   // state instead of an empty list that would look like "no bookings".
   const missing = (what: string) => () => Promise.reject(new Error(`The bookings API has no ${what} yet`));
   return {
@@ -31,5 +36,7 @@ export function createHttpBookingService(http: HttpClient): BookingService {
     getBooking: missing('detail'),
     approve: (bookingId) => http.post<BookingChange>(`/api/v1/bookings/${encodeURIComponent(bookingId)}/approve`),
     cancel: missing('cancel'),
+    archive: missing('archive'),
+    unarchive: missing('unarchive'),
   };
 }

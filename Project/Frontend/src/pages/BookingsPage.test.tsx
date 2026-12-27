@@ -76,6 +76,7 @@ describe('Bookings page', () => {
     await user.click(await screen.findByRole('tab', { name: 'Archived 1' }));
 
     expect(screen.getByText('Archived yesterday')).toBeTruthy();
+    expect(screen.getByText('· archived yesterday')).toBeTruthy(); // on phones, after the property
   });
 
   it('gives only the rows that have buttons an actions area', async () => {
@@ -456,5 +457,83 @@ describe('Confirm and Decline', () => {
 
     expect(await screen.findByText('This booking just changed: it is not a new request any more. We’ve updated your list.')).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'New requests 5' })).toBeTruthy();
+  });
+});
+
+describe('Unarchive in the list', () => {
+  const unarchive = () => screen.findByRole('button', { name: 'Unarchive Vu Khanh Chi' });
+
+  it('works once: a busy row takes no second click', async () => {
+    const user = userEvent.setup();
+    const mock = createMockBookingService(0, () => NOW);
+    let calls = 0;
+    let finish: () => void = () => {};
+    bookingFilterStore.setTab('archived');
+    renderPage({
+      ...mock,
+      unarchive: async (id) => {
+        calls++;
+        await new Promise<void>((resolve) => (finish = resolve));
+        return mock.unarchive(id);
+      },
+    });
+
+    await user.click(await unarchive());
+    expect((await unarchive()).getAttribute('aria-disabled')).toBe('true');
+    await user.click(await unarchive());
+    expect(calls).toBe(1);
+
+    finish();
+    expect(await screen.findByRole('tab', { name: 'Archived 0' })).toBeTruthy();
+  });
+
+  /** Confirming always fails, so the list is read again; the answer has the archive as it was at the start. */
+  function withOldList() {
+    const mock = createMockBookingService(0, () => NOW);
+    const old = mock.listBookings();
+    let answer: () => void = () => {};
+    let calls = 0;
+    renderPage({
+      ...mock,
+      listBookings: async () => {
+        if (++calls > 1) await new Promise<void>((resolve) => (answer = resolve));
+        return old;
+      },
+      approve: () => Promise.reject(new Error('down')),
+    });
+    return () => answer();
+  }
+  const confirmFails = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByRole('tab', { name: /^New requests/ }));
+    await user.click(screen.getByRole('button', { name: 'Confirm Nguyen Thi Mai' }));
+  };
+  const unarchiveChi = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByRole('tab', { name: 'Archived 1' }));
+    await user.click(await unarchive());
+    await screen.findByRole('tab', { name: 'Archived 0' });
+  };
+
+  it('is not undone by a list that was asked for before it', async () => {
+    const user = userEvent.setup();
+    const answer = withOldList();
+
+    await confirmFails(user);
+    await unarchiveChi(user);
+    answer();
+
+    expect(await screen.findByText(/^We couldn’t confirm/)).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Archived 0' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Checked out 3' })).toBeTruthy();
+  });
+
+  it('gives way to a list that was asked for after it', async () => {
+    const user = userEvent.setup();
+    const answer = withOldList();
+
+    await unarchiveChi(user);
+    await confirmFails(user);
+    answer();
+
+    expect(await screen.findByRole('tab', { name: 'Archived 1' })).toBeTruthy();
   });
 });

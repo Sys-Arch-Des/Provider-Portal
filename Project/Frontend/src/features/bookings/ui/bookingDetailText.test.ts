@@ -11,7 +11,7 @@ function booking(fields: Partial<BookingDetail> = {}): BookingDetail {
     reservationVersion: 1, bookingStatus: 'APPROVED', totalAmount: { amount: 2_700_000, currency: 'VND' },
     propertyTimeZone: 'Asia/Ho_Chi_Minh', customerName: 'Ngo Thi Lan', receivedAt: '2027-01-04T05:00:00Z', archivedAt: null,
     membership: 'PREMIUM', subtotalAmount: { amount: 3_000_000, currency: 'VND' }, discountPercent: 10,
-    approvedAt: '2027-01-04T06:30:00Z', reviewEligibleFrom: '2027-01-18T00:00:00+07:00',
+    approvedAt: '2027-01-04T06:30:00Z', reviewEligibleFrom: '2027-01-18T00:00:00+07:00', cancelledAt: null, cancellationReason: null, moneyReturn: null,
     ...fields,
   };
 }

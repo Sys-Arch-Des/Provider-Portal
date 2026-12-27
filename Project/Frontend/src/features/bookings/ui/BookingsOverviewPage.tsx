@@ -1,5 +1,5 @@
 // Page for SRS 2.6 "Bookings" (Figma "2.6 New requests", "M · 2.6 New requests"): a property filter, status tabs
-// and the bookings of the open tab. Data comes from useBookings, Confirm and Decline from useBookingActions; the page
+// and the bookings of the open tab. Data comes from useBookings, Confirm, Decline and Unarchive from useBookingActions; the page
 // adds the Decline dialog (Figma 60:1691) and the messages.
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
@@ -16,7 +16,7 @@ import { useBookingActions } from '../headless/useBookingActions';
 import { useBookings, type BookingsState } from '../hooks/useBookings';
 import { BOOKING_TABS, tabOf, type BookingListItem, type BookingTab } from '../types';
 import { BookingRow } from './BookingRow';
-import { EMPTY_STATE, declineDialog, footerText, leadText, outcomeToast } from './bookingText';
+import { EMPTY_STATE, archiveToast, declineDialog, footerText, leadText, outcomeToast } from './bookingText';
 import '../../../components/common/ui.css';
 import './bookings.css';
 
@@ -47,7 +47,7 @@ function Lead({ state, tab }: { state: Ready; tab: BookingTab }) {
 
 export function BookingsOverviewPage({ now }: { now?: Date }) {
   const { state, tab, setTab, setBranch, reload, refresh, apply } = useBookings();
-  const { busyIds, confirm, cancel } = useBookingActions({ apply, refresh });
+  const { busyIds, confirm, cancel, unarchive } = useBookingActions({ apply, refresh });
   const dialog = useConfirmDialog();
   const toast = useToast();
   const navigate = useNavigate();
@@ -65,6 +65,11 @@ export function BookingsOverviewPage({ now }: { now?: Date }) {
     if (!answer.confirmed) return;
     const outcome = await cancel(booking, answer.reason ?? '');
     if (outcome) toast.show(outcomeToast('decline', booking, outcome));
+  };
+
+  const onUnarchive = async (booking: BookingListItem) => {
+    const outcome = await unarchive(booking);
+    if (outcome) toast.show(archiveToast('unarchive', booking, outcome));
   };
 
   return (
@@ -106,6 +111,7 @@ export function BookingsOverviewPage({ now }: { now?: Date }) {
             busyIds={busyIds}
             onConfirm={(b) => void onConfirm(b)}
             onDecline={(b) => void onDecline(b)}
+            onUnarchive={(b) => void onUnarchive(b)}
             onSeeConfirmed={() => setTab('confirmed')}
           />
         </Tabs>
@@ -122,15 +128,16 @@ interface BookingListProps {
   busyIds: ReadonlySet<string>;
   onConfirm: (booking: BookingListItem) => void;
   onDecline: (booking: BookingListItem) => void;
+  onUnarchive: (booking: BookingListItem) => void;
   onSeeConfirmed: () => void;
 }
 
-function BookingList({ state, tab, now, busyIds, onConfirm, onDecline, onSeeConfirmed }: BookingListProps) {
+function BookingList({ state, tab, now, busyIds, onConfirm, onDecline, onUnarchive, onSeeConfirmed }: BookingListProps) {
   const listRef = useRef<HTMLDivElement>(null);
   // The request that has focus, and its place in the list. Empty as soon as focus goes anywhere else.
   const focused = useRef<{ id: string; index: number } | null>(null);
 
-  // A confirmed or declined request leaves the list with the button that had focus. Focus then goes to the request that
+  // A booking leaves the list with the button that had focus on it. Focus then goes to the booking that
   // took its place: to the row, not to its Confirm button, so a held or repeated Enter can't confirm the next guest too.
   useEffect(() => {
     const last = focused.current;
@@ -182,6 +189,7 @@ function BookingList({ state, tab, now, busyIds, onConfirm, onDecline, onSeeConf
                 busy={busyIds.has(booking.bookingId)}
                 onConfirm={() => onConfirm(booking)}
                 onDecline={() => onDecline(booking)}
+                onUnarchive={() => onUnarchive(booking)}
               />
             ))}
           </ul>

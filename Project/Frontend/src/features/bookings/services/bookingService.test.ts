@@ -36,6 +36,8 @@ describe('http booking service', () => {
     await expect(service.listBookings()).rejects.toThrow('no list yet');
     await expect(service.getBooking('b')).rejects.toThrow('no detail yet');
     await expect(service.cancel('b', 'Sorry')).rejects.toThrow('no cancel yet');
+    await expect(service.archive('b')).rejects.toThrow('no archive yet');
+    await expect(service.unarchive('b')).rejects.toThrow('no unarchive yet');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

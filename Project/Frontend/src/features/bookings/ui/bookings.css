@@ -50,7 +50,7 @@
   .bk-head { flex-direction: column; align-items: stretch; margin-bottom: 16px; }
   .bk-head__property { width: auto; }
   .bk-list__head { display: none; }
-  .bk-row--new .bk-row__state { display: none; }
+  .bk-row--new .bk-row__state, .bk-row--archived .bk-row__state { display: none; }
   .bk-row__ago { display: inline; }
   .bk-list__rows { display: flex; flex-direction: column; gap: 16px; }
   .bk-row {
