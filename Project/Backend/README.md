@@ -73,9 +73,11 @@ The gateway keeps one circuit breaker for each registered copy of `account-servi
 | A copy refuses the connection, or accepts none within 2 seconds | Sends the sign-in to the next copy. It reached nobody, so this is safe. |
 | A copy accepts the connection but does not answer within 5 seconds, or the connection breaks | Answers `503`. It does not try another copy, because this one may already have counted a wrong password. |
 | Three sign-ins in a row get no answer from a copy | Opens its circuit: the copy is skipped for 10 seconds. Then one sign-in probes it. An answer closes the circuit, and no answer opens it for another 10 seconds. |
-| No copy can take the sign-in | Answers `503 TEMPORARILY_UNAVAILABLE` with `Retry-After` at once. |
+| No copy can take the sign-in | Answers `503 TEMPORARILY_UNAVAILABLE` at once. |
 
-Every HTTP answer counts as working. A wrong password (`401`) never opens a circuit. Neither does a `503` from Account Service, which can mean that one database shard is down while accounts on the other can still sign in. Account Service gives up on a database connection after 3 seconds, so that `503` arrives before the gateway's 5 seconds end. An outage adds no password failure, because only Account Service counts them, after it has checked a password.
+Both `503` answers carry `Retry-After: 10`, as long as a circuit stays open. A body over 16 KB gets `413 VALIDATION_ERROR`.
+
+Every HTTP answer counts as working. A wrong password (`401`) never opens a circuit. Neither does a `503` from Account Service, which can mean that one database shard is down while accounts on the other can still sign in. Account Service gives a database 3 seconds for a connection (1 of them to check one already in the pool) and 3 seconds for each answer, so its `503` arrives before the gateway's 5 seconds end, also when the database is frozen. Migrations use their own connections, with 60 seconds for each answer. A database that is slow, but answers each statement within its limit, can still add up to more than 5 seconds. An outage adds no password failure, because only Account Service counts them, after it has checked a password.
 
 ## Adding a service
 

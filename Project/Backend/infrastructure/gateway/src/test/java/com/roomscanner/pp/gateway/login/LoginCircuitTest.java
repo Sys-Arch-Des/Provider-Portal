@@ -6,14 +6,18 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.netty.channel.ConnectTimeoutException;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.ConnectException;
+import java.net.InetAddress;
 import java.net.NoRouteToHostException;
+import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
@@ -48,7 +52,6 @@ import reactor.netty.http.server.HttpServer;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "eureka.client.enabled=false",
         "spring.cloud.loadbalancer.cache.enabled=false",
-        "pp.gateway.retry-after-seconds=7",
         "pp.gateway.login-circuit.failures=3",
         "pp.gateway.login-circuit.open-for=10s",
         "pp.gateway.login-circuit.response-timeout=400ms"})
@@ -182,6 +185,18 @@ class LoginCircuitTest {
         assertThat(first.received).hasSizeBetween(2, 3);
     }
 
+    /** The first copy may have counted a wrong password already. Sending it again would count one mistake twice. */
+    @Test
+    void aSignInThatGotNoAnswerIsNotSentToAnotherCopy() {
+        first.hang();
+
+        var statuses = List.of(signIn().getStatusCode(), signIn().getStatusCode()); // the copies take turns
+
+        assertThat(statuses).containsExactlyInAnyOrder(HttpStatus.SERVICE_UNAVAILABLE, HttpStatus.OK);
+        assertThat(first.received).hasSize(1);
+        assertThat(second.received).hasSize(1);
+    }
+
     @Test
     void afterTheWaitOneProbeDecidesWhetherServiceResumes() throws Exception {
         openBothCircuitsByStopping();
@@ -234,6 +249,32 @@ class LoginCircuitTest {
         await(() -> signIn().getStatusCode() == HttpStatus.OK);
     }
 
+    /** An answer that is not HTTP does not decide the probe, so the next sign-in must be allowed to probe. */
+    @Test
+    void aProbeThatEndsInAnotherErrorDoesNotBlockTheNextOne() throws Exception {
+        openBothCircuitsByStopping();
+        advance(Duration.ofSeconds(11));
+
+        try (var notHttp = new ServerSocket(first.port, 1, InetAddress.getByName("127.0.0.1"))) {
+            var answered = CompletableFuture.runAsync(() -> answerOnce(notHttp, "not HTTP\r\n\r\n"));
+            assertThat(signIn().getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+            assertThat(answered).succeedsWithin(Duration.ofSeconds(5));
+        }
+        first.start();
+
+        assertThat(signIn().getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(first.received).hasSize(1);
+    }
+
+    private static void answerOnce(ServerSocket server, String answer) {
+        try (var connection = server.accept()) {
+            connection.getInputStream().read();
+            connection.getOutputStream().write(answer.getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     /** Otherwise three unfinished uploads by a stranger would stop sign-in for everyone. */
     @Test
     void aBrowserThatNeverFinishesSendingDoesNotCountAgainstACopy() throws Exception {
@@ -252,10 +293,14 @@ class LoginCircuitTest {
     }
 
     @Test
-    void aBodyFarLargerThanAnySignInIsRefused() {
+    void aBodyFarLargerThanAnySignInIsRefused() throws Exception {
         var response = signIn("x".repeat(100_000));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        JsonNode body = json.readTree(response.getBody());
+        assertThat(body.fieldNames()).toIterable().containsExactly("error");
+        assertThat(body.at("/error/code").asText()).isEqualTo("VALIDATION_ERROR");
+        assertThat(body.at("/error/retryable").asBoolean(true)).isFalse();
         assertThat(first.received).isEmpty();
         assertThat(second.received).isEmpty();
     }
@@ -334,7 +379,7 @@ class LoginCircuitTest {
 
     private void assertUnavailable(ResponseEntity<String> response) throws Exception {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-        assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("7");
+        assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("10"); // as long as a circuit stays open
         JsonNode error = json.readTree(response.getBody()).get("error");
         assertThat(error.get("code").asText()).isEqualTo("TEMPORARILY_UNAVAILABLE");
         assertThat(error.get("retryable").asBoolean()).isTrue();

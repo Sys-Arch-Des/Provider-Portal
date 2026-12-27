@@ -1,5 +1,6 @@
 package com.roomscanner.pp.gateway.login;
 
+import com.roomscanner.pp.gateway.error.ErrorResponses;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.io.IOException;
 import java.net.ConnectException;
@@ -20,7 +21,6 @@ import org.springframework.cloud.client.loadbalancer.LoadBalancerUriTools;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.cloud.gateway.filter.ReactiveLoadBalancerClientFilter;
-import org.springframework.cloud.gateway.support.NotFoundException;
 import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
 import org.springframework.cloud.loadbalancer.core.ServiceInstanceListSupplier;
 import org.springframework.cloud.loadbalancer.support.LoadBalancerClientFactory;
@@ -29,10 +29,8 @@ import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferLimitException;
 import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.server.reactive.ServerHttpRequestDecorator;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -58,13 +56,18 @@ class LoginCircuitFilter implements GlobalFilter, Ordered {
 
     private final LoginCircuits circuits;
     private final LoadBalancerClientFactory loadBalancers;
+    private final ErrorResponses errors;
     private final Duration responseTimeout;
+    private final Duration openFor;
     private final AtomicInteger turn = new AtomicInteger();
 
-    LoginCircuitFilter(LoginCircuits circuits, LoadBalancerClientFactory loadBalancers, LoginCircuitProperties properties) {
+    LoginCircuitFilter(LoginCircuits circuits, LoadBalancerClientFactory loadBalancers, ErrorResponses errors,
+                       LoginCircuitProperties properties) {
         this.circuits = circuits;
         this.loadBalancers = loadBalancers;
+        this.errors = errors;
         this.responseTimeout = properties.responseTimeout();
+        this.openFor = properties.openFor();
     }
 
     @Override
@@ -73,9 +76,9 @@ class LoginCircuitFilter implements GlobalFilter, Ordered {
         if (!isSignIn(exchange) || target == null || !"lb".equals(target.getScheme())) {
             return chain.filter(exchange);
         }
-        ServerWebExchangeUtils.addOriginalRequestUrl(exchange, target);
         return withWholeBody(exchange).flatMap(ready -> copiesOf(target.getHost())
-                .flatMap(copies -> sendToNext(copies.iterator(), ready, chain)));
+                .flatMap(copies -> sendToNext(copies.iterator(), ready, chain)))
+                .onErrorResume(DataBufferLimitException.class, tooLarge -> errors.bodyTooLarge(exchange));
     }
 
     private static boolean isSignIn(ServerWebExchange exchange) {
@@ -91,8 +94,6 @@ class LoginCircuitFilter implements GlobalFilter, Ordered {
         return DataBufferUtils.join(exchange.getRequest().getBody(), MAX_BODY_BYTES)
                 .map(LoginCircuitFilter::toBytes)
                 .defaultIfEmpty(new byte[0])
-                .onErrorMap(DataBufferLimitException.class,
-                        error -> new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "sign-in body too large", error))
                 .map(body -> exchange.mutate().request(new ServerHttpRequestDecorator(exchange.getRequest()) {
                     @Override
                     public Flux<DataBuffer> getBody() {
@@ -127,7 +128,7 @@ class LoginCircuitFilter implements GlobalFilter, Ordered {
                 return send(copy, circuit, copies, exchange, chain);
             }
         }
-        return Mono.error(unavailable("no copy of Account Service can take a sign-in", null));
+        return unavailable(exchange);
     }
 
     private Mono<Void> send(ServiceInstance copy, CircuitBreaker circuit, Iterator<ServiceInstance> others,
@@ -146,11 +147,8 @@ class LoginCircuitFilter implements GlobalFilter, Ordered {
                     }
                     circuit.onError(0, TimeUnit.NANOSECONDS, error);
                     log.warn("Account Service at {} did not answer a sign-in: {}", circuit.getName(), error.toString());
-                    if (neverConnected(error)) {
-                        ServerWebExchangeUtils.reset(exchange);
-                        return sendToNext(others, exchange, chain);
-                    }
-                    return Mono.error(unavailable("Account Service did not answer a sign-in", error));
+                    ServerWebExchangeUtils.reset(exchange);
+                    return neverConnected(error) ? sendToNext(others, exchange, chain) : unavailable(exchange);
                 });
     }
 
@@ -163,9 +161,9 @@ class LoginCircuitFilter implements GlobalFilter, Ordered {
         return error instanceof IOException || error instanceof TimeoutException;
     }
 
-    /** Answered by the gateway's own handler as {@code 503 TEMPORARILY_UNAVAILABLE}. */
-    private static NotFoundException unavailable(String reason, Throwable cause) {
-        return NotFoundException.create(false, reason, cause);
+    /** Asks the caller to wait as long as a circuit stays open, because an earlier retry could be refused again. */
+    private Mono<Void> unavailable(ServerWebExchange exchange) {
+        return errors.unavailable(exchange, openFor);
     }
 
     /** Just before the load balancer, which leaves a request alone once its copy is chosen. */
