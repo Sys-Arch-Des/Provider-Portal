@@ -41,7 +41,8 @@ import com.roomscanner.pp.account.ProfileService.ProfileFailure;
  *
  * <p>Time: the pixel limit does not limit decoding time. A progressive JPEG can repeat a tiny scan many times, and the
  * decoder goes over the whole image for each one, so a JPEG with more than {@value #MAX_JPEG_SCANS} scans is refused
- * before decoding. A normal progressive JPEG has about 10.
+ * before decoding. A normal progressive JPEG has about 10. The same goes for a JPEG with more than
+ * {@value #MAX_JPEG_METADATA_SEGMENTS} APP1 or APP2 segments. Both checks run before a processing slot is taken.
  */
 @Component
 class LogoImages {
@@ -51,6 +52,12 @@ class LogoImages {
     static final long MAX_PIXELS = 50_000_000L;
     /** Refuses a JPEG crafted to keep the decoder busy (see the class comment). */
     static final int MAX_JPEG_SCANS = 20;
+    /**
+     * Refuses a JPEG with many APP1 or APP2 segments. The JDK decoder keeps each in a list and goes over the whole list
+     * for every new one, so the time grows with the square of their number, before any pixel is read. An empty one is
+     * only 4 bytes. 1,000 decode in about 14 ms; ordinary photos have about 10.
+     */
+    static final int MAX_JPEG_METADATA_SEGMENTS = 1_000;
     private static final long DECODE_BUDGET_PIXELS = 4_000_000L;
     private static final int MAX_CONCURRENT = 2;
     private static final Duration BUSY_WAIT = Duration.ofSeconds(3);
@@ -71,6 +78,9 @@ class LogoImages {
         if (type == null) throw ProfileFailure.unsupportedImage();
         if (type == ImageType.JPEG && JpegScans.count(upload, MAX_JPEG_SCANS) > MAX_JPEG_SCANS) {
             throw ProfileFailure.tooManyJpegScans();
+        }
+        if (type == ImageType.JPEG && JpegScans.metadataSegments(upload) > MAX_JPEG_METADATA_SEGMENTS) {
+            throw ProfileFailure.tooManyJpegSegments();
         }
         if (type == ImageType.WEBP && ImageType.isAnimatedWebp(upload)) throw ProfileFailure.animatedImage();
         acquire();
@@ -216,7 +226,7 @@ class LogoImages {
         }
     }
 
-    /** Counts the scans of a JPEG without decoding anything. */
+    /** Counts the parts of a JPEG that make the decoder slow, without decoding anything. */
     static final class JpegScans {
         private JpegScans() {}
 
@@ -236,6 +246,19 @@ class LogoImages {
                 if (components >= 1 && components <= 4 && length == 6 + 2 * components) scans++;
             }
             return scans;
+        }
+
+        /**
+         * Counts every APP1 and APP2 marker at every position, as {@link #count} does for scans, so no segment
+         * length can hide one. Random bytes give a few by chance: 5 MB of them gave at most 193.
+         */
+        static int metadataSegments(byte[] b) {
+            int segments = 0;
+            for (int i = 2; i + 1 < b.length; i++) {
+                int marker = b[i + 1] & 0xFF;
+                if ((b[i] & 0xFF) == 0xFF && (marker == 0xE1 || marker == 0xE2)) segments++;
+            }
+            return segments;
         }
     }
 

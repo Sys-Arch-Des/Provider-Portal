@@ -17,6 +17,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
@@ -325,6 +326,42 @@ class ProfileLogoTest {
     }
 
     @Test
+    void refusesAJpegWithThousandsOfEmptyMetadataSegments() throws IOException {
+        UUID id = seed("SERVING", "+84901000724");
+        JsonNode current = upload(id.toString(), png(solid(400, 400, Color.BLUE)), "logo.png").getBody();
+        byte[] crafted = withEmptySegments(progressiveJpeg(solid(600, 400, Color.RED)), 0xE2, 5_000);
+        // The file decodes, so only the segment check can refuse it.
+        assertThat(ImageIO.read(new ByteArrayInputStream(crafted))).isNotNull();
+
+        var refused = upload(id.toString(), crafted, "crafted.jpg");
+
+        assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+        assertThat(code(refused)).isEqualTo("IMAGE_UNREADABLE");
+        assertThat(refused.getBody().at("/error/message").asText()).contains("metadata");
+        assertCurrentLogo(id, current);
+    }
+
+    @Test
+    void refusesACraftedJpegBeforeItNeedsAProcessingSlot() throws IOException {
+        UUID id = seed("SERVING", "+84901000725");
+        byte[] progressive = progressiveJpeg(solid(600, 400, Color.RED));
+        int taken = images.permits.drainPermits();
+        try {
+            for (byte[] crafted : List.of(repeatLastScan(progressive, LogoImages.MAX_JPEG_SCANS),
+                    withEmptySegments(progressive, 0xE1, LogoImages.MAX_JPEG_METADATA_SEGMENTS + 1))) {
+                var refused = upload(id.toString(), crafted, "crafted.jpg");
+
+                // 503 would mean the check waited for a slot first.
+                assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+                assertThat(code(refused)).isEqualTo("IMAGE_UNREADABLE");
+            }
+        } finally {
+            images.permits.release(taken);
+        }
+        assertThat(logoRows(id)).isZero();
+    }
+
+    @Test
     void acceptsANormalProgressiveJpeg() throws IOException {
         UUID id = seed("SERVING", "+84901000717");
         byte[] progressive = progressiveJpeg(solid(600, 400, Color.GREEN));
@@ -550,7 +587,6 @@ class ProfileLogoTest {
         return out.toByteArray();
     }
 
-    /** A JPEG whose last scan (SOS up to EOI) is repeated {@code extra} more times: tiny, but slow to decode. */
     /**
      * Case 1 of the re-review: a restart interval, the last scan's header, then an FF 02 "segment" that holds the
      * header {@code extra} more times. A walk by segment lengths jumps over them; the decoder drops FF 02 and reads on.
@@ -606,6 +642,15 @@ class ProfileLogoTest {
         return count;
     }
 
+    /** {@code count} empty segments of type {@code marker} (FF xx 00 02, 4 bytes each) right after SOI. */
+    private static byte[] withEmptySegments(byte[] jpeg, int marker, int count) {
+        var out = new ByteArrayOutputStream();
+        out.write(jpeg, 0, 2);
+        for (int n = 0; n < count; n++) out.writeBytes(new byte[] {(byte) 0xFF, (byte) marker, 0x00, 0x02});
+        out.write(jpeg, 2, jpeg.length - 2);
+        return out.toByteArray();
+    }
+
     private static int lastScan(byte[] jpeg) {
         int sos = -1;
         for (int i = 2; i + 1 < jpeg.length; i++) {
@@ -624,6 +669,7 @@ class ProfileLogoTest {
         return out;
     }
 
+    /** A JPEG whose last scan (SOS up to EOI) is repeated {@code extra} more times: tiny, but slow to decode. */
     private static byte[] repeatLastScan(byte[] jpeg, int extra) {
         int sos = -1;
         for (int i = 2; i + 1 < jpeg.length; i++) {

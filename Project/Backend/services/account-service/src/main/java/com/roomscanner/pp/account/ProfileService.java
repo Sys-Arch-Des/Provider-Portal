@@ -545,6 +545,12 @@ final class ProfileService {
                     "The image is too large to process. Use one under 50 megapixels.");
         }
 
+        static ProfileFailure tooManyJpegSegments() {
+            return new ProfileFailure(HttpStatus.UNPROCESSABLE_ENTITY, "IMAGE_UNREADABLE",
+                    "The JPEG has too many metadata segments to process. Save it again without its metadata, "
+                            + "or use a PNG.");
+        }
+
         static ProfileFailure tooManyJpegScans() {
             return new ProfileFailure(HttpStatus.UNPROCESSABLE_ENTITY, "IMAGE_UNREADABLE",
                     "The JPEG has too many scans to process. Save it again as a standard JPEG, or use a PNG.");
