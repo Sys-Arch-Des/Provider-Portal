@@ -106,6 +106,19 @@ describe('Sign out', () => {
     expect(logouts()).toHaveLength(2);
   });
 
+  it('clears the message while it tries again', async () => {
+    const logout = vi.fn<() => Response | Promise<Response>>()
+      .mockImplementationOnce(() => failed(503, true))
+      .mockReturnValue(new Promise(() => {}));
+    await openProfile(logout);
+
+    await userEvent.click(signOutButton());
+    await screen.findByRole('alert');
+    await userEvent.click(signOutButton());
+
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('sends one request while signing out, and keeps focus on the button', async () => {
     let finish!: (response: Response) => void;
     const { logouts } = await openProfile(() => new Promise((resolve) => { finish = resolve; }));

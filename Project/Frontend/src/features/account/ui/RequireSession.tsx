@@ -10,7 +10,9 @@ export function RequireSession() {
   if (status !== 'active') {
     // After "Sign out" the next sign-in starts at the portal home. Otherwise it returns to the page asked for.
     const signedOutHere = openedSignedIn && status === 'signed-out';
-    return <Navigate to="/sign-in" replace state={signedOutHere ? null : { from: pathname + search + hash }} />;
+    // One slash only: the router refuses "//name" as an address outside the portal.
+    const from = pathname.replace(/^\/+/, '/') + search + hash;
+    return <Navigate to="/sign-in" replace state={signedOutHere ? null : { from }} />;
   }
   return <Outlet />;
 }
