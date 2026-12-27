@@ -66,6 +66,18 @@ describe('register page', () => {
     expect(document.activeElement).toBe(screen.getByLabelText('Company name'));
   });
 
+  it('describes the password field with its rules and its error', async () => {
+    renderAt('/register', stubService());
+    const rules = screen.getByRole('list', { name: 'Password requirements' });
+    const description = () => screen.getByLabelText('Password', { exact: true }).getAttribute('aria-describedby')!
+      .split(' ').map((id) => document.getElementById(id));
+    expect(description()).toEqual([rules]);
+
+    await click('Create account');
+
+    expect(description()).toEqual([rules, screen.getByText('Meet the password requirements.')]);
+  });
+
   it('keeps focus on the button while sending, and shows no mock link with the real service', async () => {
     const service = stubService();
     let finish!: (result: RegistrationResult) => void;
@@ -111,6 +123,34 @@ describe('register page', () => {
     expect(document.activeElement).toBe(await heading('Register your property'));
     expect(screen.getByLabelText<HTMLInputElement>('Email').value).toBe(validForm.email);
     expect(screen.getByLabelText<HTMLInputElement>('Password', { exact: true }).value).toBe('');
+  });
+});
+
+describe('an account that was already turned on elsewhere', () => {
+  it('shows that it is on after "Send it again"', async () => {
+    const service = stubService();
+    service.register.mockResolvedValue({ accountId: 'provider-1', status: 'PENDING_ACTIVATION' });
+    service.resend.mockResolvedValue({ status: 'ACTIVE', sendId: 'send-1' });
+    renderAt('/register', service);
+    await register();
+    await heading('Turn on your account');
+
+    await click('Send it again');
+
+    await heading('Your account is on');
+  });
+
+  it('shows that it is on after asking for a new link', async () => {
+    const service = stubService();
+    service.activate.mockRejectedValue(new AccountError(410, 'Expired.'));
+    service.resend.mockResolvedValue({ status: 'ACTIVE', sendId: 'send-1' });
+    renderAt(LINK, service);
+    await click('Turn on account');
+    await heading('This link has expired');
+
+    await click('Send a new link');
+
+    await heading('Your account is on');
   });
 });
 

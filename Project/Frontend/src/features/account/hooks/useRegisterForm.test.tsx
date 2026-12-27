@@ -67,6 +67,25 @@ describe('useRegisterForm', () => {
     expect(register.mock.calls[0][0].phone).toBe('+84912345678');
   });
 
+  it('says that the first registration holds the phone number after going back to correct the email', async () => {
+    const { register, result, fill, submit } = setUp();
+    const inUse = new AccountError(409, 'A sign-in identifier is already in use.', [
+      { field: 'phone', message: 'This phone number is already registered.' },
+    ], 'IDENTIFIER_IN_USE');
+    register.mockResolvedValueOnce(pending).mockRejectedValue(inUse);
+    fill({ phone: '0912 345 678' });
+    await submit();
+    act(() => result.current.goBack());
+
+    fill({ email: 'office@example.com', phone: '+84 912 345 678' });
+    await submit();
+    expect(result.current.errors.phone).toBe('Your first registration already uses this phone number. Use another number.');
+
+    fill({ email: 'office@example.com', phone: '0987 654 321' });
+    await submit();
+    expect(result.current.errors.phone).toBe('Already registered. Sign in instead.');
+  });
+
   it('sends once when submitted twice in a row', async () => {
     const { register, result, fill } = setUp();
     register.mockResolvedValue(pending);

@@ -26,6 +26,8 @@ export function useRegisterForm() {
   const [rejections, setRejections] = useState(0);
   const key = useRef<string | null>(null);
   const inFlight = useRef(false);
+  /** Phone numbers of registrations sent from this form. The server keeps them even if the account is never turned on. */
+  const heldPhones = useRef(new Set<string>());
 
   function change(field: RegistrationField, value: string) {
     if (inFlight.current) return;
@@ -57,8 +59,10 @@ export function useRegisterForm() {
     const registrationKey = key.current ??= crypto.randomUUID();
     inFlight.current = true;
     setBusy(true);
+    const phone = normalizePhone(values.phone, values.countryOfResidence);
     try {
-      const result = await service.register({ ...values, phone: normalizePhone(values.phone, values.countryOfResidence) }, registrationKey);
+      const result = await service.register({ ...values, phone }, registrationKey);
+      heldPhones.current.add(phone);
       setSubmitted({ ...result, email: values.email.trim(), registrationKey });
       setValues((current) => ({ ...current, password: '', confirmPassword: '' }));
     } catch (failure) {
@@ -66,7 +70,11 @@ export function useRegisterForm() {
         const fields: RegistrationErrors = {};
         for (const { field, message } of failure.fieldErrors) {
           if (!isRegistrationField(field)) continue;
-          fields[field] ??= failure.code === 'IDENTIFIER_IN_USE' ? 'Already registered. Sign in instead.' : message;
+          if (failure.code !== 'IDENTIFIER_IN_USE') fields[field] ??= message;
+          else if (field === 'phone' && heldPhones.current.has(phone)) {
+            // Signing in cannot work here: the activation email went to the address typed the first time.
+            fields.phone = 'Your first registration already uses this phone number. Use another number.';
+          } else fields[field] = 'Already registered. Sign in instead.';
         }
         rejectFields(fields);
         if (failure.code === 'REGISTRATION_ATTEMPT_EXPIRED') {

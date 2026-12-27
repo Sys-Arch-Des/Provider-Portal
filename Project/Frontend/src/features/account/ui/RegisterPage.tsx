@@ -54,10 +54,11 @@ export function RegisterPage() {
           <SelectField {...field('countryOfResidence')} label="Country of residence" options={residenceCountries}
             placeholder="Select a country" />
           <TextField {...field('address')} label="Address" autoComplete="street-address" />
-          <TextField {...field('password')} label="Password" type="password" autoComplete="new-password" />
+          <TextField {...field('password')} label="Password" type="password" autoComplete="new-password"
+            describedBy="register-password-rules" />
           <TextField {...field('confirmPassword')} label="Repeat password" type="password" autoComplete="new-password" />
         </div>
-        <PasswordRule password={values.password} />
+        <PasswordRule id="register-password-rules" password={values.password} />
         <div className="account-actions account-actions--row">
           {/* aria-disabled instead of Button's busy (which sets disabled), so focus stays on the button while sending. */}
           <Button type="submit" variant="primary" aria-busy={busy || undefined} aria-disabled={busy || undefined}>
