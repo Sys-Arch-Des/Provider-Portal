@@ -99,8 +99,30 @@ class BranchAndRoomApiTest extends RoomServiceTestSupport {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).extracting(city -> city.get("cityCode").asText())
-                .containsExactly("chicago", "los-angeles", "new-york", "da-nang", "hanoi", "hcmc");
+                .containsExactly("chicago", "los-angeles", "new-york", "da-nang", "hanoi", "hcmc", "viet-tri");
         assertThat(response.getBody().get(3).get("currency").asText()).isEqualTo("VND");
+        JsonNode vietTri = response.getBody().get(6);
+        assertThat(vietTri.get("name").asText()).isEqualTo("Viet Tri, Phu Tho");
+        assertThat(vietTri.get("countryCode").asText()).isEqualTo("VN");
+        assertThat(vietTri.get("currency").asText()).isEqualTo("VND");
+    }
+
+    @Test
+    void createsABranchAndARoomInVietTriOnTheVietnamShard() {
+        ResponseEntity<JsonNode> branch = post(alice, "/api/v1/branches", branchIn("viet-tri"));
+
+        assertThat(branch.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(branch.getBody().get("cityCode").asText()).isEqualTo("viet-tri");
+        assertThat(branch.getBody().get("countryCode").asText()).isEqualTo("VN");
+
+        ResponseEntity<JsonNode> room = post(alice,
+                "/api/v1/branches/" + branch.getBody().get("branchId").asText() + "/rooms", room());
+
+        assertThat(room.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(room.getBody().at("/pricePerNight/currency").asText()).isEqualTo("VND");
+        assertThat(count("VN", "branch")).isEqualTo(1);
+        assertThat(count("VN", "room")).isEqualTo(1);
+        assertThat(count("US", "branch")).isZero();
     }
 
     @Test

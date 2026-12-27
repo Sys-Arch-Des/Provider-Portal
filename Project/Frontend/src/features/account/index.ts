@@ -5,6 +5,7 @@ export { ActivationPage } from './ui/ActivationPage';
 export { SignInPage } from './ui/SignInPage';
 export { GoogleSignInPage } from './ui/GoogleSignInPage';
 export { RequireSession } from './ui/RequireSession';
+export { SignOutButton } from './ui/SignOutButton';
 export { AccountServiceProvider } from './services/AccountServiceContext';
 export { ProviderSessionProvider } from './services/ProviderSessionContext';
 export { createProviderSession } from './providerSession';

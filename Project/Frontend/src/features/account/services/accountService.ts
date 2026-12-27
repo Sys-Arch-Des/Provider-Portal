@@ -46,6 +46,8 @@ export interface AccountService {
   register(form: RegistrationForm, idempotencyKey: string): Promise<RegistrationResult>;
   activate(link: ActivationLink): Promise<{ status: 'ACTIVE' | 'ALREADY_ACTIVE' }>;
   resend(request: ResendRequest, idempotencyKey: string): Promise<ResendResult>;
+  /** Ends the session that the refresh token belongs to. Safe to repeat. Fails with ApiError. */
+  signOut(refreshToken: string): Promise<void>;
   signIn(credentials: Credentials): Promise<SessionTokens>;
   refreshSession(refreshToken: string): Promise<SessionTokens>;
   /** Address of Google's sign-in page. The server ties the attempt to this browser with a cookie. */
@@ -98,6 +100,7 @@ export function createHttpAccountService(http: HttpClient): AccountService {
     register: (form, idempotencyKey) => post(`${ACCOUNT}/register`, form, idempotencyKey),
     activate: (link) => post(`${ACCOUNT}/activate`, link),
     resend: (request, idempotencyKey) => post(`${ACCOUNT}/resend-activation`, request, idempotencyKey),
+    signOut: (refreshToken) => http.post(`${AUTH}/logout`, { body: { refreshToken }, skipAuth: true }),
     signIn: (credentials) => post(`${AUTH}/login`, credentials),
     startGoogle: async () => (await post<{ authorizationUrl: string }>(`${AUTH}/google/start`, undefined)).authorizationUrl,
     exchangeGoogleCode: (code) => post(`${AUTH}/google/session`, { code }),

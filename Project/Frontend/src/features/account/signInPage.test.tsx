@@ -44,6 +44,17 @@ describe('sign-in page', () => {
     expect(service.signIn).toHaveBeenCalledWith({ identifier: 'frontdesk@example.com', password: 'Room2026!' });
   });
 
+  it('stays in the portal when the address starts with two slashes', async () => {
+    const service = stubService();
+    service.signIn.mockResolvedValue(TOKENS);
+    const router = renderAt('//example.com/rooms?tab=photos', service);
+
+    await signIn();
+
+    await screen.findByRole('heading', { name: 'Portal' });
+    expect(router.state.location.pathname + router.state.location.search).toBe('/example.com/rooms?tab=photos');
+  });
+
   it('opens the portal home after a direct visit', async () => {
     const service = stubService();
     service.signIn.mockResolvedValue(TOKENS);
@@ -95,12 +106,12 @@ describe('sign-in page', () => {
     await screen.findByRole('heading', { name: 'Portal' });
   });
 
-  it('keeps a dash in an email address', async () => {
+  it('sends an email address without the spaces around it, and keeps its dash', async () => {
     const service = stubService();
     service.signIn.mockResolvedValue(TOKENS);
     renderAt('/sign-in', service);
 
-    await signIn('front-desk@example.com');
+    await signIn(' front-desk@example.com ');
 
     expect(service.signIn.mock.calls[0][0].identifier).toBe('front-desk@example.com');
   });
@@ -135,6 +146,28 @@ describe('sign-in page', () => {
     await screen.findByRole('heading', { name: 'Portal' });
   });
 
+  it('clears a message when the provider changes a field or submits again', async () => {
+    const service = stubService();
+    service.signIn.mockRejectedValue(new AccountError(401, 'Check your details.', [], 'SIGN_IN_REJECTED'));
+    renderAt('/sign-in', service);
+
+    await submit();
+    await userEvent.type(password(), 'Room2026!');
+    expect(screen.queryByText('Enter your password.')).toBeNull();
+
+    await userEvent.type(identifier(), 'frontdesk@example.com');
+    await submit();
+    await screen.findByRole('alert');
+    await userEvent.type(password(), 'x');
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await submit();
+    await screen.findByRole('alert');
+    service.signIn.mockReturnValue(new Promise(() => {}));
+    await submit();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('sends one request while the first is still running', async () => {
     const service = stubService();
     let finish!: (tokens: SessionTokens) => void;
@@ -143,8 +176,11 @@ describe('sign-in page', () => {
 
     await signIn();
     const button = screen.getByRole('button', { name: 'Signing in…' });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
     expect(document.activeElement).toBe(button);
     await userEvent.click(button);
+    await userEvent.type(password(), 'x');
+    expect(password().value).toBe('Room2026!');
     finish(TOKENS);
 
     await screen.findByRole('heading', { name: 'Portal' });

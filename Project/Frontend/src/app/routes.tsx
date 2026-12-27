@@ -7,7 +7,9 @@ import { ActivationPage } from '../pages/ActivationPage';
 import { SignInPage } from '../pages/SignInPage';
 import { GoogleSignInPage } from '../pages/GoogleSignInPage';
 import { BookingsPage } from '../pages/BookingsPage';
+import { BookingDetailPage } from '../pages/BookingDetailPage';
 import { GuestViewPage } from '../pages/GuestViewPage';
+import { GuestRoomPage } from '../pages/GuestRoomPage';
 import { RoomsPage } from '../pages/RoomsPage';
 import { RoomEditPage } from '../pages/RoomEditPage';
 import { ArchivedRoomPage } from '../pages/ArchivedRoomPage';
@@ -41,7 +43,9 @@ export const routes: RouteObject[] = [
         children: [
           { index: true, element: <Navigate to="/bookings" replace /> },
           { path: 'bookings', element: <BookingsPage /> },
+          { path: 'bookings/:bookingId', element: <BookingDetailPage /> },
           { path: 'guest-view', element: <GuestViewPage /> },
+          { path: 'guest-view/rooms/:roomId', element: <GuestRoomPage /> },
           { path: 'rooms', element: <RoomsPage /> },
           { path: 'rooms/new', element: <RoomNewPage /> },
           { path: 'rooms/properties/new', element: <PropertyNewPage /> },

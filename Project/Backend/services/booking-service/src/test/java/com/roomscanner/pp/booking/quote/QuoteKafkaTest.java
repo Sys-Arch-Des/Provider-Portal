@@ -38,7 +38,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.kafka.KafkaContainer;
 
 /**
- * PP-08, PP-04, PP-06b and PP-10 over a real Kafka: the whole Booking service, asked only through its request topic. The
+ * PP-08, PP-04, PP-05, PP-06b and PP-10 over a real Kafka: the whole Booking service, asked only through its request topic. The
  * test plays CP and the Discount Service and writes the contract's JSON by hand, so a wrong topic, type or field on our
  * side is not mirrored.
  * It starts the service itself because one test stops it in the middle of a quote.
@@ -352,6 +352,36 @@ class QuoteKafkaTest extends BookingDatabasesTestSupport {
             }
             stuck.rollback();
         }
+    }
+
+    /** PP-05 as CP sends it: keyed by the booking, the same payload on the resend. */
+    @Test
+    void aCustomerCancelsTheirPaidBookingAndEveryAttemptGetsTheSameAnswer() {
+        JsonNode quote = quote("qr-cancel", "c-standard", room);
+        pay(quote, "o-cancel", 1, "c-standard");
+        String id = decision("o-cancel", 1).envelope().at("/payload/data/bookingId").asText();
+
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            producer.send(new ProducerRecord<>("rs.pp.booking.request", id, """
+                    {"messageId": "%s", "correlationId": "cancel-1", "type": "booking.cancel.request",
+                     "timestamp": "2026-12-27T02:00:00Z", "attempt": %d, "payload": {"cancellationId": "c-1",
+                     "platformId": "platform-14", "bookingId": "%s", "customerId": "c-standard", "reason": null}}
+                    """.formatted(UUID.randomUUID(), attempt, id)));
+        }
+        producer.flush();
+
+        Answer first = answerTo("cancel-1", 1, Duration.ofSeconds(10));
+        assertThat(first.topic()).isEqualTo("rs.pp.booking.response");
+        assertThat(first.key()).isEqualTo(id);
+        assertThat(first.envelope().path("type").asText()).isEqualTo("booking.cancel.response");
+        assertThat(first.envelope().at("/payload/data/bookingStatus").asText()).isEqualTo("CANCELLED_BY_CUSTOMER");
+        assertThat(first.envelope().at("/payload/data/payment/returnPayoutStatus").asText()).isEqualTo("PENDING");
+        assertThat(answerTo("cancel-1", 2, Duration.ofSeconds(10)).envelope().path("payload"))
+                .isEqualTo(first.envelope().path("payload"));
+        pay(quote, "o-cancel", 2, "c-standard"); // a late PP-04 resend must not book it again
+        assertThat(decision("o-cancel", 2).envelope().at("/payload/data/bookingStatus").asText())
+                .isEqualTo("CANCELLED_BY_CUSTOMER");
+        assertThat(shard.queryForList("SELECT reserved_quantity FROM room_inventory_day", Integer.class)).containsExactly(0, 0);
     }
 
     @Test
