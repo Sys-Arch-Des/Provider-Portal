@@ -27,7 +27,7 @@ spring:
 account:
   registration:
     key: ${ACCOUNT_REGISTRATION_KEY:}
-    activation-base-url: ${ACCOUNT_ACTIVATION_BASE_URL:http://localhost:8080}
+    activation-base-url: ${ACCOUNT_ACTIVATION_BASE_URL:http://localhost:5173} # the web portal, which has the /activate page
     mail-from: ${ACCOUNT_MAIL_FROM:provider-portal@example.test}
   session:
     # Two different random 32-byte keys in Base64. Sign-in returns 503 while either is blank.

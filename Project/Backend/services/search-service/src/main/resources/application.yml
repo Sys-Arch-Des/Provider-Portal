@@ -7,6 +7,10 @@ spring:
     name: search-service
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest  # a new Search Service loads the rooms that already exist
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
 # One Search Directory DB + one search DB per country (PP-SEARCH-U01). To add a country, give it a URL, user and password
 # here or as SEARCH_DATABASES_COUNTRIES_<code>_URL, _USERNAME and _PASSWORD; its tables are created at the next start.
@@ -30,6 +34,12 @@ search:
       connection-timeout: 1s  # wait for a free connection
       socket-timeout: 2s      # wait for the database's answer
     retry-interval: 10s       # how often a database that was down at start is tried again
+  room-events:
+    topic: pp.room.events
+    group: rs.pp.search.room-events  # Machine 4 lets the pp user read only groups that start with rs.pp.
+    retry:  # wait between tries of an event that failed because a database is down
+      initial: 1s
+      max: 30s
 
 eureka:
   client:

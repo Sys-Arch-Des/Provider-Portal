@@ -205,7 +205,7 @@ final class AccountShard {
 
     private boolean send(Account account, UUID accountId, Send pending) {
         String token = secrets.decrypt(accountId, pending.version(), pending.encryptedToken());
-        String link = UriComponentsBuilder.fromUri(activationBaseUrl).path("/api/account/activate")
+        String link = UriComponentsBuilder.fromUri(activationBaseUrl).path("/activate")
                 .queryParam("accountId", accountId).queryParam("version", pending.version()).queryParam("token", token)
                 .build().toUriString();
         var mail = new SimpleMailMessage();

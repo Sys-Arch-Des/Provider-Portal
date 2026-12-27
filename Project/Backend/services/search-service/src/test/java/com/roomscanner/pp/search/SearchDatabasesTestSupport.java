@@ -13,6 +13,7 @@ import com.roomscanner.pp.search.shard.SearchDatabases;
 import com.roomscanner.pp.search.shard.SearchShardRouter;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
 import org.testcontainers.containers.PostgreSQLContainer;
 
 /** One PostgreSQL container with the directory and the VN and US databases, migrated once per JVM. */
@@ -25,7 +26,7 @@ public abstract class SearchDatabasesTestSupport {
 
     @BeforeEach
     void emptyAllTables() {
-        DATABASES.directory().execute("TRUNCATE room_route");
+        DATABASES.directory().execute("TRUNCATE room_route, room_event_failure");
         for (String country : DATABASES.countries()) {
             ROUTER.forCountry(country)
                     .execute("TRUNCATE search_listing, search_availability, search_provider_rating");
@@ -43,13 +44,23 @@ public abstract class SearchDatabasesTestSupport {
         return new Connection(url, POSTGRES.getUsername(), POSTGRES.getPassword());
     }
 
+    protected static void register(DynamicPropertyRegistry registry, String name, Connection connection) {
+        registry.add(name + ".url", connection::url);
+        registry.add(name + ".username", connection::username);
+        registry.add(name + ".password", connection::password);
+    }
+
     protected static void createDatabase(String database) {
+        asAdmin("CREATE DATABASE " + database);
+    }
+
+    protected static void asAdmin(String sql) {
         try (java.sql.Connection admin = DriverManager.getConnection(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
              Statement statement = admin.createStatement()) {
-            statement.execute("CREATE DATABASE " + database);
+            statement.execute(sql);
         } catch (SQLException e) {
-            throw new IllegalStateException("Could not create " + database, e);
+            throw new IllegalStateException("Could not run " + sql, e);
         }
     }
 
