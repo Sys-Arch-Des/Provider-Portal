@@ -1,7 +1,7 @@
 // Words and formats of Guest view (Figma "2.5 Guest view"). Pure functions.
 import { PROVIDER_CATEGORIES } from '../../profile';
 import { AMENITIES, ROOM_TYPE_LABELS } from '../../rooms';
-import type { Filters, ProviderSummary, RoomListing, Stay } from '../types';
+import type { Filters, GuestRoom, ProviderSummary, RoomListing, Stay } from '../types';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -38,6 +38,19 @@ export function roomMetaText(room: RoomListing): string {
 }
 
 export const leftText = (free: number) => `${plural(free, 'room', 'rooms')} left`;
+
+/** "4 rooms left on these dates" */
+export const freeText = (free: number) => (free > 0 ? `${leftText(free)} on these dates` : 'No rooms left on these dates');
+
+/** "2 rooms · 3 adults, 1 child" */
+export function partyText(stay: Pick<Stay, 'adults' | 'children' | 'rooms'>): string {
+  return `${plural(stay.rooms, 'room', 'rooms')} · ${guestsText({ ...stay, rooms: 1 })}`;
+}
+
+/** "4.6 from 212 reviews" */
+export function ratingText({ overallRating, ratingCount }: Pick<GuestRoom, 'overallRating' | 'ratingCount'>): string {
+  return overallRating === null ? 'No reviews yet' : `${overallRating.toFixed(1)} from ${plural(ratingCount, 'review', 'reviews')}`;
+}
 
 /** The search sends no total, so the exact number is known only once the last page is here. */
 export function countText(shown: number, hasMore: boolean, city: string): string {

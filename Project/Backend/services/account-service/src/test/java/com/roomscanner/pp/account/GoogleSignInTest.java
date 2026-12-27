@@ -40,7 +40,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.env.Environment;
+import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -482,6 +484,33 @@ class GoogleSignInTest {
         account.shard().update("UPDATE shard_account_guard SET mode = 'SERVING' WHERE account_id = ?", account.id());
         assertThat(browser.exchange(attempt, code).getStatusCode()).isEqualTo(HttpStatus.OK);
         assertExpired(browser.exchange(attempt, code));
+    }
+
+    @Test
+    void googleAccountThatChangesCountrySignsInOnItsNewShard() {
+        String subject = subject();
+        Account account = accounts.googleAccount(1, subject);
+        JsonNode before = signIn(subject);
+
+        var headers = new HttpHeaders();
+        headers.set(ProfileController.PROVIDER_HEADER, account.id().toString());
+        headers.set("Idempotency-Key", UUID.randomUUID().toString());
+        headers.set(HttpHeaders.IF_MATCH, "1");
+        var moved = rest.exchange("/api/v1/providers/me/profile", HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("countryOfResidence", "US",
+                        "phoneCountryCode", "+1", "phoneNumber", "4155550199"), headers), JsonNode.class);
+        assertThat(moved.getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        // The session moved with the account, and Google finds the account on the other shard.
+        assertThat(browser.session(before.path("accessToken").asText()).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(browser.session(signIn(subject).path("accessToken").asText()).getBody().path("accountId").asText())
+                .isEqualTo(account.id().toString());
+        assertThat(accounts.shard2.queryForList("SELECT auth_method FROM app_session WHERE account_id = ?", String.class,
+                account.id())).containsExactly("SSO", "SSO");
+        assertThat(sessions(account)).isZero();
+        // Its phone is still only a contact detail.
+        assertThat(accounts.directory.queryForList("SELECT identifier_type FROM login_directory_entry WHERE account_id = ?",
+                String.class, account.id())).containsExactly("EMAIL");
     }
 
     @Test

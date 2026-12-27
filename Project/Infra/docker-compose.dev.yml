@@ -1,9 +1,11 @@
-# Local development only: the gateway treats every request as coming from one test provider (DEV_PROVIDER_ID),
-# so services that need X-Provider-Id (room-service) accept calls through it.
+# Local development only: the gateway checks no token and treats every request as coming from one test provider
+# (DEV_PROVIDER_ID), so services that need X-Provider-Id (room-service) accept calls through it.
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 # Never use this file on staging, on Machine 4 or on any shared machine. The real header comes from login (BE-U04).
 services:
   gateway:
     environment:
+      # Both are needed. docker-compose.yml passes neither, so a value left in .env cannot switch this on.
       SPRING_PROFILES_ACTIVE: dev
+      DEV_IDENTITY_ENABLED: "true"
       DEV_PROVIDER_ID: ${DEV_PROVIDER_ID:?set DEV_PROVIDER_ID in .env (a UUID)}

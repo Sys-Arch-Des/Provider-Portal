@@ -79,6 +79,15 @@ class SearchAnswers {
 
 The reply goes to the operation's reply topic with the request's `correlationId`, `attempt` and key. Return `Reply.failed(ErrorCode.FORBIDDEN, "…")` for a business refusal. An exception becomes a retryable `TEMPORARILY_UNAVAILABLE` reply. A request of an unknown type is logged and dropped (the contract allows `UNSUPPORTED_MESSAGE_TYPE` only when a reply can be routed). Delivery is at least once, so **handlers must be idempotent**.
 
+If the handler must store the request or recognise a resend, use `onEnvelope`. It gets the whole message, so it can read `correlationId()`, `messageId()` and `attempt()` next to `payload()`:
+
+```java
+responder.onEnvelope(KafkaOperations.PP_07A_EVENT_SUGGESTIONS, request ->
+        suggestions.answer(request.correlationId(), request.payload()));
+```
+
+A resend has the same `correlationId` and a new `messageId`. The inbox therefore does not catch it: look up the saved reply by `correlationId`.
+
 A service answers its requests one at a time. A handler that waits for another system would hold up all the others, so give it an executor with a limit: `responder.on(operation, handler, executor)`. The listener then goes on, and a request the executor refuses is answered with `TEMPORARILY_UNAVAILABLE` at once. Those requests can run at the same time and in any order, and one that is lost when the service stops comes back only with the asker's resend, so don't use it where the order matters.
 
 ## Publish an event (outbox)
