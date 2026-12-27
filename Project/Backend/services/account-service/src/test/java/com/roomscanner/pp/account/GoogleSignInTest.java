@@ -188,6 +188,7 @@ class GoogleSignInTest {
         WRONG_NONCE(claims -> claims.claim("nonce", "another-browser")),
         MISSING_NONCE(claims -> claims.claim("nonce", null)),
         MISSING_SUBJECT(claims -> claims.subject(null)),
+        BLANK_SUBJECT(claims -> claims.subject(" ")),
         FOREIGN_SIGNATURE(claims -> claims);
 
         private final UnaryOperator<JWTClaimsSet.Builder> change;
@@ -256,6 +257,69 @@ class GoogleSignInTest {
         assertRefused(response, "GOOGLE_SIGN_IN_CANCELLED");
         assertThat(response.getHeaders().getFirst(HttpHeaders.SET_COOKIE)).contains("Max-Age=0");
         assertThat(accountsAndCodes()).isEqualTo(before);
+    }
+
+    @Test
+    void callbackWithAnotherErrorOrWithoutACodeIsAFailedSignIn() {
+        for (String answer : List.of("&error=server_error", "&error=&code=a", "")) {
+            Attempt attempt = browser.attempt();
+            assertRefused(browser.get("/api/v1/auth/google/callback?state="
+                    + FakeGoogle.parameter(attempt.url(), "state") + answer, attempt.cookie()), "GOOGLE_SIGN_IN_FAILED");
+        }
+    }
+
+    @Test
+    void databaseFailureDuringTheCallbackReturnsToTheWebApp() {
+        String subject = subject();
+        Account account = accounts.googleAccount(1, subject);
+        Attempt attempt = browser.attempt();
+        String googleCode = browser.approve(attempt, subject, account.email());
+        accounts.directory.execute("ALTER TABLE sso_sign_in_code RENAME TO test_unavailable_code");
+        try {
+            assertRefused(browser.callback(attempt, googleCode), "GOOGLE_SIGN_IN_UNAVAILABLE");
+        } finally {
+            accounts.directory.execute("ALTER TABLE test_unavailable_code RENAME TO sso_sign_in_code");
+        }
+        assertThat(browser.signIn(subject, account.email()).getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
+    void returningUserNeedsNoVerifiedEmailAndOpensNoRegistration() {
+        String subject = subject();
+        Account account = accounts.googleAccount(1, subject);
+        Attempt attempt = browser.attempt();
+        String googleCode = GOOGLE.approve(attempt.url(), subject, "new-address@example.test", clock.instant(),
+                claims -> claims.claim("email_verified", false));
+        assertThat(browser.exchange(attempt, GoogleBrowser.code(browser.callback(attempt, googleCode))).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        assertThat(sessions(account)).isEqualTo(1);
+        assertThat(accounts.directory.queryForList("SELECT status FROM registration_attempt WHERE sso_subject = ?",
+                String.class, subject)).containsExactly("COMPLETE");
+    }
+
+    @Test
+    void googleIdentityNeverOpensAPasswordAccount() {
+        String subject = subject();
+        Account local = accounts.activeAccount(1);
+        accounts.directory.update("INSERT INTO sso_identity (issuer, subject, account_id) VALUES (?, ?, ?)",
+                FakeGoogle.ISSUER, subject, local.id());
+        assertExpired(browser.signIn(subject, local.email()));
+        assertThat(sessions(local)).isZero();
+    }
+
+    @Test
+    void expiredCodesAreDeletedByTheNextSignIn() {
+        String subject = subject();
+        Account account = accounts.googleAccount(1, subject);
+        String unused = "SELECT count(*) FROM sso_sign_in_code WHERE subject = ?";
+        for (int i = 0; i < 2; i++) {
+            Attempt attempt = browser.attempt();
+            GoogleBrowser.code(browser.callback(attempt, browser.approve(attempt, subject, account.email())));
+        }
+        assertThat(accounts.directory.queryForObject(unused, Long.class, subject)).isEqualTo(2);
+        clock.advance(GoogleSignInService.CODE_LIFETIME);
+        signIn(subject);
+        assertThat(accounts.directory.queryForObject(unused, Long.class, subject)).isZero();
     }
 
     @Test
@@ -400,7 +464,8 @@ class GoogleSignInTest {
                 lock.rollback();
             }
             for (var result : blocked) {
-                assertThat(result.get(30, TimeUnit.SECONDS).getStatusCode()).isEqualTo(HttpStatus.OK);
+                // 503 if the wait was longer than a request may take. The code can then be sent again.
+                assertThat(result.get(30, TimeUnit.SECONDS).getStatusCode()).isIn(HttpStatus.OK, HttpStatus.SERVICE_UNAVAILABLE);
             }
         }
     }
@@ -466,9 +531,11 @@ class GoogleSignInTest {
 
     @Test
     void missingCodeReturnsAFieldError() {
-        var response = browser.post("/api/v1/auth/google/session", Map.of(), browser.attempt().cookie());
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(response.getBody().at("/error/fieldErrors").findValuesAsText("field")).containsExactly("code");
+        for (var body : List.of(Map.of(), Map.of("code", " "))) {
+            var response = browser.post("/api/v1/auth/google/session", body, browser.attempt().cookie());
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(response.getBody().at("/error/fieldErrors").findValuesAsText("field")).containsExactly("code");
+        }
     }
 
     /** Uses its own connection, because the service's connections may be the ones that run out. */

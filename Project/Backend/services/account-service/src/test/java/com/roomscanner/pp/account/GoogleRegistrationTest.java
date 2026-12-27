@@ -256,6 +256,18 @@ class GoogleRegistrationTest {
     }
 
     @Test
+    void keyOfAPasswordRegistrationIsNoRegistrationToken() {
+        Account local = accounts.activeAccount(1);
+        UUID attempt = accounts.directory.queryForObject(
+                "SELECT registration_attempt_id FROM account_placement WHERE account_id = ?", UUID.class, local.id());
+        accounts.directory.update("""
+                UPDATE registration_attempt SET attempt_token_hash = ?, completed_at = ? WHERE attempt_id = ?
+                """, RegistrationSecrets.hash("password-registration-key"), Timestamp.from(clock.instant()), attempt);
+        assertExpired(submit(Map.of("registrationToken", attempt + ".password-registration-key", "companyName", "Lodge",
+                "address", "1 Lake Road", "countryOfResidence", "VN", "phone", phone())));
+    }
+
+    @Test
     void registrationTokenSignsInAgainOnlyShortlyAfterTheAccountIsCreated() {
         String subject = subject();
         String email = subject + "@example.test";
