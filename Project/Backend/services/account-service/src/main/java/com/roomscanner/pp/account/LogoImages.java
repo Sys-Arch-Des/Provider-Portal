@@ -216,47 +216,24 @@ class LogoImages {
         }
     }
 
-    /** Counts the scans (SOS segments) of a JPEG by walking its markers, without decoding anything. */
+    /** Counts the scans of a JPEG without decoding anything. */
     static final class JpegScans {
         private JpegScans() {}
 
         /**
-         * Stops counting once {@code limit} is passed, so a crafted file is not walked to its end. A segment length
-         * below 2 is refused as {@code IMAGE_UNREADABLE}, because the decoder would read on past it.
+         * Counts every scan header at every position of the file, and stops once {@code limit} is passed. It does not
+         * walk the segments by their lengths: the decoder reads on past markers that such a walk would trust (a fake
+         * segment, a length below 2, an early EOI after a tables-only JPEG), so scans could be decoded but not counted.
+         * A scan can only start at {@code FF DA} with a length of {@code 6 + 2n} and {@code n} components, 1 to 4; the
+         * decoder refuses any other. Checking both keeps {@code FF DA} that occurs by chance in other data from counting.
          */
         static int count(byte[] b, int limit) {
             int scans = 0;
-            int i = 2; // after SOI
-            while (i + 1 < b.length) {
-                if ((b[i] & 0xFF) != 0xFF) { // not at a marker: look for the next one
-                    i++;
-                    continue;
-                }
-                int marker = b[i + 1] & 0xFF;
-                if (marker == 0xFF) { // fill byte
-                    i++;
-                    continue;
-                }
-                if (marker == 0xD9) break; // EOI: the decoder stops here too
-                if (marker == 0x00 || marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7)) { // no length
-                    i += 2;
-                    continue;
-                }
-                if (i + 3 >= b.length) break;
+            for (int i = 2; i + 4 < b.length && scans <= limit; i++) {
+                if ((b[i] & 0xFF) != 0xFF || (b[i + 1] & 0xFF) != 0xDA) continue;
                 int length = ((b[i + 2] & 0xFF) << 8) | (b[i + 3] & 0xFF);
-                // A length counts its own two bytes, so below 2 the file is damaged. The JDK decoder skips such a
-                // segment and decodes on, so stopping the count here would let every scan after it through.
-                if (length < 2) throw ProfileFailure.unreadableImage();
-                i += 2 + length;
-                if (marker == 0xDA) {
-                    if (++scans > limit) return scans;
-                    // The scan's data runs to the next marker. In it, FF is followed by 00 or a restart marker.
-                    while (i + 1 < b.length) {
-                        int next = b[i + 1] & 0xFF;
-                        if ((b[i] & 0xFF) == 0xFF && next != 0x00 && (next < 0xD0 || next > 0xD7)) break;
-                        i++;
-                    }
-                }
+                int components = b[i + 4] & 0xFF;
+                if (components >= 1 && components <= 4 && length == 6 + 2 * components) scans++;
             }
             return scans;
         }

@@ -18,6 +18,7 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Map;
+import java.util.Random;
 import java.util.UUID;
 import java.util.zip.CRC32;
 
@@ -280,6 +281,50 @@ class ProfileLogoTest {
     }
 
     @Test
+    void refusesAJpegWhoseExtraScansSitInsideAFakeSegment() throws IOException {
+        UUID id = seed("SERVING", "+84901000721");
+        JsonNode current = upload(id.toString(), png(solid(400, 400, Color.BLUE)), "logo.png").getBody();
+        byte[] crafted = scansInAFakeSegment(progressiveJpeg(solid(600, 400, Color.RED)), 30);
+        // The file decodes, so only the scan check can refuse it.
+        assertThat(ImageIO.read(new ByteArrayInputStream(crafted))).isNotNull();
+
+        var refused = upload(id.toString(), crafted, "crafted.jpg");
+
+        assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+        assertThat(code(refused)).isEqualTo("IMAGE_UNREADABLE");
+        assertCurrentLogo(id, current);
+    }
+
+    @Test
+    void refusesAJpegWithTooManyScansBehindATablesOnlyJpeg() throws IOException {
+        UUID id = seed("SERVING", "+84901000722");
+        JsonNode current = upload(id.toString(), png(solid(400, 400, Color.BLUE)), "logo.png").getBody();
+        byte[] progressive = progressiveJpeg(solid(600, 400, Color.RED));
+        byte[] crafted = concat(tablesOnly(progressive), repeatLastScan(progressive, LogoImages.MAX_JPEG_SCANS));
+        // The file decodes, so only the scan check can refuse it.
+        assertThat(ImageIO.read(new ByteArrayInputStream(crafted))).isNotNull();
+
+        var refused = upload(id.toString(), crafted, "crafted.jpg");
+
+        assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+        assertThat(code(refused)).isEqualTo("IMAGE_UNREADABLE");
+        assertCurrentLogo(id, current);
+    }
+
+    @Test
+    void acceptsAJpegWhoseMetadataHoldsScanMarkersByChance() throws IOException {
+        UUID id = seed("SERVING", "+84901000723");
+        byte[] jpeg = withRandomMetadata(progressiveJpeg(solid(600, 400, Color.GREEN)), 2 * 1024 * 1024);
+        // More FF DA pairs than the limit, but only the image's own are scan headers the decoder would read.
+        assertThat(pairs(jpeg, 0xFF, 0xDA)).isGreaterThan(LogoImages.MAX_JPEG_SCANS);
+        assertThat(LogoImages.JpegScans.count(jpeg, 100)).isBetween(2, LogoImages.MAX_JPEG_SCANS);
+
+        var uploaded = upload(id.toString(), jpeg, "metadata.jpg");
+
+        assertThat(uploaded.getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
     void acceptsANormalProgressiveJpeg() throws IOException {
         UUID id = seed("SERVING", "+84901000717");
         byte[] progressive = progressiveJpeg(solid(600, 400, Color.GREEN));
@@ -506,6 +551,79 @@ class ProfileLogoTest {
     }
 
     /** A JPEG whose last scan (SOS up to EOI) is repeated {@code extra} more times: tiny, but slow to decode. */
+    /**
+     * Case 1 of the re-review: a restart interval, the last scan's header, then an FF 02 "segment" that holds the
+     * header {@code extra} more times. A walk by segment lengths jumps over them; the decoder drops FF 02 and reads on.
+     */
+    private static byte[] scansInAFakeSegment(byte[] jpeg, int extra) {
+        int sos = lastScan(jpeg);
+        byte[] header = Arrays.copyOfRange(jpeg, sos, sos + 2 + length(jpeg, sos));
+        var out = new ByteArrayOutputStream();
+        out.write(jpeg, 0, sos);
+        out.writeBytes(new byte[] {(byte) 0xFF, (byte) 0xDD, 0x00, 0x04, 0x00, 0x08});
+        out.writeBytes(header);
+        int fake = 2 + extra * header.length;
+        out.writeBytes(new byte[] {(byte) 0xFF, 0x02, (byte) (fake >> 8), (byte) fake});
+        for (int n = 0; n < extra; n++) out.writeBytes(header);
+        out.writeBytes(new byte[] {(byte) 0xFF, (byte) 0xD9});
+        return out.toByteArray();
+    }
+
+    /** Case 2 of the re-review: SOI, the image's quantization and Huffman tables, and EOI. */
+    private static byte[] tablesOnly(byte[] jpeg) {
+        var out = new ByteArrayOutputStream();
+        out.writeBytes(new byte[] {(byte) 0xFF, (byte) 0xD8});
+        for (int i = 2; i + 3 < jpeg.length && (jpeg[i + 1] & 0xFF) != 0xDA; i += 2 + length(jpeg, i)) {
+            int marker = jpeg[i + 1] & 0xFF;
+            if (marker == 0xDB || marker == 0xC4) out.write(jpeg, i, 2 + length(jpeg, i));
+        }
+        out.writeBytes(new byte[] {(byte) 0xFF, (byte) 0xD9});
+        return out.toByteArray();
+    }
+
+    /** Puts {@code bytes} of fixed pseudo-random data in APP15 segments right after SOI. */
+    private static byte[] withRandomMetadata(byte[] jpeg, int bytes) {
+        var random = new Random(238);
+        var out = new ByteArrayOutputStream();
+        out.write(jpeg, 0, 2);
+        for (int left = bytes; left > 0; ) {
+            int size = Math.min(left, 65_533);
+            byte[] data = new byte[size];
+            random.nextBytes(data);
+            out.writeBytes(new byte[] {(byte) 0xFF, (byte) 0xEF, (byte) ((size + 2) >> 8), (byte) (size + 2)});
+            out.writeBytes(data);
+            left -= size;
+        }
+        out.write(jpeg, 2, jpeg.length - 2);
+        return out.toByteArray();
+    }
+
+    private static int pairs(byte[] bytes, int first, int second) {
+        int count = 0;
+        for (int i = 0; i + 1 < bytes.length; i++) {
+            if ((bytes[i] & 0xFF) == first && (bytes[i + 1] & 0xFF) == second) count++;
+        }
+        return count;
+    }
+
+    private static int lastScan(byte[] jpeg) {
+        int sos = -1;
+        for (int i = 2; i + 1 < jpeg.length; i++) {
+            if ((jpeg[i] & 0xFF) == 0xFF && (jpeg[i + 1] & 0xFF) == 0xDA) sos = i;
+        }
+        return sos;
+    }
+
+    private static int length(byte[] jpeg, int marker) {
+        return ((jpeg[marker + 2] & 0xFF) << 8) | (jpeg[marker + 3] & 0xFF);
+    }
+
+    private static byte[] concat(byte[] first, byte[] second) {
+        byte[] out = Arrays.copyOf(first, first.length + second.length);
+        System.arraycopy(second, 0, out, first.length, second.length);
+        return out;
+    }
+
     private static byte[] repeatLastScan(byte[] jpeg, int extra) {
         int sos = -1;
         for (int i = 2; i + 1 < jpeg.length; i++) {
