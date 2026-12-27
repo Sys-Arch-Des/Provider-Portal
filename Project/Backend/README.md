@@ -35,7 +35,7 @@ Every route needs `Authorization: Bearer <access token>`, except `/api/account/*
 
 A new route is protected by default. To open one, set `metadata: { public: true }` on it in the gateway's `application.yml`.
 
-For local development the gateway can skip the token check and treat every request as coming from `DEV_PROVIDER_ID`. That needs both the `dev` profile and `DEV_IDENTITY_ENABLED=true`; with only one of them, tokens are checked as usual. `docker-compose.dev.yml` sets both and `docker-compose.yml` sets neither, so never use the dev file on staging, Machine 4 or another shared machine.
+For local development the gateway can skip the token check and treat every request as coming from `DEV_PROVIDER_ID`. That needs both the `dev` profile and `DEV_IDENTITY_ENABLED=true`; with only one of them, tokens are checked as usual. `docker-compose.dev.yml` sets both and `docker-compose.yml` sets neither, so never use the dev file on staging, Machine 4 or another shared machine. After a deployment, `curl -s -o /dev/null -w '%{http_code}' <gateway>/api/v1/branches` without a token must print `401`; `200` means the test provider is on.
 
 ## Build and test
 

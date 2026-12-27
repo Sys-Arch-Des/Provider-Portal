@@ -4,6 +4,9 @@
 # never lets a client choose X-Provider-Id. For M2-33b (#162): public routes need no token, every other route does,
 # and the development identity is off with docker-compose.yml alone.
 #
+# Never run it on staging, Machine 4 or another shared machine: until it ends, the stub gets a share of the real
+# requests and accepts the made-up token. It stops when a real account-service or booking-service is registered.
+#
 # Start only discovery and the gateway, so no real service is registered, then run this from Project/Infra:
 #   docker compose up -d --build discovery gateway
 #   scripts/check-gateway-discovery.sh
@@ -94,6 +97,19 @@ wait_for() {
     waited=$((waited + 2))
   done
 }
+
+# The per-app list is up to 30 s old, so a service that was just stopped, or this script's last run, gets time to go.
+no_real_service() {
+  local service
+  for service in $STUB_SERVICES; do
+    [[ "$(registry_status "$service")" == 404 ]] || return 1
+  done
+}
+if ! wait_for 40 no_real_service; then
+  echo "STOP  account-service or booking-service is registered, or discovery does not answer." >&2
+  echo "      Run this with only discovery and the gateway started, never on a shared machine." >&2
+  exit 2
+fi
 
 echo "== Discovery login (BE-U06) =="
 check "register without a login" 401 "$(register '')"
