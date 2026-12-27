@@ -86,6 +86,24 @@ describe('useRegisterForm', () => {
     expect(result.current.errors.phone).toBe('Already registered. Sign in instead.');
   });
 
+  it('points to the activation email when the same email is sent again after going back', async () => {
+    const { register, result, fill, submit } = setUp();
+    register.mockResolvedValueOnce(pending).mockRejectedValue(new AccountError(409, 'A sign-in identifier is already in use.', [
+      { field: 'email', message: 'This email is already registered.' },
+    ], 'IDENTIFIER_IN_USE'));
+    fill();
+    await submit();
+    act(() => result.current.goBack());
+
+    fill({ email: ` ${validForm.email.toUpperCase()} ` });
+    await submit();
+    expect(result.current.errors.email).toBe('Your first registration already uses this email. Open the link we sent to it.');
+
+    fill({ email: 'office@example.com' });
+    await submit();
+    expect(result.current.errors.email).toBe('Already registered. Sign in instead.');
+  });
+
   it('sends once when submitted twice in a row', async () => {
     const { register, result, fill } = setUp();
     register.mockResolvedValue(pending);

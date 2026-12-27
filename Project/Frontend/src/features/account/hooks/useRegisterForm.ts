@@ -15,6 +15,14 @@ export interface SubmittedRegistration extends RegistrationResult {
   registrationKey: string;
 }
 
+/** `own` means an earlier registration from this form has it. That account is not on yet, so signing in would fail. */
+function inUseMessage(field: RegistrationField, own: boolean): string {
+  if (!own) return 'Already registered. Sign in instead.';
+  return field === 'email'
+    ? 'Your first registration already uses this email. Open the link we sent to it.'
+    : 'Your first registration already uses this phone number. Use another number.';
+}
+
 export function useRegisterForm() {
   const service = useAccountService();
   const [values, setValues] = useState(emptyRegistration);
@@ -26,8 +34,8 @@ export function useRegisterForm() {
   const [rejections, setRejections] = useState(0);
   const key = useRef<string | null>(null);
   const inFlight = useRef(false);
-  /** Phone numbers of registrations sent from this form. The server keeps them even if the account is never turned on. */
-  const heldPhones = useRef(new Set<string>());
+  /** Emails and phones already registered from this form. The server keeps them even if the account is never turned on. */
+  const registered = useRef(new Set<string>());
 
   function change(field: RegistrationField, value: string) {
     if (inFlight.current) return;
@@ -59,22 +67,20 @@ export function useRegisterForm() {
     const registrationKey = key.current ??= crypto.randomUUID();
     inFlight.current = true;
     setBusy(true);
+    const email = values.email.trim();
     const phone = normalizePhone(values.phone, values.countryOfResidence);
     try {
       const result = await service.register({ ...values, phone }, registrationKey);
-      heldPhones.current.add(phone);
-      setSubmitted({ ...result, email: values.email.trim(), registrationKey });
+      registered.current.add(email.toLowerCase()).add(phone);
+      setSubmitted({ ...result, email, registrationKey });
       setValues((current) => ({ ...current, password: '', confirmPassword: '' }));
     } catch (failure) {
       if (failure instanceof AccountError) {
         const fields: RegistrationErrors = {};
         for (const { field, message } of failure.fieldErrors) {
           if (!isRegistrationField(field)) continue;
-          if (failure.code !== 'IDENTIFIER_IN_USE') fields[field] ??= message;
-          else if (field === 'phone' && heldPhones.current.has(phone)) {
-            // Signing in cannot work here: the activation email went to the address typed the first time.
-            fields.phone = 'Your first registration already uses this phone number. Use another number.';
-          } else fields[field] = 'Already registered. Sign in instead.';
+          const own = registered.current.has(field === 'email' ? email.toLowerCase() : phone);
+          fields[field] ??= failure.code === 'IDENTIFIER_IN_USE' ? inUseMessage(field, own) : message;
         }
         rejectFields(fields);
         if (failure.code === 'REGISTRATION_ATTEMPT_EXPIRED') {
