@@ -116,7 +116,7 @@ describe('sign-in against a mocked backend', () => {
   it.each([
     ['the refresh is rejected', () => rejected('INVALID_SESSION', 'Sign in again.')],
     ['the renewed token is rejected too', () => pair(2)],
-  ])('returns to sign-in with a reason when %s', async (_name, refresh) => {
+  ])('returns to sign-in with a reason, and remembers the page, when %s', async (_name, refresh) => {
     const { router, calls } = await openPromotions('never', refresh);
 
     await signIn('Room2026!');
@@ -124,6 +124,11 @@ describe('sign-in against a mocked backend', () => {
     expect((await screen.findByRole('status')).textContent).toBe('Your session has ended. Sign in again to continue.');
     expect(router.state.location.pathname).toBe('/sign-in');
     expect(calls('/api/v1/auth/refresh')).toHaveLength(1);
+    expect(router.state.location.state).toEqual({ from: '/promotions' });
+
+    await signIn('wrong');
+    expect((await screen.findByRole('alert')).textContent).toBe('Check your details.');
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('keeps an unsaved form open while the session cannot be renewed, then saves it', async () => {
