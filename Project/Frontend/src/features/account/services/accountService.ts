@@ -40,7 +40,7 @@ export interface AccountService {
   register(form: RegistrationForm, idempotencyKey: string): Promise<RegistrationResult>;
   activate(link: ActivationLink): Promise<{ status: 'ACTIVE' | 'ALREADY_ACTIVE' }>;
   resend(request: ResendRequest, idempotencyKey: string): Promise<ResendResult>;
-  /** Ends the session that the refresh token belongs to, with its access token. Safe to repeat. Fails with ApiError. */
+  /** Ends the session that the refresh token belongs to. Safe to repeat. Fails with ApiError. */
   signOut(refreshToken: string): Promise<void>;
   signIn(credentials: Credentials): Promise<SessionTokens>;
   refreshSession(refreshToken: string): Promise<SessionTokens>;

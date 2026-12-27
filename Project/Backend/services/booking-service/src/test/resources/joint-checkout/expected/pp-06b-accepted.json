@@ -1,0 +1,12 @@
+{
+  "correlationId": "{{correlationId}}", "type": "booking.lookup.response", "attempt": 1,
+  "payload": { "data": {
+    "orderId": "{{orderId}}", "orderDecision": "ACCEPTED", "bookingId": "{{bookingId}}",
+    "booking": {
+      "bookingId": "{{bookingId}}", "orderId": "{{orderId}}", "platformId": "platform-14", "roomId": "{{roomId}}",
+      "checkIn": "{{checkIn}}", "checkOut": "{{checkOut}}", "reservationVersion": 1, "bookingStatus": "PENDING",
+      "totalAmount": { "amount": 13334, "currency": "USD" },
+      "payment": { "cpPaymentId": "{{cpPaymentId}}", "captureReference": "{{captureReference}}" }
+    }
+  } }
+}

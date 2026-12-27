@@ -2,7 +2,7 @@
 // tab counts, the properties to choose from, and the rows of the open tab.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { bookingFilterStore, useBookingFilter, type BookingFilterStore } from '../../../stores/bookingFilterStore';
-import { ALL_PROPERTIES, countByTab, inProperty, propertiesOf, visibleBookings, type PropertyOption } from '../bookingList';
+import { ALL_PROPERTIES, countByTab, inProperty, propertiesOf, visibleBookings, withChange, type PropertyOption } from '../bookingList';
 import { useBookingService } from '../services/BookingServiceContext';
 import type { BookingChange } from '../services/bookingService';
 import type { BookingListItem, BookingTab } from '../types';
@@ -33,16 +33,21 @@ export interface UseBookings {
   reload: () => void;
   /** Reads the bookings again while the page stays in place. Null when that failed; the page then keeps what it shows. */
   refresh: () => Promise<BookingListItem[] | null>;
-  /** Shows a status the server answered, without reading the whole list again. An older one than on the page is ignored. */
+  /** Shows a change the server answered, without reading the whole list again. An older one than on the page is ignored. */
   apply: (change: BookingChange) => void;
 }
 
-/** Newer of the two for each booking: a list that was read before an action finished must not undo it on the page. */
-function merge(fetched: BookingListItem[], shown: readonly BookingListItem[]): BookingListItem[] {
+/**
+ * Newer of the two for each booking: a list that was read before an action finished must not undo it on the page.
+ * Archiving does not raise the version, so `keepArchive` names the bookings whose archive time on the page is newer.
+ */
+function merge(fetched: BookingListItem[], shown: readonly BookingListItem[], keepArchive: ReadonlySet<string>): BookingListItem[] {
   const byId = new Map(shown.map((b) => [b.bookingId, b]));
   return fetched.map((b) => {
     const current = byId.get(b.bookingId);
-    return current && current.reservationVersion > b.reservationVersion ? current : b;
+    if (!current) return b;
+    if (current.reservationVersion > b.reservationVersion) return current;
+    return keepArchive.has(b.bookingId) ? { ...b, archivedAt: current.archivedAt } : b;
   });
 }
 
@@ -54,6 +59,8 @@ export function useBookings(store: BookingFilterStore = bookingFilterStore): Use
   // Refreshes can overlap. An answer is shown unless a newer one is on the page already.
   const lastRefresh = useRef(0);
   const shownRefresh = useRef(0);
+  // For each booking archived or unarchived here: the last refresh that had started by then. It may have read the old state.
+  const archiveChanges = useRef(new Map<string, number>());
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -90,7 +97,8 @@ export function useBookings(store: BookingFilterStore = bookingFilterStore): Use
       const items = await service.listBookings();
       if (mine > shownRefresh.current) {
         shownRefresh.current = mine;
-        setLoad((l) => (l.status === 'ready' ? { status: 'ready', items: merge(items, l.items) } : l));
+        const keepArchive = new Set([...archiveChanges.current].filter(([, started]) => mine <= started).map(([id]) => id));
+        setLoad((l) => (l.status === 'ready' ? { status: 'ready', items: merge(items, l.items, keepArchive) } : l));
       }
       return items;
     } catch {
@@ -99,8 +107,9 @@ export function useBookings(store: BookingFilterStore = bookingFilterStore): Use
   }, [service]);
 
   const apply = useCallback((change: BookingChange) => {
+    if (change.archivedAt !== undefined) archiveChanges.current.set(change.bookingId, lastRefresh.current);
     setLoad((l) =>
-      l.status === 'ready' ? { status: 'ready', items: l.items.map((b) => (b.bookingId === change.bookingId && change.reservationVersion > b.reservationVersion ? { ...b, ...change } : b)) } : l,
+      l.status === 'ready' ? { status: 'ready', items: l.items.map((b) => (b.bookingId === change.bookingId ? withChange(b, change) : b)) } : l,
     );
   }, []);
 
