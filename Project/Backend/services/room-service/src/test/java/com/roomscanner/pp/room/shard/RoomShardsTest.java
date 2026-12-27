@@ -30,7 +30,7 @@ class RoomShardsTest extends RoomServiceTestSupport {
                         "room_amenity", "branch_archive", "room_archive", "provider_snapshot", "service_city",
                         "outbox_event", "inbox_message");
         assertThat(count(country, "amenity")).isEqualTo(7);
-        assertThat(count(country, "service_city")).isEqualTo(6);
+        assertThat(count(country, "service_city")).isEqualTo(7);
     }
 
     /** Hibernate validates the entities against the first shard only, so the other one must have the same columns. */
