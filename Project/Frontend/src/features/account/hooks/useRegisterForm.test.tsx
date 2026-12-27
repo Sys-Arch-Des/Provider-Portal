@@ -91,7 +91,7 @@ describe('useRegisterForm', () => {
     register.mockResolvedValueOnce(pending).mockRejectedValue(new AccountError(409, 'A sign-in identifier is already in use.', [
       { field: 'email', message: 'This email is already registered.' },
     ], 'IDENTIFIER_IN_USE'));
-    fill();
+    fill({ email: 'FrontDesk@example.com' });
     await submit();
     act(() => result.current.goBack());
 
