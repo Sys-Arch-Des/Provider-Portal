@@ -92,6 +92,8 @@ Run the module's tests from `Project/Backend` with Java 21 and Docker. The tests
 ./mvnw -B -pl services/account-service -am verify
 ```
 
+`ProfileMoveRegressionTest` (M2-49b) checks a change of country of residence from the outside, over HTTP only. It plays the Gateway: it signs in, checks the token at `/api/v1/auth/session`, and calls the profile as the provider the session names. Each case runs for a same-shard move (VN to TH, a test-only country on shard 1) and a cross-shard move (VN to US). After the move it checks a fresh profile read, the same provider ID, email and phone sign-in, a session opened before the move, a wrong password, a repeated edit, a new phone and the next edit. It does not replace the live Gateway check.
+
 ## Local credential lookup
 
 Registration and the internal `CredentialLookup` service share email and phone validation and canonicalization. They strip surrounding whitespace, lowercase email with the root locale, and store the phone as its canonical E.164 number, so `+840914000001` registers and signs in as `+84914000001`. Both use the same configured shard registry and Spring Security PBKDF2 encoder. The encoder retains the stored hash format from #120.
