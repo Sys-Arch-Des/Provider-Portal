@@ -5,8 +5,8 @@
 // Not shown, on purpose:
 //  - the 5-to-1 star bars of the design: CP-02 sends no star distribution, and PP does not work it out;
 //  - the number of guests in a whole star group ("194 guests who gave 4–5 stars"): CP sends each answer's own count
-//    and share, which are shown on every row ("64% · 124 guests"), not a total per group;
-//  - "See all reviews": the full list is M2-51c, which adds the link with its page.
+//    and share, which are shown on every row ("64% · 124 guests"), not a total per group.
+// "See all 212 reviews" opens the full list (AllReviewsPage, M2-51c).
 import { Link } from 'react-router';
 import { Button } from '../../../components/common/Button';
 import { EmptyState } from '../../../components/common/EmptyState';
@@ -159,9 +159,14 @@ function Feedback({ summary, latest, onRetryLatest }: FeedbackProps) {
         );
       })}
       <section className="rv-latest" aria-labelledby="rv-latest-title">
-        <h2 id="rv-latest-title" className="rv-latest__title">
-          Latest reviews
-        </h2>
+        <div className="rv-latest__head">
+          <h2 id="rv-latest-title" className="rv-latest__title">
+            Latest reviews
+          </h2>
+          <Link className="rv-latest__all" to="/reviews/all">
+            See all {reviewCountText(summary.overall.count)}
+          </Link>
+        </div>
         {latest.status === 'loading' && (
           <p className="rv-latest__note" role="status">
             Loading the latest reviews…

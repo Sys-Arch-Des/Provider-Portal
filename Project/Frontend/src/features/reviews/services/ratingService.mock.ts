@@ -112,16 +112,45 @@ export const MOCK_REVIEWS: ReviewItem[] = [
   },
 ];
 
+/**
+ * Older reviews after MOCK_REVIEWS, so "All reviews" has pages to step through in mock mode (Figma "2.7 All reviews"
+ * names first). One a day going back from 9 Jan 2027.
+ */
+export function olderMockReviews(count = 21): ReviewItem[] {
+  const guests: Array<[string, number, string | null]> = [
+    ['Thao', 5, 'Big window over the river and a proper desk. Breakfast was simple but fresh.'],
+    ['Khanh', 3, 'Friendly staff, but the twin room faces the car park and the shower pressure is weak.'],
+    ['Quynh', 4, 'Good value for the location. The lift was slow at checkout time.'],
+    ['Hieu', 5, null],
+    ['Lan', 4, 'Quiet floor and a comfortable bed. The minibar was not restocked.'],
+    ['Tuan', 2, 'Our room was not ready until 4 pm and nobody told us.'],
+    ['Ngoc', 5, 'Lovely terrace and very kind night staff.'],
+  ];
+  const first = Date.UTC(2027, 0, 9, 12);
+  return Array.from({ length: count }, (_, i) => {
+    const [name, overall, comment] = guests[i % guests.length];
+    return {
+      reviewId: `rev-old-${i + 1}`,
+      customerName: name,
+      overall,
+      comment,
+      createdAt: new Date(first - i * 24 * 60 * 60 * 1000).toISOString().replace('.000Z', 'Z'),
+    };
+  });
+}
+
 export interface MockRatingServiceOptions {
   latencyMs?: number;
   /** No ratings yet, as in "2.7 No reviews yet". */
   empty?: boolean;
   /** Fail every call: 'unavailable' is the 503 after the D1 resends, 'refused' is CP's 502. */
   fail?: 'unavailable' | 'refused';
+  /** Older reviews after MOCK_REVIEWS, for paging in "All reviews". Default 21 (24 in all). */
+  olderReviews?: number;
 }
 
-export function createMockRatingService({ latencyMs = 300, empty = false, fail }: MockRatingServiceOptions = {}): RatingService {
-  const reviews = empty ? [] : MOCK_REVIEWS;
+export function createMockRatingService({ latencyMs = 300, empty = false, fail, olderReviews = 21 }: MockRatingServiceOptions = {}): RatingService {
+  const reviews = empty ? [] : [...MOCK_REVIEWS, ...olderMockReviews(olderReviews)];
 
   async function answer<T>(value: () => T): Promise<T> {
     await sleep(latencyMs);

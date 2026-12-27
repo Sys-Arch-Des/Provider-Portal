@@ -16,6 +16,7 @@ import com.roomscanner.pp.booking.order.OrderDirectory.Bound;
 import com.roomscanner.pp.booking.order.OrderDirectory.Conflict;
 import com.roomscanner.pp.booking.order.OrderDirectory.Rejected;
 import com.roomscanner.pp.booking.quote.HoldExpiry;
+import com.roomscanner.pp.booking.reservation.BookingPayment;
 import com.roomscanner.pp.booking.shard.BookingDatabases;
 import com.roomscanner.pp.booking.shard.ShardId;
 import com.roomscanner.pp.common.error.ErrorCode;
@@ -44,8 +45,8 @@ final class OrderService {
     private static final BigDecimal MAX_FX_RATE = new BigDecimal("9999999999"); // payment.fx_rate is numeric(20, 10)
 
     /**
-     * Turns the hold into a booking (#144). Runs in the decision's shard transaction, with the quote locked and still
-     * held. It must write the booking, the payment and the {@code ACCEPTED} row of {@code order_decision}.
+     * Turns the hold into a booking, see {@link ReservationWriter}. Runs in the decision's shard transaction, with the
+     * quote locked and still held. It must write the booking, the payment and the {@code ACCEPTED} row of {@code order_decision}.
      */
     interface BookingWriter {
         void accept(JdbcTemplate shard, OrderRequest order, Bound route);
@@ -107,7 +108,7 @@ final class OrderService {
             return unavailable();
         }
         JdbcTemplate shard = databases.shard(route.shard());
-        return Reply.ok(tx.execute(status -> {
+        OrderReply reply = tx.execute(status -> {
             // Two attempts of one order wait for each other here; the second reads the first one's decision.
             shard.queryForObject("SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))",
                     Object.class, "PP-04/" + order.platformId(), order.orderId());
@@ -125,8 +126,14 @@ final class OrderService {
             if (decision == null) {
                 throw new DataRetrievalFailureException("Missing decision after the write");
             }
+            if (decision instanceof OrderReply.Accepted accepted) {
+                // The directory is another database, so it goes last and before the commit: no booking exists without
+                // its locator. If the commit then fails, the locator points to no booking, which harms nothing.
+                directory.recordBooking(UUID.fromString(accepted.bookingId()), route);
+            }
             return decision;
-        }));
+        });
+        return Reply.ok(reply);
     }
 
     /** Contract §4.5 steps 2 to 4. Returns null when the order can become a booking; the quote is then locked. */
@@ -199,13 +206,8 @@ final class OrderService {
 
     /** The stored decision, or null. An accepted order comes with its booking as it is now, so status and version fit. */
     private static OrderReply find(JdbcTemplate shard, OrderRequest order, Bound route) {
-        return shard.query("""
-                SELECT d.customer_id AS decided_customer, d.request_hash, d.decision, d.error_code, b.*,
-                    p.payment_provider, p.cp_payment_id, p.status AS payment_status, p.capture_reference,
-                    p.release_reference, p.refund_reference, p.return_payout_reference, p.payout_reference,
-                    COALESCE((SELECT o.status FROM payment_operation o
-                        WHERE o.payment_id = p.payment_id AND o.type = 'RETURN_PAYOUT'
-                        ORDER BY o.created_at DESC LIMIT 1), 'NOT_REQUIRED') AS return_payout_status
+        return shard.query("SELECT d.customer_id AS decided_customer, d.request_hash, d.decision, d.error_code, b.*, "
+                + BookingPayment.COLUMNS + """
                 FROM order_decision d
                 LEFT JOIN booking b ON b.booking_id = d.booking_id
                 LEFT JOIN payment p ON p.booking_id = d.booking_id
@@ -233,13 +235,7 @@ final class OrderService {
                 row.getString("provider_id"), row.getString("branch_id"), status, row.getInt("version"),
                 row.getObject("check_in", LocalDate.class), row.getObject("check_out", LocalDate.class),
                 reviewFrom == null ? null : reviewFrom.toInstant(),
-                Set.of("APPROVED", "COMPLETED").contains(status) ? "ELIGIBLE" : "NOT_ELIGIBLE",
-                row.getString("property_timezone"),
-                new OrderReply.Payment(row.getString("payment_provider"), row.getString("cp_payment_id"),
-                        row.getString("payment_status"), row.getString("capture_reference"),
-                        row.getString("release_reference"), row.getString("refund_reference"),
-                        row.getString("return_payout_reference"), row.getString("return_payout_status"),
-                        row.getString("payout_reference")),
+                BookingPayment.reviewEligibility(status), row.getString("property_timezone"), BookingPayment.from(row),
                 null);
     }
 

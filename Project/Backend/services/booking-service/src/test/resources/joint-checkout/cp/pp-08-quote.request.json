@@ -1,0 +1,8 @@
+{
+  "messageId": "{{messageId}}", "correlationId": "quote-{{quoteRequestId}}", "type": "booking.quote.request",
+  "timestamp": "{{now}}", "attempt": {{attempt}},
+  "payload": {
+    "quoteRequestId": "{{quoteRequestId}}", "customerId": "{{customerId}}", "platformId": "platform-14", "roomId": "{{roomId}}",
+    "checkIn": "{{checkIn}}", "checkOut": "{{checkOut}}", "quantity": 1, "adults": 2, "children": 0
+  }
+}

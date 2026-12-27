@@ -2,14 +2,16 @@
 import { Navigate, type RouteObject } from 'react-router';
 import { AppLayout } from './AppLayout';
 import { BookingsPage } from '../pages/BookingsPage';
+import { BookingDetailPage } from '../pages/BookingDetailPage';
 import { GuestViewPage } from '../pages/GuestViewPage';
+import { GuestRoomPage } from '../pages/GuestRoomPage';
 import { RoomsPage } from '../pages/RoomsPage';
 import { RoomEditPage } from '../pages/RoomEditPage';
 import { ArchivedRoomPage } from '../pages/ArchivedRoomPage';
 import { RoomNewPage } from '../pages/RoomNewPage';
 import { PropertyNewPage } from '../pages/PropertyNewPage';
 import { SearchPage } from '../pages/SearchPage';
-import { ReviewsPage } from '../pages/ReviewsPage';
+import { AllReviewsRoute, ReviewsPage } from '../pages/ReviewsPage';
 import { PromotionsPage } from '../pages/PromotionsPage';
 import { EventsPage } from '../pages/EventsPage';
 import { ProfilePage } from '../pages/ProfilePage';
@@ -23,7 +25,9 @@ export const routes: RouteObject[] = [
     children: [
       { index: true, element: <Navigate to="/bookings" replace /> },
       { path: 'bookings', element: <BookingsPage /> },
+      { path: 'bookings/:bookingId', element: <BookingDetailPage /> },
       { path: 'guest-view', element: <GuestViewPage /> },
+      { path: 'guest-view/rooms/:roomId', element: <GuestRoomPage /> },
       { path: 'rooms', element: <RoomsPage /> },
       { path: 'rooms/new', element: <RoomNewPage /> },
       { path: 'rooms/properties/new', element: <PropertyNewPage /> },
@@ -31,6 +35,7 @@ export const routes: RouteObject[] = [
       { path: 'rooms/archived/:roomId', element: <ArchivedRoomPage /> },
       { path: 'search', element: <SearchPage /> },
       { path: 'reviews', element: <ReviewsPage /> },
+      { path: 'reviews/all', element: <AllReviewsRoute /> },
       { path: 'promotions', element: <PromotionsPage /> },
       { path: 'events', element: <EventsPage /> },
       { path: 'profile', element: <ProfilePage /> },

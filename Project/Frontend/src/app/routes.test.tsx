@@ -66,6 +66,16 @@ describe('app routes', () => {
     expect(within(mainNav()).getByRole('link', { name: 'Rooms' }).getAttribute('aria-current')).toBe('page');
   });
 
+  it('opens Guest view from the old search address and keeps the search', async () => {
+    const router = renderAt('/search?category=HOTEL');
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Guest view' })).toBeTruthy();
+    expect(router.state.location.pathname + router.state.location.search).toBe('/guest-view?category=HOTEL');
+    expect(within(mainNav()).getByRole('link', { name: 'Guest view' }).getAttribute('aria-current')).toBe('page');
+    expect(within(mainNav()).queryByRole('link', { name: 'Search' })).toBeNull();
+    expect(within(tabBar()).getByRole('link', { name: 'Search' }).getAttribute('aria-current')).toBe('page');
+  });
+
   it('shows Not found for unknown paths, still inside the layout', async () => {
     renderAt('/no-such-page');
 

@@ -1,0 +1,5 @@
+package com.roomscanner.pp.search.query;
+
+public enum Amenity {
+    FREE_WIFI, PRIVATE_BATHROOM, AIR_CONDITIONING, DISABLED_FACILITIES, KITCHEN, WASHING_MACHINE, PETS_ALLOWED
+}

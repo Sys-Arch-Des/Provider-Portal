@@ -25,6 +25,18 @@ async function fillRequired(user: ReturnType<typeof userEvent.setup>) {
 
 const country = () => screen.getByLabelText<HTMLSelectElement>('Country of residence');
 
+describe('ProfilePage: new account', () => {
+  it('opens while city and category are still null, with no type of property chosen', async () => {
+    const base = createMockProfileApi(0);
+    const profile = { ...(await base.getProfile()), companyName: 'Sunrise Company', city: null, category: null };
+    renderPage({ ...base, getProfile: () => Promise.resolve(profile) });
+
+    expect((await screen.findByLabelText<HTMLInputElement>('City')).value).toBe('');
+    expect(screen.getAllByRole('radio').map((chip) => chip.getAttribute('aria-checked'))).toEqual(Array(4).fill('false'));
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+  });
+});
+
 describe('ProfilePage: change country of residence', () => {
   it('asks before moving the account, and moves it on "Move account"', async () => {
     const user = userEvent.setup();
