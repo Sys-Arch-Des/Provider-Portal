@@ -1,0 +1,104 @@
+# Rating (2.7) and Discount (2.8) services with their own databases (BE-U03).
+# Until M2-01 adds Project/Infra/docker-compose.yml, run this file on its own:
+#   docker compose -f Project/Infra/docker-compose.rating-discount.yml --env-file Project/Infra/.env up --build
+# EUREKA_ENABLED stays false until the M2-02 discovery service is in the stack.
+# Kafka is a local single broker for the discount quote responder (pp.discount.request, M2-15)
+# and the rating requests to CP (rs.cp.rating.*, M2-38). Nothing answers CP-02 locally: a request ends
+# as TEMPORARILY_UNAVAILABLE.
+
+services:
+  rating-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: rating
+      POSTGRES_USER: rating
+      POSTGRES_PASSWORD: ${RATING_DB_PASSWORD:?set RATING_DB_PASSWORD in Project/Infra/.env}
+    volumes:
+      - rating-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rating -d rating"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  discount-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: discount
+      POSTGRES_USER: discount
+      POSTGRES_PASSWORD: ${DISCOUNT_DB_PASSWORD:?set DISCOUNT_DB_PASSWORD in Project/Infra/.env}
+    volumes:
+      - discount-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U discount -d discount"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  kafka:
+    image: apache/kafka:4.1.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      start_period: 30s
+      retries: 10
+
+  rating-service:
+    # Built from Project/Backend: rating-service uses the parent pom and pp-messaging.
+    build:
+      context: ../Backend
+      dockerfile: services/rating-service/Dockerfile
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      INSTANCE: "1" # stable reply group rs.pp.rating.replies.1 across restarts
+      RATING_DB_URL: jdbc:postgresql://rating-db:5432/rating
+      RATING_DB_USER: rating
+      RATING_DB_PASSWORD: ${RATING_DB_PASSWORD}
+      RATING_CACHE_TTL: ${RATING_CACHE_TTL:-10m}
+      RATING_REQUEST_LOG_RETENTION: ${RATING_REQUEST_LOG_RETENTION:-7d}
+      EUREKA_ENABLED: ${EUREKA_ENABLED:-false}
+      EUREKA_URL: ${EUREKA_URL:-http://discovery:8761/eureka/}
+    ports:
+      - "8087:8087"
+    depends_on:
+      rating-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  discount-service:
+    # Built from Project/Backend: discount-service uses the parent pom and pp-messaging.
+    build:
+      context: ../Backend
+      dockerfile: services/discount-service/Dockerfile
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      DISCOUNT_DB_URL: jdbc:postgresql://discount-db:5432/discount
+      DISCOUNT_DB_USER: discount
+      DISCOUNT_DB_PASSWORD: ${DISCOUNT_DB_PASSWORD}
+      EUREKA_ENABLED: ${EUREKA_ENABLED:-false}
+      EUREKA_URL: ${EUREKA_URL:-http://discovery:8761/eureka/}
+    ports:
+      - "8088:8088"
+    depends_on:
+      discount-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+volumes:
+  rating-db-data:
+  discount-db-data:

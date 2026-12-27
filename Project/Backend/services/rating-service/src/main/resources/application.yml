@@ -1,0 +1,75 @@
+spring:
+  application:
+    name: rating-service
+  datasource:
+    url: ${RATING_DB_URL:jdbc:postgresql://localhost:5432/rating}
+    username: ${RATING_DB_USER:rating}
+    password: ${RATING_DB_PASSWORD:}
+    hikari:
+      # Give up on an unreachable database after 2 s (Hikari's default is 30 s): the cache and the request log are
+      # only an optimisation, and CP's answer must not wait for them (M2-38c review).
+      connection-timeout: 2000
+      data-source-properties:
+        # A query on a database that stopped answering (paused, network cut) gives up after 5 s instead of waiting
+        # for TCP. Only the cache and the log wait for it; callers already have CP's answer.
+        socketTimeout: 5
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate          # Flyway owns the schema; Hibernate only checks it
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    # Its own connection, not the Hikari pool: a migration may run longer than the pool's 5 s socketTimeout, and a
+    # cut-off migration would stop the service from starting. Same database and account as the pool.
+    url: ${RATING_DB_URL:jdbc:postgresql://localhost:5432/rating}
+    user: ${RATING_DB_USER:rating}
+    password: ${RATING_DB_PASSWORD:}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+  mvc:
+    async:
+      # A CP-02 call takes at most four 5 s attempts (D1); the API then answers 503 TEMPORARILY_UNAVAILABLE.
+      request-timeout: 30s
+
+# CP-02 and CP-03 replies come back on rs.cp.rating.response (PP contract v0.6.1 §6). Resends follow D1:
+# pp-messaging's defaults, first send plus three resends, 5 s each, same correlationId.
+pp:
+  messaging:
+    reply-topics: rs.cp.rating.response
+
+rating:
+  cache:
+    # How long CP's statistics are kept before PP asks CP again (M2-38c).
+    ttl: ${RATING_CACHE_TTL:10m}
+  request-log:
+    # rating_request rows older than this are deleted once an hour.
+    retention: ${RATING_REQUEST_LOG_RETENTION:7d}
+  cp:
+    # CP's own platform code (PP contract §2, identifier mapping: wire platformId is the originating platform).
+    # CP keeps reviews by (platform_id, provider_id), so PP's code here would find no reviews for anyone.
+    platform-id: platform-14
+
+server:
+  port: ${SERVER_PORT:8087}
+
+eureka:
+  client:
+    enabled: ${EUREKA_ENABLED:true}
+    service-url:
+      # Credentials go in the URL (BE-U06), e.g. http://user:password@discovery:8761/eureka/
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true

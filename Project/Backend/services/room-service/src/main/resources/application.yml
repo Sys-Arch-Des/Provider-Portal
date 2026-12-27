@@ -1,0 +1,74 @@
+# room-service: 2.4 Rooms
+server:
+  port: ${PORT:8082}
+
+spring:
+  application:
+    name: room-service
+  flyway:
+    enabled: false  # RoomDatabases migrates the directory and every shard itself
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+      hibernate.default_batch_fetch_size: 50
+  servlet:
+    multipart:
+      # Room images: the service refuses anything over room.images.max-size itself, with a clear message.
+      max-file-size: 10MB
+      max-request-size: 11MB
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      properties:
+        # Fail fast when Kafka is down: the outbox keeps the event and the relay tries again.
+        # max.block.ms is not set here: pp-messaging overrides it with pp.messaging.producer-max-block (default 5s).
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+
+room:
+  # 1 Room Directory DB + one shard per squad country (report §3.3, Room Service).
+  databases:
+    directory:
+      url: ${ROOM_DIRECTORY_URL:jdbc:postgresql://localhost:5432/room_directory}
+      username: ${ROOM_DB_USER:pp}
+      password: ${ROOM_DB_PASSWORD:}
+    shards:
+      - country: VN
+        url: ${ROOM_SHARD_VN_URL:jdbc:postgresql://localhost:5432/room_vn}
+        username: ${ROOM_DB_USER:pp}
+        password: ${ROOM_DB_PASSWORD:}
+      - country: US
+        url: ${ROOM_SHARD_US_URL:jdbc:postgresql://localhost:5432/room_us}
+        username: ${ROOM_DB_USER:pp}
+        password: ${ROOM_DB_PASSWORD:}
+
+  # Room images (PP-ROOM-S05): MinIO over the S3 API. Browsers load them from public-base-url.
+  images:
+    endpoint: ${ROOM_IMAGES_ENDPOINT:http://localhost:9000}
+    access-key: ${ROOM_IMAGES_ACCESS_KEY:}
+    secret-key: ${ROOM_IMAGES_SECRET_KEY:}
+    bucket: ${ROOM_IMAGES_BUCKET:room-images}
+    public-base-url: ${ROOM_IMAGES_PUBLIC_URL:http://localhost:9000/room-images}
+    max-size: 10MB
+    max-per-room: 10
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true  # adds /actuator/health/liveness and /actuator/health/readiness

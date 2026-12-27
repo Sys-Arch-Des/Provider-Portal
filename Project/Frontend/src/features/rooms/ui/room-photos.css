@@ -1,0 +1,72 @@
+/* Photos block of "2.4 Edit a room", also on Add a room.
+ *   desktop   three tiles a row, as in the frame
+ *   <= 767px  two tiles a row
+ */
+.rp-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--pp-tight-gap);
+}
+.rp-tile {
+  position: relative;
+  aspect-ratio: var(--pp-edit-photo-aspect);
+  border-radius: var(--pp-radius);
+  overflow: hidden;
+  background: var(--pp-surface-muted);
+}
+.rp-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.rp-tile[aria-busy='true'] img { opacity: 0.5; }
+.rp-tile__state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--e-type-caption-size);
+  color: var(--pp-ink);
+}
+.rp-tile__remove {
+  position: absolute;
+  top: var(--pp-space-xs);
+  right: var(--pp-space-xs);
+  width: var(--pp-photo-remove-size);
+  height: var(--pp-photo-remove-size);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--pp-border);
+  border-radius: 50%;
+  background: var(--pp-surface);
+  color: var(--pp-ink);
+  font-size: var(--e-type-body-size);
+  line-height: 1;
+  cursor: pointer;
+}
+.rp-tile--add { border: 1px dashed var(--pp-border); background: transparent; }
+.rp-add {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--pp-ink-soft);
+  font: inherit;
+  font-size: var(--e-type-body-size);
+  cursor: pointer;
+}
+.rp-add:hover { color: var(--pp-ink); }
+.rp-add:focus-visible, .rp-tile__remove:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+.rp-hint, .rp-error {
+  margin: var(--pp-tight-gap) 0 0;
+  font-size: var(--e-type-caption-size);
+  line-height: var(--e-type-caption-line);
+  color: var(--pp-ink-soft);
+}
+.rp-error { color: var(--pp-danger); }
+
+@media (max-width: 767px) {
+  .rp-grid { grid-template-columns: repeat(2, 1fr); }
+}

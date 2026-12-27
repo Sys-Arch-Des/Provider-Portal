@@ -8,7 +8,7 @@
 | Review date | 20/12/2026|
 | Facilitator | Tran Kiem Phuc -- Dang Cuu Dang Khoa |
 | Attendees | Dang Cuu Dang Khoa --  Khuu Thien Quang -- Nguyen Minh Quan -- Tran Kiem Phuc -- Tran Quang Minh |
-| Sprint goal |  |
+| Sprint goal |  Deliver the monorepo foundation, shared infrastructure, core services/schemas, and initial frontend pages while aligning API contracts and CI checks. |
 | Goal met? | Partially |
 
 ---
@@ -24,32 +24,35 @@ Sprint 1 delivered the monorepo foundation, infrastructure setup, frontend found
 ### 1.2 Task outcomes
 
 
-| Task | Title | Owner | Reviewer | Final status | Due | PR | Notes |
-|---|---|---|---|---|---|---|---|
-| #51 | M2-01 Monorepo layout and PP Git templates | Minh | Quang | Done | 14 Dec | #91 merged | Replaced earlier PRs #83 and #84. |
-| #52 | M2-02 Run Machine 4: Kafka, Eureka and API Gateway | Khoa | Quang | Done | 15 Dec | #97 merged | Infrastructure foundation completed. |
-| #53 | M2-03 Frontend shell, Style E tokens and layout | Minh | Quang | Done | 15 Dec | #91 merged | Replaced PR #79. |
-| #75 | M2-23 Frontend to TypeScript + test runner | Minh | Khoa | Done | 16 Dec | #91 merged | Replaced PR #78. |
-| #77 | M2-24 Agree and pin the tech stack and versions | Khoa | Everyone | Documentation | 16 Dec | – | Documentation and version agreement. |
-| #56 | M2-06 Account Service directory and shard schemas | Quang | Khoa | Done | 16 Dec | #105 merged | Compose evidence accepted; Machine 4 checks tracked in #150. |
-| #59 | M2-09 Shared httpClient with session refresh | Quang | Phuc | Review (Sprint 2) | 16 Dec | #113 open | Updated from staging; fresh CI passed, review pending. |
-| #65 | M2-14 Rating and Discount service schemas | Quan | Khoa | Deployment | 16 Dec | #81, #89 merged | Rating and Discount moved to Project/Backend/services. |
-| #68 | M2-17 PMS and Event service schemas | Phuc | Khoa | Aborted | 16 Dec | #181 open | Schema verification remains; #132 has changes requested. |
-| #73 | M2-22 Backend and frontend CI checks, branch protection | Khoa | Minh | Deployment | 16 Dec | – | Deployment verification remains. |
-| #60 | M2-10 Shared Kafka messaging library (pp-messaging) | Khoa | Quan | Staging | 17 Dec | #100 merged, #184 open | Follow-up work remains. |
-| #54 | M2-04 Room Service: schema, CRUD, room events | Minh | Khoa | Done | 18 Dec | #98 merged | Completed. |
-| #57 | M2-07 Local registration and activation email | Quang | Minh | Review (Sprint 2) | 18 Dec | #120 open | Fresh CI passed; review and staging verification pending. |
-| #66 | M2-15 Discount packages and room policies | Quan | Khoa | Staging | 18 Dec | #102, #107 merged | Staging verification. |
-| #69 | M2-18 PMS subscription status API | Phuc | Khoa | In Progress | 18 Dec | – | Still in progress. |
-| #55 | M2-05 Rooms page with Select and Chip | Minh | Phuc | Done | 19 Dec | #103, #131 merged | Completed. |
-| #58 | M2-08 Register, activation and sign-in pages | Quang | Quan | In Progress (Sprint 2) | 19 Dec | #115 merged | Shared controls shipped; remaining pages and browser verification carried over. |
-| #62 | M2-12 Sharded Booking schema and ShardRouter | Khoa | Minh | Staging | 19 Dec | #74 merged, #184 open | Follow-up work remains. |
-| #64 | M2-13 Bookings list page with status tabs | Khoa | Minh | Staging | 19 Dec | #87 merged | Completed implementation; staging verification. |
-| #67 | M2-16 Promotions page with the end dialog | Quan | Phuc | Staging | 19 Dec | #117, #123, #125 merged | Staging verification. |
-| #70 | M2-19 Partner sharing page and PMS status card | Phuc | Minh | In Progress | 19 Dec | – | Aborted |
-| #71 | M2-20 Receive and store PP-07a event suggestions | Phuc | Khoa | Sprint Backlog (Sprint 2) | 19 Dec | – | PP-07a receiver and Kafka verification carried over. |
-| #72 | M2-21 Sprint 1 stand-ups, review and retrospective | Phuc | Quan | In Progress | 20 Dec | #76 merged, #99 open | Final sprint evidence still needs to be attached. |
-| #61 | M2-11 Align the PP API contract with CP v0.6 | Khoa | – | Done | 19 Dec | Contract #4 merged | Contract merged. |
+| Task | Title                                                   | Owner | Reviewer | Final status              | Due    | PR                      | Notes                                                                           |
+|------|---------------------------------------------------------|-------|----------|---------------------------|--------|-------------------------|---------------------------------------------------------------------------------|
+| #51  | M2-01 Monorepo layout and PP Git templates              | Minh  | Quang    | Done                      | 14 Dec | #91 merged              | Replaced earlier PRs #83 and #84.                                               |
+| #52  | M2-02 Run Machine 4: Kafka, Eureka and API Gateway      | Khoa  | Quang    | Done                      | 15 Dec | #97 merged              | Infrastructure foundation completed.                                            |
+| #53  | M2-03 Frontend shell, Style E tokens and layout         | Minh  | Quang    | Done                      | 15 Dec | #91 merged              | Replaced PR #79.                                                                |
+| #75  | M2-23 Frontend to TypeScript + test runner              | Minh  | Khoa     | Done                      | 16 Dec | #91 merged              | Replaced PR #78.                                                                |
+| #77  | M2-24 Agree and pin the tech stack and versions         | Khoa  | Everyone | Documentation             | 16 Dec | –                       | Documentation and version agreement.                                            |
+| #56  | M2-06 Account Service directory and shard schemas       | Quang | Khoa     | Done                      | 16 Dec | #105 merged             | Compose evidence accepted; Machine 4 checks tracked in #150.                    |
+| #59  | M2-09 Shared httpClient with session refresh            | Quang | Phuc     | Review (Sprint 2)         | 16 Dec | #113 open               | Updated from staging; fresh CI passed, review pending.                          |
+| #65  | M2-14 Rating and Discount service schemas               | Quan  | Khoa     | Deployment                | 16 Dec | #81, #89 merged         | Rating and Discount moved to Project/Backend/services.                          |
+| #68  | M2-17 PMS and Event service schemas                     | Phuc  | Khoa     | Aborted                   | 16 Dec | #181 open               | Aborted; #132 had changes requested.                                            |
+| #73  | M2-22 Backend and frontend CI checks, branch protection | Khoa  | Minh     | Deployment                | 16 Dec | –                       | Deployment verification remains.                                                |
+| #60  | M2-10 Shared Kafka messaging library (pp-messaging)     | Khoa  | Quan     | Staging                   | 17 Dec | #100 merged, #184 open  | Follow-up work remains.                                                         |
+| #54  | M2-04 Room Service: schema, CRUD, room events           | Minh  | Khoa     | Done                      | 18 Dec | #98 merged              | Completed.                                                                      |
+| #57  | M2-07 Local registration and activation email           | Quang | Minh     | Review (Sprint 2)         | 18 Dec | #120 open               | Fresh CI passed; review and staging verification pending.                       |
+| #66  | M2-15 Discount packages and room policies               | Quan  | Khoa     | Staging                   | 18 Dec | #102, #107 merged       | Staging verification.                                                           |
+| #69  | M2-18 PMS subscription status API                       | Phuc  | Khoa     | Aborted                   | 18 Dec | –                       | Aborted.                                                                        |
+| #55  | M2-05 Rooms page with Select and Chip                   | Minh  | Phuc     | Done                      | 19 Dec | #103, #131 merged       | Completed.                                                                      |
+| #58  | M2-08 Register, activation and sign-in pages            | Quang | Quan     | In Progress (Sprint 2)    | 19 Dec | #115 merged             | Shared controls shipped; remaining pages and browser verification carried over. |
+| #62  | M2-12 Sharded Booking schema and ShardRouter            | Khoa  | Minh     | Staging                   | 19 Dec | #74 merged, #184 open   | Follow-up work remains.                                                         |
+| #64  | M2-13 Bookings list page with status tabs               | Khoa  | Minh     | Staging                   | 19 Dec | #87 merged              | Completed implementation; staging verification.                                 |
+| #67  | M2-16 Promotions page with the end dialog               | Quan  | Phuc     | Staging                   | 19 Dec | #117, #123, #125 merged | Staging verification.                                                           |
+| #70  | M2-19 Partner sharing page and PMS status card          | Phuc  | Minh     | Aborted                   | 19 Dec | –                       | Aborted.                                                                        |
+| #71  | M2-20 Receive and store PP-07a event suggestions        | Phuc  | Khoa     | Sprint Backlog (Sprint 2) | 19 Dec | –                       | PP-07a receiver and Kafka verification carried over.                            |
+| #72  | M2-21 Sprint 1 stand-ups, review and retrospective      | Phuc  | Quan     | In Progress               | 20 Dec | #76 merged, #99 open    | Final sprint evidence still needs to be attached.                               |
+| #61  | M2-11 Align the PP API contract with CP v0.6            | Khoa  | –        | Done                      | 19 Dec | Contract #4 merged      | Contract merged.                                                                |
+
+
+
 
 **Additional item outside the filtered Sprint 1 board:**
 
@@ -60,15 +63,16 @@ Sprint 1 delivered the monorepo foundation, infrastructure setup, frontend found
 Status counts:
 
 
-- Done: 8 (#51, #52, #53, #75, #56, #54, #55, #61)
+- Done: 7 (#51, #52, #53, #75, #56, #54, #55, #61)
 - Staging: 5 (#60, #66, #62, #64, #67)
 - Deployment: 2 (#65, #73)
 - Documentation: 1 (#77)
-- In Progress (including Sprint 2 carryover): 5 (#68, #69, #70, #58, #72)
+- In Progress (including Sprint 2 carryover): 3 ( #69, #58, #72)
 - Review (Sprint 2 carryover): 2 (#59, #57)
 - Sprint Backlog (Sprint 2 carryover): 1 (#71)
 - Sprint 2 carryover total: 5 original sprint cards moved to Sprint 2 (#57, #58, #59, #68, #71; #72 remains ongoing).
 - #93: Closed in GitHub and outside the filtered Sprint 1 board.
+- Aborted: 2 (#68, #70)
 
 
 
@@ -101,16 +105,17 @@ Status counts:
 - #115 – Registration, activation and sign-in pages (shared controls).
 - #76 – Sprint stand-up/review documentation work merged into its feature base.
 - Contract #4 – PP API contract alignment.
-- #184 – Follow-up work for shared Kafka messaging and Booking
-- #120 – Local registration and activation email (M2-07), reviewer Minh.
-- #113 – Shared httpClient with session refresh (M2-09), reviewer Phuc
+
+
 
 ### PRs still open at review
 
 .
 - #181 – PMS and Event service schemas (M2-17), reviewer Khoa.
 - #99 – Sprint 1 review and retrospective evidence, related to M2-21.
-
+- #120 – Local registration and activation email (M2-07), reviewer Minh.
+- #113 – Shared httpClient with session refresh (M2-09), reviewer Phuc
+- #184 – Follow-up work for shared Kafka messaging and Booking
 
 ### PRs replaced, closed or reverted
 
@@ -238,7 +243,7 @@ Rate each item from 1 (poor) to 5 (strong). Discuss any item scoring 2 or lower.
 
 ## Part 3: Sign-off
 
-- Review completed by: Dang Cuu Dang Khoa (20/12/2026), Nguyen Minh Quan (19/12/2026)
-- Retrospective completed by: Tran Kiem Phuc (23/12/2026)
+- Review completed by: Dang Cuu Dang Khoa (20/12/2026), 
+- Retrospective completed by: Tran Kiem Phuc (24/12/2026)
 - Board and this record match: [x] Yes *(pending final stand-up confirmation)*
 - Link to this record posted on the sprint issue: [ ] Yes
