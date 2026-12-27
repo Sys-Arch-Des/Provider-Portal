@@ -1,0 +1,10 @@
+{
+  "type": "booking.outcome.changed",
+  "payload": {
+    "bookingId": "{{bookingId}}", "orderId": "{{orderId}}", "customerId": "{{customerId}}", "platformId": "platform-14",
+    "providerId": "{{providerId}}", "branchId": "{{branchId}}", "reservationVersion": 2, "status": "APPROVED",
+    "reviewEligibleFrom": "*", "reviewEligibilityStatus": "ELIGIBLE", "propertyTimeZone": "Asia/Ho_Chi_Minh",
+    "payment": { "cpPaymentId": "{{cpPaymentId}}", "captureReference": "{{captureReference}}" },
+    "updatedAt": "*"
+  }
+}

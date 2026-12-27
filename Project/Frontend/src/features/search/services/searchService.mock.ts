@@ -1,6 +1,7 @@
 // In-memory SearchService with the properties of the Figma frame "2.5 Guest view" and enough others in Da Nang to page
 // through. It applies the contract's matching rules (§3.1), so filters and guest numbers change the result as they will
 // with the real service. Free rooms do not depend on the dates.
+import { HttpError } from '../../../services/http/httpClient';
 import type { ProviderCategory } from '../../profile';
 import type { RoomType } from '../../rooms';
 import type { ProviderSummary, RoomListing, SearchCriteria } from '../types';
@@ -31,10 +32,25 @@ function property(
     id, name, city, category, amenities, rating, reviews,
     rooms: rooms.map(([roomName, roomType, capacity, availableQuantity, amount], i) => ({
       roomId: `${id}-${i + 1}`, branchId: `${id}-branch`, name: roomName, roomType, capacity, availableQuantity,
-      pricePerNight: { amount, currency: 'VND' }, images: [], amenities,
+      pricePerNight: { amount, currency: 'VND' }, images: DETAILS[`${id}-${i + 1}`]?.images ?? [], amenities,
     })),
   };
 }
+
+// The photos and words of the Figma frame "2.5 Room as guests see it". Other rooms have none, as a new room has.
+const photo = (label: string, color: string) =>
+  `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 790 408"><rect x="-790" y="-408" width="2370" height="1224" fill="${color}"/><text x="395" y="208" font-family="sans-serif" font-size="16" text-anchor="middle" fill="#3a3935">${label}</text></svg>`,
+  )}`;
+const DETAILS: Record<string, { description: string; images: string[] }> = {
+  'lotus-riverside-1': {
+    description: 'River-facing room on floors 3–5, with a walk-in shower and a desk.',
+    images: [photo('Deluxe Double bed', '#5e9fd8'), photo('Bedside lamp', '#c6a969'), photo('Wardrobe', '#8a9150')],
+  },
+};
+const ADDRESSES: Record<string, string> = {
+  'lotus-riverside': 'Hai Chau, Da Nang', 'da-nang': 'Da Nang', hcmc: 'Ho Chi Minh City', hanoi: 'Hanoi',
+};
 
 const STREETS = [
   'An Thuong', 'Bach Dang', 'Hai Chau', 'Ngu Hanh Son', 'Non Nuoc', 'Pham Van Dong', 'Son Tra', 'Tran Phu', 'Vo Nguyen Giap', 'Xuan Thieu',
@@ -117,6 +133,22 @@ export function createMockSearchService(latencyMs = 300): SearchService {
       const found = PROPERTIES.find((p) => p.id === providerId);
       if (!found) throw new Error(`PROVIDER_NOT_FOUND: ${providerId}`);
       return structuredClone(roomsFor(found, criteria));
+    },
+    async getRoom(roomId) {
+      await sleep(latencyMs);
+      for (const p of PROPERTIES) {
+        const room = p.rooms.find((r) => r.roomId === roomId);
+        if (!room) continue;
+        return structuredClone({
+          ...room,
+          description: DETAILS[roomId]?.description ?? '',
+          branchAddress: ADDRESSES[p.id] ?? ADDRESSES[p.city],
+          providerName: p.name,
+          overallRating: p.rating === null ? null : Number(p.rating.toFixed(1)),
+          ratingCount: p.reviews,
+        });
+      }
+      throw new HttpError(404, { code: 'ROOM_NOT_FOUND', message: roomId, retryable: false });
     },
   };
 }
