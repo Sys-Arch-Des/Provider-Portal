@@ -10,9 +10,13 @@ import com.roomscanner.pp.room.RoomServiceTestSupport;
 import com.roomscanner.pp.room.fixture.TestRoomSetup.Result;
 import com.roomscanner.pp.room.fixture.TestRoomSetup.SetupException;
 import com.roomscanner.pp.room.fixture.TestRoomSetup.Stay;
+import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -46,9 +50,9 @@ class TestRoomSetupTest extends RoomServiceTestSupport {
 
         assertThat(result.branch().created()).isTrue();
         assertThat(result.rooms().values()).allMatch(room -> room.fixture().created());
-        assertThat(count("VN", "branch")).isEqualTo(1);
-        assertThat(count("VN", "room")).isEqualTo(2);
-        assertThat(count("US", "room")).isZero();
+        assertThat(count("US", "branch")).isEqualTo(1);
+        assertThat(count("US", "room")).isEqualTo(2);
+        assertThat(count("VN", "room")).isZero();
 
         JsonNode single = get(alice, "/api/v1/rooms/" + roomId(result, "single")).getBody();
         JsonNode multi = get(alice, "/api/v1/rooms/" + roomId(result, "multi")).getBody();
@@ -57,6 +61,9 @@ class TestRoomSetupTest extends RoomServiceTestSupport {
         for (JsonNode room : List.of(single, multi)) {
             assertThat(room.get("branchId").asText()).isEqualTo(result.branch().id().toString());
             assertThat(room.get("bookable").asBoolean()).isTrue();
+            // CP charges only USD (CP contract: M2 quotes are USD, no conversion).
+            assertThat(room.at("/pricePerNight/currency").asText()).isEqualTo("USD");
+            assertThat(room.at("/pricePerNight/amount").asLong()).isEqualTo(5_000);
             assertThat(room.get("availableFrom").isNull()).isTrue();
             assertThat(room.get("availableUntil").isNull()).isTrue();
             assertThat(room.get("description").asText()).startsWith("Test-only fixture (M2-49a)");
@@ -66,7 +73,7 @@ class TestRoomSetupTest extends RoomServiceTestSupport {
     @Test
     void aRepeatRunReusesTheIdsWithoutAddingRoomsOrInventory() throws Exception {
         Result first = setUp(alice);
-        int events = count("VN", "outbox_event");
+        int events = count("US", "outbox_event");
 
         Result second = setUp(alice);
 
@@ -75,11 +82,11 @@ class TestRoomSetupTest extends RoomServiceTestSupport {
                 assertThat(room.fixture().id()).isEqualTo(first.rooms().get(key).fixture().id()));
         assertThat(second.branch().created()).isFalse();
         assertThat(second.rooms().values()).noneMatch(room -> room.fixture().created());
-        assertThat(count("VN", "branch")).isEqualTo(1);
-        assertThat(count("VN", "room")).isEqualTo(2);
-        assertThat(shard("VN").queryForObject("SELECT sum(quantity) FROM room", Integer.class)).isEqualTo(4);
+        assertThat(count("US", "branch")).isEqualTo(1);
+        assertThat(count("US", "room")).isEqualTo(2);
+        assertThat(shard("US").queryForObject("SELECT sum(quantity) FROM room", Integer.class)).isEqualTo(4);
         // No new room.upserted, so Booking's room_snapshot and inventory stay as they were.
-        assertThat(count("VN", "outbox_event")).isEqualTo(events);
+        assertThat(count("US", "outbox_event")).isEqualTo(events);
         assertThat(second.stays()).isEqualTo(first.stays());
     }
 
@@ -123,7 +130,7 @@ class TestRoomSetupTest extends RoomServiceTestSupport {
         Result bobs = setUp(bob);
 
         assertThat(bobs.branch().id()).isNotEqualTo(alices.branch().id());
-        assertThat(count("VN", "room")).isEqualTo(4);
+        assertThat(count("US", "room")).isEqualTo(4);
     }
 
     @Test
@@ -140,10 +147,13 @@ class TestRoomSetupTest extends RoomServiceTestSupport {
     void writesOnlyToLoopbackOrANamedHost() throws Exception {
         TestRoomSetup.checkDisposable(URI.create("http://localhost:8080/"), Set.of());
         TestRoomSetup.checkDisposable(URI.create("http://127.0.0.1:8080/"), Set.of());
+        TestRoomSetup.checkDisposable(URI.create("http://127.10.20.255:8080/"), Set.of());
         TestRoomSetup.checkDisposable(URI.create("http://test-box:8080/"), Set.of("test-box"));
-        assertThatThrownBy(() -> TestRoomSetup.checkDisposable(
-                URI.create("http://localhost.example.com/"), Set.of()))
-                .isInstanceOf(SetupException.class);
+        for (String notLocal : List.of("http://localhost.example.com/", "http://127.rooms.invalid:8080/",
+                "http://127.0.0.1.example.com/", "http://127.0.0.256/")) {
+            assertThatThrownBy(() -> TestRoomSetup.checkDisposable(URI.create(notLocal), Set.of()))
+                    .as(notLocal).isInstanceOf(SetupException.class).hasMessageContaining("Refusing to write");
+        }
     }
 
     @Test
@@ -151,36 +161,72 @@ class TestRoomSetupTest extends RoomServiceTestSupport {
         Result result = TestRoomSetup.run(options(alice, "--dry-run"), new PrintStream(log));
 
         assertThat(result.branch().id()).isNull();
-        assertThat(count("VN", "branch")).isZero();
-        assertThat(count("VN", "room")).isZero();
+        assertThat(count("US", "branch")).isZero();
+        assertThat(count("US", "room")).isZero();
         assertThat(log.toString()).contains("MISSING  PP test fixtures (M2-49a)");
+    }
+
+    @Test
+    void aReplyThatIsNotAListFailsInsteadOfLookingLikeNoFixtures() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> {
+            byte[] page = "<html><body>Welcome</body></html>".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "text/html");
+            exchange.sendResponseHeaders(200, page.length);
+            exchange.getResponseBody().write(page);
+            exchange.close();
+        });
+        server.start();
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort();
+            assertThatThrownBy(() -> TestRoomSetup.run(TestRoomSetup.parse(new String[] {"--base-url", url,
+                    "--provider", alice.toString(), "--arrival", ARRIVAL.toString(), "--dry-run"}, Map.of(), TODAY),
+                    new PrintStream(log)))
+                    .isInstanceOf(SetupException.class)
+                    .hasMessageContaining("did not answer a JSON list")
+                    .satisfies(e -> assertThat(((SetupException) e).exitCode).isEqualTo(1));
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test
     void aRoomThatNoLongerMatchesIsReportedInsteadOfDuplicated() throws Exception {
         Result first = setUp(alice);
         // The Rooms API cannot edit a room, so change it in the shard as a manual change would.
-        shard("VN").update("UPDATE room SET quantity = 5 WHERE room_id = ?", first.rooms().get("multi").fixture().id());
+        shard("US").update("UPDATE room SET quantity = 5 WHERE room_id = ?", first.rooms().get("multi").fixture().id());
 
         assertThatThrownBy(() -> setUp(alice))
                 .isInstanceOf(SetupException.class)
                 .hasMessageContaining("quantity 5, expected 3")
+                .hasMessageContaining("another test provider account")
                 .satisfies(e -> assertThat(((SetupException) e).exitCode).isEqualTo(3));
-        assertThat(count("VN", "room")).isEqualTo(2);
+        assertThat(count("US", "room")).isEqualTo(2);
+    }
+
+    @Test
+    void aRoomInAnotherCurrencyIsReported() throws Exception {
+        Result first = setUp(alice);
+        shard("US").update("UPDATE room SET currency = 'VND' WHERE room_id = ?", first.rooms().get("single").fixture().id());
+
+        assertThatThrownBy(() -> setUp(alice))
+                .isInstanceOf(SetupException.class)
+                .hasMessageContaining("currency VND, expected USD")
+                .satisfies(e -> assertThat(((SetupException) e).exitCode).isEqualTo(3));
     }
 
     @Test
     void aRunCutShortAfterTheBranchFinishesWithoutASecondBranch() throws Exception {
         var branch = post(alice, "/api/v1/branches", Map.of("name", "PP test fixtures (M2-49a)",
-                "addressLine", "1 Test Street", "cityCode", "hcmc", "postcode", "700000"));
+                "addressLine", "1 Test Street", "cityCode", "new-york", "postcode", "10001"));
         assertThat(branch.getStatusCode()).isEqualTo(HttpStatus.CREATED);
 
         Result result = setUp(alice);
 
         assertThat(result.branch().id().toString()).isEqualTo(branch.getBody().get("branchId").asText());
         assertThat(result.branch().created()).isFalse();
-        assertThat(count("VN", "branch")).isEqualTo(1);
-        assertThat(count("VN", "room")).isEqualTo(2);
+        assertThat(count("US", "branch")).isEqualTo(1);
+        assertThat(count("US", "room")).isEqualTo(2);
     }
 
     @Test

@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * M2-49a (#156). Sets up the test rooms of the joint checkout (M2-48b, CP #62) through the existing Rooms API: one
@@ -42,9 +43,18 @@ public final class TestRoomSetup {
     static final ZoneId VIETNAM = ZoneId.of("Asia/Ho_Chi_Minh");
     static final String MARKER = "Test-only fixture (M2-49a). Not a real room: book it only in joint checkout tests.";
 
-    static final BranchSpec BRANCH = new BranchSpec("PP test fixtures (M2-49a)", "1 Test Street", "hcmc", "700000");
-    static final RoomSpec SINGLE = new RoomSpec("single", "M2-49a single unit (last-room race)", 1, 1_000_000L);
-    static final RoomSpec MULTI = new RoomSpec("multi", "M2-49a multi unit (direct checkout)", 3, 1_200_000L);
+    /** A US city, because CP charges only USD and does no conversion (CP contract: M2 quotes are USD). */
+    static final BranchSpec BRANCH = new BranchSpec("PP test fixtures (M2-49a)", "1 Test Street", "new-york", "10001");
+    static final String CURRENCY = "USD";
+    /** In cents: 5000 is USD 50.00, the price of the 26 Dec run. */
+    static final RoomSpec SINGLE = new RoomSpec("single", "M2-49a single unit (last-room race)", 1, 5_000L);
+    static final RoomSpec MULTI = new RoomSpec("multi", "M2-49a multi unit (direct checkout)", 3, 5_000L);
+
+    /** What to do when the fixtures differ: the Rooms API can neither edit nor archive a room or a branch yet. */
+    static final String WAY_OUT = "The Rooms API cannot edit or archive a room or a branch yet: run with another test"
+            + " provider account, which gets its own fixtures, or agree the change";
+
+    private static final Pattern LOOPBACK_IPV4 = Pattern.compile("127(\\.(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3}");
 
     /** Each case of CP #62 gets its own nights, so it starts with the room's whole quantity free. */
     static final List<StaySpec> STAYS = List.of(
@@ -169,6 +179,7 @@ public final class TestRoomSetup {
                                            [--out FILE] [--dry-run]
                   The provider comes from %s (an access token, sent to the Gateway) or from --provider.
                   Writes go only to localhost, or to a HOST named with --allow-host as a disposable test environment.
+                  The default arrival moves every week: pass --arrival for any run whose dates are shared with CP.
                 """.formatted(TOKEN_ENV);
     }
 
@@ -178,8 +189,9 @@ public final class TestRoomSetup {
     }
 
     static void checkDisposable(URI baseUrl, Set<String> allowedHosts) throws SetupException {
-        String host = baseUrl.getHost().toLowerCase(Locale.ROOT);
-        boolean loopback = host.equals("localhost") || host.startsWith("127.") || host.equals("[::1]");
+        // URI has no host for a name it cannot read, such as 127.0.0.256.
+        String host = String.valueOf(baseUrl.getHost()).toLowerCase(Locale.ROOT);
+        boolean loopback = host.equals("localhost") || LOOPBACK_IPV4.matcher(host).matches() || host.equals("[::1]");
         if (!loopback && !allowedHosts.contains(host)) {
             throw new SetupException(2, "Refusing to write to " + host + ". Pass --allow-host " + host
                     + " only if it is a disposable test environment, with a test provider account. "
@@ -206,7 +218,7 @@ public final class TestRoomSetup {
 
     private Fixture branch() throws SetupException {
         List<JsonNode> found = new ArrayList<>();
-        for (JsonNode branch : call("GET", "api/v1/branches", null, 200)) {
+        for (JsonNode branch : list("api/v1/branches")) {
             if (BRANCH.name().equals(branch.path("name").asText())
                     && BRANCH.cityCode().equals(branch.path("cityCode").asText())) {
                 found.add(branch);
@@ -214,7 +226,7 @@ public final class TestRoomSetup {
         }
         if (found.size() > 1) {
             throw new SetupException(3, found.size() + " branches are named \"" + BRANCH.name()
-                    + "\". Remove the extra ones by hand before running again");
+                    + "\". " + WAY_OUT);
         }
         if (found.size() == 1) {
             return reused(BRANCH.name(), found.get(0).path("branchId"));
@@ -234,22 +246,21 @@ public final class TestRoomSetup {
         }
         String path = "api/v1/branches/" + branchId + "/rooms";
         List<JsonNode> found = new ArrayList<>();
-        for (JsonNode room : call("GET", path, null, 200)) {
+        for (JsonNode room : list(path)) {
             if (spec.name().equals(room.path("name").asText())) {
                 found.add(room);
             }
         }
         if (found.size() > 1) {
             throw new SetupException(3, found.size() + " rooms are named \"" + spec.name()
-                    + "\". Archive the extra ones before running again");
+                    + "\". " + WAY_OUT);
         }
         if (found.size() == 1) {
             JsonNode room = found.get(0);
             List<String> drift = drift(room, spec);
             if (!drift.isEmpty()) {
                 throw new SetupException(3, "Room \"" + spec.name() + "\" " + room.path("roomId").asText()
-                        + " differs from the fixture (" + String.join(", ", drift) + "). The Rooms API cannot edit a room:"
-                        + " archive it and run again, or agree the change");
+                        + " differs from the fixture (" + String.join(", ", drift) + "). " + WAY_OUT);
             }
             return reused(spec.name(), room.path("roomId"));
         }
@@ -268,6 +279,10 @@ public final class TestRoomSetup {
         List<String> drift = new ArrayList<>();
         if (room.path("quantity").asInt() != spec.quantity()) {
             drift.add("quantity " + room.path("quantity").asInt() + ", expected " + spec.quantity());
+        }
+        String currency = room.at("/pricePerNight/currency").asText();
+        if (!CURRENCY.equals(currency)) {
+            drift.add("currency " + currency + ", expected " + CURRENCY);
         }
         if (!room.path("bookable").asBoolean()) {
             drift.add("not bookable");
@@ -296,6 +311,16 @@ public final class TestRoomSetup {
     private Fixture missing(String name) {
         log.println("MISSING  " + name + ": a real run would create it");
         return new Fixture(name, null, false);
+    }
+
+    /** A GET that must answer a JSON list, so a wrong URL (an HTML page, for example) is not read as "no fixtures". */
+    private JsonNode list(String path) throws SetupException {
+        JsonNode json = call("GET", path, null, 200);
+        if (!json.isArray()) {
+            throw new SetupException(1, "GET /" + path + " did not answer a JSON list. Check that --base-url is the"
+                    + " Gateway or the Room Service");
+        }
+        return json;
     }
 
     private JsonNode call(String method, String path, JsonNode body, int expected) throws SetupException {
