@@ -2,7 +2,10 @@ package com.roomscanner.pp.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -19,7 +22,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import javax.sql.DataSource;
 
@@ -140,18 +145,103 @@ class RedisEmailRoutingTest {
     }
 
     @Test
-    void aStaleMappingIsRejectedWithoutProbingTheOtherShardAndRecoversWhenItExpires() throws Exception {
+    void anOldRouteIsCorrectedFromTheDirectoryWithinTheSameSignIn() throws Exception {
         Account account = accounts.activeAccount(2);
+        save(account.email(), account.id() + "|shard-1");
+        PasswordEncoder compared = mock(PasswordEncoder.class, delegatesTo(passwords));
+        CredentialLookup signIn = lookup(redis, compared);
+        clearInvocations(compared);
+
+        assertThat(signIn.verify(account.email(), AccountFixtures.PASSWORD)).isEqualTo(authenticated(account, "shard-2"));
+        verify(shard1).getConnection();
+        verify(directory).getConnection();
+        verify(shard2).getConnection();
+        verify(compared).matches(eq(AccountFixtures.PASSWORD), anyString());
+        assertThat(redis.opsForValue().get(key(account.email()))).isEqualTo(account.id() + "|shard-2");
+        assertThat(redis.getExpire(key(account.email()))).isBetween(61L, 300L);
+    }
+
+    @Test
+    void aWrongPasswordOnAnOldRouteIsCountedOnTheCurrentShard() {
+        Account account = accounts.activeAccount(2);
+        save(account.email(), account.id() + "|shard-1");
+
+        assertThat(traced.verify(account.email(), "Wrong7!"))
+                .isEqualTo(new CredentialLookup.IncorrectPassword(new Route(account.id(), "shard-2")));
+    }
+
+    @Test
+    void aRejectionByTheCurrentShardDoesNotReachTheOtherShard() throws Exception {
+        Account account = accounts.activeAccount(1);
+        account.shard().update("UPDATE shard_account_guard SET mode = 'FENCED' WHERE account_id = ?", account.id());
         save(account.email(), account.id() + "|shard-1");
 
         assertThat(traced.verify(account.email(), AccountFixtures.PASSWORD))
                 .isEqualTo(CredentialLookup.Rejected.INSTANCE);
         verify(shard1).getConnection();
+        verify(directory).getConnection();
         verifyNoInteractions(shard2);
+    }
 
-        redis.delete(key(account.email())); // what the expiry does
-        assertThat(traced.verify(account.email(), AccountFixtures.PASSWORD))
-                .isEqualTo(authenticated(account, "shard-2"));
+    @Test
+    void aRejectedPhoneSignInReadsTheDirectoryOnce() throws Exception {
+        Account account = accounts.activeAccount(1);
+        account.shard().update("UPDATE shard_account_guard SET mode = 'FENCED' WHERE account_id = ?", account.id());
+
+        assertThat(traced.verify(account.phone(), AccountFixtures.PASSWORD))
+                .isEqualTo(CredentialLookup.Rejected.INSTANCE);
+        verify(directory).getConnection();
+    }
+
+    @Test
+    void anOldRouteIsCorrectedWithoutAskingRedisAgainAfterItFailed() throws Exception {
+        Account account = accounts.activeAccount(2);
+        var email = new LoginRouteResolver.Identifier(LoginRouteResolver.IdentifierType.EMAIL, account.email());
+        int closedPort;
+        try (var socket = new ServerSocket(0)) {
+            closedPort = socket.getLocalPort();
+        }
+        var connection = connect("127.0.0.1", closedPort, "");
+        try {
+            StringRedisTemplate watched = spy(new StringRedisTemplate(connection));
+            var routes = new RedisLoginRouteResolver(new DirectoryLoginRouteResolver(directorySource), watched,
+                    new AccountShardDataSources(shard1Source, shard2Source), clock);
+            routes.resolve(email);
+            assertThat(routes.resolveAfterRejection(email, new Route(account.id(), "shard-1")))
+                    .contains(new Route(account.id(), "shard-2"));
+            verify(watched).opsForValue();
+        } finally {
+            connection.destroy();
+        }
+    }
+
+    @Test
+    void signInsUseAWorkingRedisAtTheSameTime() throws Exception {
+        Account account = accounts.activeAccount(1);
+        save(account.email(), account.id() + "|shard-1");
+        StringRedisTemplate watched = spy(redis);
+        CredentialLookup signIn = lookup(watched);
+        signIn.verify(account.email(), AccountFixtures.PASSWORD);
+
+        var reading = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        doAnswer(call -> {
+            reading.countDown();
+            assertThat(release.await(30, TimeUnit.SECONDS)).isTrue();
+            return call.callRealMethod();
+        }).doCallRealMethod().when(watched).opsForValue();
+        try (var threads = Executors.newSingleThreadExecutor()) {
+            var held = threads.submit(() -> signIn.verify(account.email(), AccountFixtures.PASSWORD));
+            try {
+                assertThat(reading.await(30, TimeUnit.SECONDS)).isTrue();
+                assertThat(signIn.verify(account.email(), AccountFixtures.PASSWORD))
+                        .isEqualTo(authenticated(account, "shard-1"));
+            } finally {
+                release.countDown();
+            }
+            assertThat(held.get()).isEqualTo(authenticated(account, "shard-1"));
+        }
+        verifyNoInteractions(directory);
     }
 
     @Test
@@ -214,6 +304,8 @@ class RedisEmailRoutingTest {
         redis.hasKey("connect-first");
         StringRedisTemplate watched = spy(redis);
         CredentialLookup signIn = lookup(watched);
+        signIn.verify(accounts.activeAccount(1).email(), AccountFixtures.PASSWORD); // Redis worked before it froze.
+        clearInvocations(watched);
 
         DOCKER.pauseContainerCmd(REDIS.getContainerId()).exec();
         try {
@@ -329,9 +421,13 @@ class RedisEmailRoutingTest {
     }
 
     private CredentialLookup lookup(StringRedisTemplate store) {
+        return lookup(store, passwords);
+    }
+
+    private CredentialLookup lookup(StringRedisTemplate store, PasswordEncoder encoder) {
         var shards = new AccountShardDataSources(shard1, shard2);
         var routes = new RedisLoginRouteResolver(new DirectoryLoginRouteResolver(directory), store, shards, clock);
-        return new CredentialLookup(routes, shards, passwords);
+        return new CredentialLookup(routes, shards, encoder);
     }
 
     private static void redisCli(String... command) throws Exception {

@@ -25,7 +25,7 @@ import org.springframework.stereotype.Component;
 @Primary
 @Component
 final class RedisLoginRouteResolver implements LoginRouteResolver {
-    /** The longest time a changed email or shard can keep an old route. */
+    /** The longest time an old route can stay after the email or the shard of an account changes. */
     static final Duration ROUTE_LIFETIME = Duration.ofMinutes(5);
 
     /** How long sign-ins skip Redis after it fails, before one of them tries it again. */
@@ -77,6 +77,16 @@ final class RedisLoginRouteResolver implements LoginRouteResolver {
         route = directory.resolve(identifier);
         route.ifPresent(found -> save(key, found));
         return route;
+    }
+
+    /** A saved route can name the shard that an account has left. The directory always names the current one. */
+    @Override
+    public Optional<Route> resolveAfterRejection(Identifier identifier, Route rejected) {
+        if (identifier.type() != IdentifierType.EMAIL) return Optional.empty();
+
+        Optional<Route> current = directory.resolve(identifier).filter(route -> !route.equals(rejected));
+        if (answering) current.ifPresent(route -> save(EMAIL + identifier.value(), route));
+        return current;
     }
 
     private void save(String key, Route route) {
