@@ -1,8 +1,11 @@
 package com.roomscanner.pp.account;
 
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,6 +18,9 @@ import org.springframework.stereotype.Component;
 /**
  * Finds the shard for an email in Redis and falls back to the directory. A route only says where to look:
  * the shard still checks that the account owns the email, so a wrong or old route cannot sign anyone in.
+ *
+ * <p>Until Redis has answered, and after it fails, one sign-in at a time tries it and the others read the directory.
+ * The Redis client opens its connection under a lock, so without this they would wait for a silent Redis one by one.
  */
 @Primary
 @Component
@@ -22,31 +28,47 @@ final class RedisLoginRouteResolver implements LoginRouteResolver {
     /** The longest time a changed email or shard can keep an old route. */
     static final Duration ROUTE_LIFETIME = Duration.ofMinutes(5);
 
+    /** How long sign-ins skip Redis after it fails, before one of them tries it again. */
+    static final Duration RETRY_AFTER = Duration.ofSeconds(5);
+
     private static final Logger log = LoggerFactory.getLogger(RedisLoginRouteResolver.class);
     private static final String EMAIL = "pp:route:email:";
 
     private final DirectoryLoginRouteResolver directory;
     private final StringRedisTemplate redis;
     private final AccountShardDataSources shards;
+    private final Clock clock;
+    private final AtomicBoolean trying = new AtomicBoolean();
+    private volatile boolean answering;
+    private volatile Instant retryAt = Instant.MIN;
 
     RedisLoginRouteResolver(DirectoryLoginRouteResolver directory,
-                            @Qualifier("routingRedis") StringRedisTemplate redis, AccountShardDataSources shards) {
+                            @Qualifier("routingRedis") StringRedisTemplate redis, AccountShardDataSources shards,
+                            Clock clock) {
         this.directory = directory;
         this.redis = redis;
         this.shards = shards;
+        this.clock = clock;
     }
 
     @Override
     public Optional<Route> resolve(Identifier identifier) {
         if (identifier.type() != IdentifierType.EMAIL) return directory.resolve(identifier);
 
+        boolean trial = !answering;
+        if (trial && (clock.instant().isBefore(retryAt) || !trying.compareAndSet(false, true))) {
+            return directory.resolve(identifier);
+        }
         String key = EMAIL + identifier.value();
         String saved;
         try {
             saved = redis.opsForValue().get(key);
+            answering = true;
         } catch (DataAccessException failure) {
-            logUnavailable(failure);
+            stopUsingRedis(failure);
             return directory.resolve(identifier); // Without a second wait to save the route.
+        } finally {
+            if (trial) trying.set(false);
         }
 
         Optional<Route> route = parse(saved);
@@ -61,7 +83,7 @@ final class RedisLoginRouteResolver implements LoginRouteResolver {
         try {
             redis.opsForValue().set(key, route.accountId() + "|" + route.destinationRef(), ROUTE_LIFETIME);
         } catch (DataAccessException failure) {
-            logUnavailable(failure);
+            stopUsingRedis(failure);
         }
     }
 
@@ -76,7 +98,9 @@ final class RedisLoginRouteResolver implements LoginRouteResolver {
         }
     }
 
-    private static void logUnavailable(DataAccessException failure) {
+    private void stopUsingRedis(DataAccessException failure) {
+        retryAt = clock.instant().plus(RETRY_AFTER);
+        answering = false;
         // The type only. The message is not needed and the email must stay out of the log.
         log.warn("Email routing cache is unavailable ({}). Using the directory", failure.getClass().getSimpleName());
     }

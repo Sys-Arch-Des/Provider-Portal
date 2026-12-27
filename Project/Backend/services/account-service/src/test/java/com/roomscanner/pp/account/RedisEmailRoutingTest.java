@@ -4,31 +4,46 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.net.InetAddress;
 import java.net.ServerSocket;
+import java.nio.channels.SocketChannel;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
 
 import javax.sql.DataSource;
 
+import com.github.dockerjava.api.DockerClient;
 import com.roomscanner.pp.account.AccountFixtures.Account;
 import com.roomscanner.pp.account.LoginRouteResolver.Route;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -38,8 +53,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = "eureka.client.enabled=false")
 @Import(AccountFixtures.class)
 @Testcontainers
+@ExtendWith(OutputCaptureExtension.class)
 class RedisEmailRoutingTest {
     private static final String REDIS_PASSWORD = "routing-test";
+    private static final DockerClient DOCKER = DockerClientFactory.lazyClient();
 
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine")
@@ -60,6 +77,7 @@ class RedisEmailRoutingTest {
     private DataSource shard1;
     private DataSource shard2;
     private CredentialLookup traced;
+    private final MutableClock clock = new MutableClock(Instant.parse("2026-12-27T00:00:00Z"));
 
     @DynamicPropertySource
     static void stores(DynamicPropertyRegistry registry) {
@@ -169,21 +187,127 @@ class RedisEmailRoutingTest {
         try (var socket = new ServerSocket(0)) {
             closedPort = socket.getLocalPort();
         }
-        assertSignInWorksWithRedisAt(closedPort);
+        assertSignInWorksWithRedis("127.0.0.1", closedPort, "");
+    }
+
+    @Test
+    void signInUsesTheDirectoryWhenRedisRefusesThePassword() {
+        assertSignInWorksWithRedis(REDIS.getHost(), REDIS.getMappedPort(6379), "not-the-password");
+    }
+
+    @Test
+    void signInUsesTheDirectoryWhenRedisRefusesToSaveTheRoute() throws Exception {
+        Account account = accounts.activeAccount(1);
+        redisCli("CONFIG", "SET", "maxmemory", "1"); // Reads still work. A write gets an out-of-memory error.
+        try {
+            assertThat(traced.verify(account.email(), AccountFixtures.PASSWORD))
+                    .isEqualTo(authenticated(account, "shard-1"));
+        } finally {
+            redisCli("CONFIG", "SET", "maxmemory", "0");
+        }
+        assertThat(redis.hasKey(key(account.email()))).isFalse();
+    }
+
+    @Test
+    void aFrozenRedisIsWaitedForOnceAndSkippedUntilItIsTriedAgain(CapturedOutput log) {
+        Account account = accounts.activeAccount(2);
+        redis.hasKey("connect-first");
+        StringRedisTemplate watched = spy(redis);
+        CredentialLookup signIn = lookup(watched);
+
+        DOCKER.pauseContainerCmd(REDIS.getContainerId()).exec();
+        try {
+            for (int i = 0; i < 3; i++) {
+                assertThat(signIn.verify(account.email(), AccountFixtures.PASSWORD))
+                        .isEqualTo(authenticated(account, "shard-2"));
+            }
+        } finally {
+            DOCKER.unpauseContainerCmd(REDIS.getContainerId()).exec();
+        }
+        verify(watched).opsForValue(); // One read, and no attempt to save the route.
+        assertThat(log).contains("Email routing cache is unavailable").doesNotContain(account.email());
+
+        clock.advance(RedisLoginRouteResolver.RETRY_AFTER);
+        assertThat(signIn.verify(account.email(), AccountFixtures.PASSWORD))
+                .isEqualTo(authenticated(account, "shard-2"));
+        assertThat(redis.hasKey(key(account.email()))).isTrue();
+    }
+
+    @Test
+    void aRedisThatStopsAfterConnectingIsNotWaitedFor() {
+        Account account = accounts.activeAccount(2);
+        var email = new LoginRouteResolver.Identifier(LoginRouteResolver.IdentifierType.EMAIL, account.email());
+        try (var stopping = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379)) {
+            stopping.start();
+            var connection = connect(stopping.getHost(), stopping.getMappedPort(6379), "");
+            try {
+                var routes = new RedisLoginRouteResolver(new DirectoryLoginRouteResolver(directorySource),
+                        new StringRedisTemplate(connection), new AccountShardDataSources(shard1Source, shard2Source), clock);
+                assertThat(routes.resolve(email)).contains(new Route(account.id(), "shard-2"));
+                stopping.stop();
+
+                long started = System.nanoTime();
+                for (int i = 0; i < 20; i++) {
+                    clock.advance(RedisLoginRouteResolver.RETRY_AFTER); // Every call tries Redis again.
+                    assertThat(routes.resolve(email)).contains(new Route(account.id(), "shard-2"));
+                }
+                // Waiting out the 500 ms timeout each time would take 10 s.
+                assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
+            } finally {
+                connection.destroy();
+            }
+        }
     }
 
     @Test
     void signInUsesTheDirectorySoonWhenRedisDoesNotAnswer() throws Exception {
         try (var silent = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
-            assertSignInWorksWithRedisAt(silent.getLocalPort());
+            assertSignInWorksWithRedis("127.0.0.1", silent.getLocalPort(), "");
         }
     }
 
-    private void assertSignInWorksWithRedisAt(int port) {
+    @Test
+    void signInsAtTheSameTimeDoNotQueueForARedisThatDoesNotAnswer() throws Exception {
         Account account = accounts.activeAccount(2);
-        var connection = new EmailRoutingConfiguration().routingRedisConnection("127.0.0.1", port, "");
-        connection.afterPropertiesSet();
-        connection.start();
+        var email = new LoginRouteResolver.Identifier(LoginRouteResolver.IdentifierType.EMAIL, account.email());
+        try (var silent = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+             var threads = Executors.newFixedThreadPool(20)) {
+            var connection = connect("127.0.0.1", silent.getLocalPort(), "");
+            try {
+                var routes = new RedisLoginRouteResolver(new DirectoryLoginRouteResolver(directorySource),
+                        new StringRedisTemplate(connection), new AccountShardDataSources(shard1Source, shard2Source), clock);
+                long started = System.nanoTime();
+                Callable<Optional<Route>> signIn = () -> routes.resolve(email);
+                var found = threads.invokeAll(Collections.nCopies(20, signIn));
+                for (var route : found) assertThat(route.get()).contains(new Route(account.id(), "shard-2"));
+                // One after another, 20 waits of 500 ms would take 10 s.
+                assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
+            } finally {
+                connection.destroy();
+            }
+        }
+    }
+
+    @Test
+    void signInUsesTheDirectorySoonWhenTheRedisHostSwallowsConnections() throws Exception {
+        // A stopped container or a dropped network refuses nothing. A full backlog behaves the same way.
+        var waiting = new ArrayList<SocketChannel>();
+        try (var full = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            for (int i = 0; i < 5; i++) {
+                SocketChannel channel = SocketChannel.open();
+                waiting.add(channel);
+                channel.configureBlocking(false);
+                channel.connect(full.getLocalSocketAddress());
+            }
+            assertSignInWorksWithRedis("127.0.0.1", full.getLocalPort(), "");
+        } finally {
+            for (SocketChannel channel : waiting) channel.close();
+        }
+    }
+
+    private void assertSignInWorksWithRedis(String host, int port, String password) {
+        Account account = accounts.activeAccount(2);
+        LettuceConnectionFactory connection = connect(host, port, password);
         try {
             CredentialLookup withoutRedis = lookup(new StringRedisTemplate(connection));
             long started = System.nanoTime();
@@ -197,10 +321,23 @@ class RedisEmailRoutingTest {
         }
     }
 
+    private static LettuceConnectionFactory connect(String host, int port, String password) {
+        var connection = new EmailRoutingConfiguration().routingRedisConnection(host, port, password);
+        connection.afterPropertiesSet();
+        connection.start();
+        return connection;
+    }
+
     private CredentialLookup lookup(StringRedisTemplate store) {
         var shards = new AccountShardDataSources(shard1, shard2);
-        var routes = new RedisLoginRouteResolver(new DirectoryLoginRouteResolver(directory), store, shards);
+        var routes = new RedisLoginRouteResolver(new DirectoryLoginRouteResolver(directory), store, shards, clock);
         return new CredentialLookup(routes, shards, passwords);
+    }
+
+    private static void redisCli(String... command) throws Exception {
+        var arguments = new ArrayList<>(List.of("redis-cli", "--no-auth-warning", "-a", REDIS_PASSWORD));
+        arguments.addAll(List.of(command));
+        assertThat(REDIS.execInContainer(arguments.toArray(String[]::new)).getStdout()).contains("OK");
     }
 
     private void save(String email, String value) {
