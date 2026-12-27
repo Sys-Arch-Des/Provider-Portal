@@ -266,9 +266,16 @@ class LoginCircuitTest {
         assertThat(first.received).hasSize(1);
     }
 
+    /** Reads the whole sign-in first. Closing earlier would break the connection, which counts as no answer. */
     private static void answerOnce(ServerSocket server, String answer) {
         try (var connection = server.accept()) {
-            connection.getInputStream().read();
+            var in = connection.getInputStream();
+            var request = new StringBuilder();
+            while (request.indexOf(CREDENTIALS) < 0) {
+                int next = in.read();
+                assertThat(next).as("the sign-in ended early").isNotNegative();
+                request.append((char) next);
+            }
             connection.getOutputStream().write(answer.getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
