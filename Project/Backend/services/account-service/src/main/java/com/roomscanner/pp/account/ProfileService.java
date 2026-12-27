@@ -132,8 +132,7 @@ final class ProfileService {
             if (move != null) mover.rollBack(move);
             throw e;
         } finally {
-            // Also after a failure: the shard row was locked, so whatever it holds now is final for this request.
-            // After a move the account's shard is the new one.
+            // Also after a failure. After a move the account's shard is the new one.
             if (reserved) settlePhoneOrLeaveForRecovery(accountId, changeId, phone, destination);
         }
     }
@@ -152,9 +151,10 @@ final class ProfileService {
 
     private void settlePhoneOrLeaveForRecovery(UUID accountId, UUID changeId, String phone, String before) {
         try {
+            // A subquery and not a join: after waiting for the lock, a join would still compare with the old shard.
             String destination = directory.query("""
-                    SELECT s.destination_ref FROM account_placement p JOIN shard s ON s.shard_id = p.shard_id
-                     WHERE p.account_id = ?
+                    SELECT (SELECT s.destination_ref FROM shard s WHERE s.shard_id = p.shard_id) AS destination_ref
+                      FROM account_placement p WHERE p.account_id = ? FOR SHARE
                     """, (rs, row) -> rs.getString("destination_ref"), accountId).stream().findFirst().orElse(before);
             settlePhone(destination, accountId, changeId, phone);
         } catch (DataAccessException | TransactionException e) {
@@ -165,9 +165,13 @@ final class ProfileService {
     /**
      * Finishes the reservation if the shard holds the reserved number, and releases it otherwise. The number a
      * replayed or refused request reserved is never made current, so an old number cannot come back.
+     *
+     * <p>A commit can outlast the time this service waits for it, and is then saved after the request has failed. It
+     * holds its row lock until then, so {@code FOR SHARE} waits for the final answer. If that takes too long, the
+     * reservation stays for {@link #recoverPhoneChanges()}.
      */
     private void settlePhone(String destination, UUID accountId, UUID changeId, String phone) {
-        String saved = shard(destination).query("SELECT phone FROM provider_account WHERE account_id = ?",
+        String saved = shard(destination).query("SELECT phone FROM provider_account WHERE account_id = ? FOR SHARE",
                 (rs, row) -> rs.getString("phone"), accountId).stream().findFirst().orElse(null);
         if (phone.equals(saved)) {
             directoryTx.executeWithoutResult(status -> finishPhone(accountId, changeId, phone));
