@@ -34,17 +34,40 @@ interface BranchName {
   cityName: string;
 }
 
+/** How long the list waits for the property names before it shows the bookings without them. */
+export const PROPERTY_NAME_WAIT_MS = 1000;
+
 export function createHttpBookingService(http: HttpClient): BookingService {
   const path = (bookingId: string, action = '') => `/api/v1/bookings/${encodeURIComponent(bookingId)}${action}`;
 
-  // The Booking Service does not store the property's name yet (#284), so it sends `branchAddress: null`. The room service
-  // knows it. When that call fails, the bookings still show, with "Your property" (bookingText.propertyName).
-  const propertyNames = (signal?: AbortSignal) =>
-    http
-      .get<BranchName[]>('/api/v1/branches', { signal })
-      .then((branches) => new Map(branches.map((b) => [b.branchId, `${b.name}, ${b.cityName}`])))
-      .catch(() => new Map<string, string>());
-  const named = <B extends BookingListItem>(booking: B, names: Map<string, string>): B =>
+  // The Booking Service does not store the property's name yet (#284), so it sends `branchAddress: null`. The room
+  // service knows it. The list waits for it at most PROPERTY_NAME_WAIT_MS: a slow or failed call shows the bookings with
+  // the names that loaded last time, or "Your property" (propertyName in bookingList.ts). The booking page does not
+  // show the property, so it does not ask.
+  const knownNames = new Map<string, string>();
+  const propertyNames = async (signal?: AbortSignal): Promise<ReadonlyMap<string, string>> => {
+    const ctrl = new AbortController();
+    const stop = () => ctrl.abort();
+    signal?.addEventListener('abort', stop);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((resolve) => {
+      timer = setTimeout(() => {
+        stop();
+        resolve(null);
+      }, PROPERTY_NAME_WAIT_MS);
+    });
+    try {
+      const branches = await Promise.race([http.get<BranchName[]>('/api/v1/branches', { signal: ctrl.signal }), late]);
+      for (const b of branches ?? []) knownNames.set(b.branchId, `${b.name}, ${b.cityName}`);
+    } catch {
+      // The names are optional: the bookings show without the new ones.
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', stop);
+    }
+    return knownNames;
+  };
+  const named = (booking: BookingListItem, names: ReadonlyMap<string, string>): BookingListItem =>
     booking.branchAddress ? booking : { ...booking, branchAddress: names.get(booking.branchId) ?? null };
 
   return {
@@ -52,10 +75,7 @@ export function createHttpBookingService(http: HttpClient): BookingService {
       const [bookings, names] = await Promise.all([http.get<BookingListItem[]>('/api/v1/bookings', { signal }), propertyNames(signal)]);
       return bookings.map((b) => named(b, names));
     },
-    getBooking: async (bookingId, signal) => {
-      const [booking, names] = await Promise.all([http.get<BookingDetail>(path(bookingId), { signal }), propertyNames(signal)]);
-      return named(booking, names);
-    },
+    getBooking: (bookingId, signal) => http.get<BookingDetail>(path(bookingId), { signal }),
     approve: (bookingId) => http.post<BookingChange>(path(bookingId, '/approve')),
     cancel: (bookingId, message) => http.post<BookingChange>(path(bookingId, '/cancel'), { body: { reason: message } }),
     archive: (bookingId) => http.post<BookingChange>(path(bookingId, '/archive')),

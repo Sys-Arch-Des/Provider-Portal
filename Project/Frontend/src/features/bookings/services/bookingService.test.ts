@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HttpClient, HttpError } from '../../../services/http/httpClient';
-import { createHttpBookingService } from './bookingService';
+import { createHttpBookingService, PROPERTY_NAME_WAIT_MS } from './bookingService';
 
 const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 
 /** Answers by path, so the bookings and the properties can come in any order. */
-function setUp(answers: Record<string, () => Response>) {
+function setUp(answers: Record<string, () => Response | Promise<Response>>) {
   const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (url) => {
     const respond = answers[String(url)];
     if (!respond) throw new Error(`Unexpected request ${String(url)}`);
@@ -58,6 +58,33 @@ describe('http booking service', () => {
     expect(await service.listBookings()).toEqual([ROW]);
   });
 
+  it('shows the bookings after at most a second when the room service does not answer', async () => {
+    const { service } = setUp({
+      '/api/v1/bookings': () => answer(200, [ROW]),
+      '/api/v1/branches': () => new Promise<Response>(() => {}), // never answers
+    });
+
+    const start = Date.now();
+    const list = await service.listBookings();
+
+    expect(Date.now() - start).toBeLessThan(PROPERTY_NAME_WAIT_MS + 500);
+    expect(list).toEqual([ROW]);
+  });
+
+  it('keeps the names that loaded when a later call for them fails, so a property does not lose its name', async () => {
+    let branchesUp = true;
+    const { service } = setUp({
+      '/api/v1/bookings': () => answer(200, [ROW]),
+      '/api/v1/branches': () =>
+        branchesUp ? answer(200, BRANCHES) : answer(503, { error: { code: 'TEMPORARILY_UNAVAILABLE', message: 'x', retryable: true } }),
+    });
+    expect((await service.listBookings())[0].branchAddress).toBe('Riverside, Da Nang');
+
+    branchesUp = false;
+
+    expect((await service.listBookings())[0].branchAddress).toBe('Riverside, Da Nang');
+  });
+
   it('fails when the bookings cannot be read, so the page shows its error instead of an empty list', async () => {
     const { service } = setUp({
       '/api/v1/bookings': () => answer(503, { error: { code: 'TEMPORARILY_UNAVAILABLE', message: 'x', retryable: true } }),
@@ -68,14 +95,12 @@ describe('http booking service', () => {
     expect((error as HttpError).code).toBe('TEMPORARILY_UNAVAILABLE');
   });
 
-  it('reads one booking by its id, with the property name', async () => {
+  it('reads one booking by its id, without asking for the property names it does not show', async () => {
     const detail = { ...ROW, bookingId: 'a/b', moneyReturn: null };
-    const { fetchMock, service } = setUp({
-      '/api/v1/bookings/a%2Fb': () => answer(200, detail),
-      '/api/v1/branches': () => answer(200, BRANCHES),
-    });
+    const { fetchMock, service } = setUp({ '/api/v1/bookings/a%2Fb': () => answer(200, detail) });
 
-    await expect(service.getBooking('a/b')).resolves.toEqual({ ...detail, branchAddress: 'Riverside, Da Nang' });
+    await expect(service.getBooking('a/b')).resolves.toEqual(detail);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(call(fetchMock, '/api/v1/bookings/a%2Fb')?.method).toBe('GET');
   });
 

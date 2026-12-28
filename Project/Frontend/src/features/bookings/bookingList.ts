@@ -8,6 +8,8 @@ export interface PropertyOption {
   branchId: string;
   /** The property's name as the list shows it, for example "Riverside, Da Nang". */
   name: string;
+  /** False when no name is known and `name` is "Your property". */
+  named: boolean;
 }
 
 /** The property's name, or "Your property" when neither the Booking Service nor the room service gave one. */
@@ -19,9 +21,18 @@ export function propertyName(booking: Pick<BookingListItem, 'branchAddress'>) {
 export function propertiesOf(items: readonly BookingListItem[]): PropertyOption[] {
   const seen = new Map<string, PropertyOption>();
   for (const b of items) {
-    if (!seen.has(b.branchId)) seen.set(b.branchId, { branchId: b.branchId, name: propertyName(b) });
+    if (!seen.has(b.branchId)) seen.set(b.branchId, { branchId: b.branchId, name: propertyName(b), named: !!b.branchAddress?.trim() });
   }
   return [...seen.values()];
+}
+
+/**
+ * The properties the filter offers. None when two or more have no name: they would all read "Your property" and the
+ * provider could not tell them apart. The list then shows all properties.
+ */
+export function filterableProperties(items: readonly BookingListItem[]): PropertyOption[] {
+  const properties = propertiesOf(items);
+  return properties.filter((p) => !p.named).length > 1 ? [] : properties;
 }
 
 /** The bookings of one property, or of all of them. */

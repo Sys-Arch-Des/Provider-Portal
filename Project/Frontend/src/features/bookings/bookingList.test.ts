@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_PROPERTIES, countByTab, propertiesOf, visibleBookings, withChange } from './bookingList';
+import { ALL_PROPERTIES, countByTab, filterableProperties, propertiesOf, visibleBookings, withChange } from './bookingList';
 import { createMockBookingService } from './services/bookingService.mock';
 import { tabOf, type BookingListItem } from './types';
 
@@ -29,6 +29,16 @@ describe('propertiesOf', () => {
       'Old Town, Hoi An',
       'District 1, Ho Chi Minh City',
     ]);
+  });
+
+  it('offers no filter when two properties have no name, so the provider is never shown two "Your property"', async () => {
+    const [first] = await bookings;
+    const riverside = { ...first, branchId: 'b-1', branchAddress: 'Riverside, Da Nang' };
+    const unnamed1 = { ...first, branchId: 'b-2', branchAddress: null };
+    const unnamed2 = { ...first, branchId: 'b-3', branchAddress: null };
+
+    expect(filterableProperties([riverside, unnamed1]).map((p) => p.name)).toEqual(['Riverside, Da Nang', 'Your property']);
+    expect(filterableProperties([riverside, unnamed1, unnamed2])).toEqual([]);
   });
 
   it('says "Your property" for a property without a name', async () => {

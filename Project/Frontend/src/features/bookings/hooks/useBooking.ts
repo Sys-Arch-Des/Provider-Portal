@@ -14,7 +14,8 @@ export type BookingState =
   | { status: 'not-found' }
   | { status: 'error' };
 
-const isNotFound = (e: unknown) => e instanceof HttpError && e.status === 404;
+/** 404, or 400 for an address whose id is not a booking id (for example /bookings/foo): trying again can't find it either. */
+const isNotFound = (e: unknown) => e instanceof HttpError && (e.status === 404 || (e.status === 400 && e.code === 'VALIDATION_ERROR'));
 
 export interface UseBooking {
   state: BookingState;

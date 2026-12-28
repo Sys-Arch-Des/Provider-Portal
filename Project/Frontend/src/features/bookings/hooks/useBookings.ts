@@ -2,7 +2,7 @@
 // tab counts, the properties to choose from, and the rows of the open tab.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { bookingFilterStore, useBookingFilter, type BookingFilterStore } from '../../../stores/bookingFilterStore';
-import { ALL_PROPERTIES, countByTab, inProperty, propertiesOf, visibleBookings, withChange, type PropertyOption } from '../bookingList';
+import { ALL_PROPERTIES, countByTab, filterableProperties, inProperty, visibleBookings, withChange, type PropertyOption } from '../bookingList';
 import { useBookingService } from '../services/BookingServiceContext';
 import type { BookingChange } from '../services/bookingService';
 import type { BookingListItem, BookingTab } from '../types';
@@ -14,6 +14,7 @@ export type BookingsState =
   | { status: 'error' }
   | {
       status: 'ready';
+      /** The properties the filter offers; empty hides the filter. */
       properties: PropertyOption[];
       /** The open property: a branch id, or all properties. */
       branchId: string;
@@ -73,8 +74,8 @@ export function useBookings(store: BookingFilterStore = bookingFilterStore): Use
 
   const state = useMemo<BookingsState>(() => {
     if (load.status !== 'ready') return load;
-    const properties = propertiesOf(load.items);
-    // A property that is no longer in the data (for example after a reload) falls back to all properties.
+    const properties = filterableProperties(load.items);
+    // A property that is no longer in the data or in the filter (for example after a reload) falls back to all properties.
     const open = properties.some((p) => p.branchId === branchId) ? branchId : ALL_PROPERTIES;
     return {
       status: 'ready',
