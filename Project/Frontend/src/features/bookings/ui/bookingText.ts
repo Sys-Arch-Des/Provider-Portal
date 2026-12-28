@@ -113,6 +113,13 @@ export function cancelDialog(booking: BookingListItem): ConfirmOptions {
   };
 }
 
+/** The Booking Service refused: a booking can be cancelled or declined only before its check-in day. Trying again can't help. */
+const NOT_CANCELLABLE: ToastInput = {
+  message: 'This booking can’t be cancelled any more, because the check-in day has started.',
+  tone: 'danger',
+  durationMs: 0,
+};
+
 /** The message after Cancel booking. One that says the booking changed, or that we can't tell, stays until it is closed. */
 export function cancelToast(booking: BookingListItem, outcome: ActionOutcome): ToastInput {
   const name = booking.customerName?.trim() || 'the guest';
@@ -121,6 +128,7 @@ export function cancelToast(booking: BookingListItem, outcome: ActionOutcome): T
     case 'done':
       return { message: `Booking cancelled. ${Name} gets ${formatMoney(booking.totalAmount)} back.`, tone: 'ok' };
     case 'failed':
+      if (outcome.reason === 'not-cancellable') return NOT_CANCELLABLE;
       return { message: `We couldn’t cancel the stay of ${name}. Please try again.`, tone: 'danger' };
     case 'unknown':
       return { message: `We can’t tell if the stay of ${name} was cancelled. Reload the page to check.`, tone: 'danger', durationMs: 0 };
@@ -155,6 +163,7 @@ export function outcomeToast(action: 'confirm' | 'decline', booking: BookingList
     if (outcome.reason === 'payment-not-received') {
       return { message: `The payment from ${name} hasn’t arrived yet, so this booking can’t be confirmed.`, tone: 'danger' };
     }
+    if (outcome.reason === 'not-cancellable') return NOT_CANCELLABLE;
     return { message: `We couldn’t ${action} the request from ${name}. Please try again.`, tone: 'danger' };
   }
   if (outcome.kind === 'unknown') {

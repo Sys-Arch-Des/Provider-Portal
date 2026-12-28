@@ -12,8 +12,11 @@ export type ActionOutcome =
   | { kind: 'done' }
   /** The booking had already changed. `booking` is how it is now, or null when it is not in the list any more. */
   | { kind: 'changed'; booking: BookingListItem | null }
-  /** The booking is still as it was, so the provider can try again. */
-  | { kind: 'failed'; reason: 'payment-not-received' | 'other' }
+  /**
+   * The booking is still as it was. `other` can be tried again; the two others cannot: the payment has not arrived, or
+   * the check-in day has started, so the booking can no longer be cancelled.
+   */
+  | { kind: 'failed'; reason: FailReason }
   /** The bookings could not be read either: the action may or may not have worked. */
   | { kind: 'unknown' };
 
@@ -23,6 +26,14 @@ export interface UseBookingActionsOptions {
   /** Reads the bookings again; null when that fails too. */
   refresh: () => Promise<BookingListItem[] | null>;
 }
+
+export type FailReason = 'payment-not-received' | 'not-cancellable' | 'other';
+
+/** Refusals that say why, so trying again would get the same answer. */
+const REFUSALS: ReadonlyMap<string, FailReason> = new Map([
+  ['PAYMENT_NOT_RECEIVED', 'payment-not-received'],
+  ['BOOKING_NOT_CANCELLABLE', 'not-cancellable'],
+]);
 
 const hasStatus = (status: BookingStatus) => (b: BookingListItem) => b.bookingStatus === status;
 
@@ -42,10 +53,10 @@ export function useBookingActions({ apply, refresh }: UseBookingActionsOptions) 
         apply(await call());
         return { kind: 'done' };
       } catch (e) {
-        const code = e instanceof HttpError ? e.code : null;
-        const reason = code === 'PAYMENT_NOT_RECEIVED' ? 'payment-not-received' : 'other';
+        const code = e instanceof HttpError ? e.code : undefined;
+        const reason: FailReason = (code && REFUSALS.get(code)) || 'other';
         const items = await refresh();
-        if (!items) return reason === 'payment-not-received' ? { kind: 'failed', reason } : { kind: 'unknown' };
+        if (!items) return reason !== 'other' ? { kind: 'failed', reason } : { kind: 'unknown' };
         const now = items.find((b) => b.bookingId === id) ?? null;
         if (now && isDone(now)) return { kind: 'done' };
         if (now?.bookingStatus === booking.bookingStatus) return { kind: 'failed', reason };

@@ -27,16 +27,58 @@ export interface BookingService {
   unarchive(bookingId: string): Promise<BookingChange>;
 }
 
+/** The part of GET /api/v1/branches (room-service) that names a property. */
+interface BranchName {
+  branchId: string;
+  name: string;
+  cityName: string;
+}
+
+/** How long the list waits for the property names before it shows the bookings without them. */
+export const PROPERTY_NAME_WAIT_MS = 1000;
+
 export function createHttpBookingService(http: HttpClient): BookingService {
-  // The Booking Service has no list, no detail, no provider cancel and no archive yet (Sprint 3). Failing here shows the page's error
-  // state instead of an empty list that would look like "no bookings".
-  const missing = (what: string) => () => Promise.reject(new Error(`The bookings API has no ${what} yet`));
+  const path = (bookingId: string, action = '') => `/api/v1/bookings/${encodeURIComponent(bookingId)}${action}`;
+
+  // The Booking Service does not store the property's name yet (#284), so it sends `branchAddress: null`. The room
+  // service knows it. The list waits for it at most PROPERTY_NAME_WAIT_MS: a slow or failed call shows the bookings with
+  // the names that loaded last time, or "Your property" (propertyName in bookingList.ts). The booking page does not
+  // show the property, so it does not ask.
+  const knownNames = new Map<string, string>();
+  const propertyNames = async (signal?: AbortSignal): Promise<ReadonlyMap<string, string>> => {
+    const ctrl = new AbortController();
+    const stop = () => ctrl.abort();
+    signal?.addEventListener('abort', stop);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((resolve) => {
+      timer = setTimeout(() => {
+        stop();
+        resolve(null);
+      }, PROPERTY_NAME_WAIT_MS);
+    });
+    try {
+      const branches = await Promise.race([http.get<BranchName[]>('/api/v1/branches', { signal: ctrl.signal }), late]);
+      for (const b of branches ?? []) knownNames.set(b.branchId, `${b.name}, ${b.cityName}`);
+    } catch {
+      // The names are optional: the bookings show without the new ones.
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', stop);
+    }
+    return knownNames;
+  };
+  const named = (booking: BookingListItem, names: ReadonlyMap<string, string>): BookingListItem =>
+    booking.branchAddress ? booking : { ...booking, branchAddress: names.get(booking.branchId) ?? null };
+
   return {
-    listBookings: missing('list'),
-    getBooking: missing('detail'),
-    approve: (bookingId) => http.post<BookingChange>(`/api/v1/bookings/${encodeURIComponent(bookingId)}/approve`),
-    cancel: missing('cancel'),
-    archive: missing('archive'),
-    unarchive: missing('unarchive'),
+    listBookings: async (signal) => {
+      const [bookings, names] = await Promise.all([http.get<BookingListItem[]>('/api/v1/bookings', { signal }), propertyNames(signal)]);
+      return bookings.map((b) => named(b, names));
+    },
+    getBooking: (bookingId, signal) => http.get<BookingDetail>(path(bookingId), { signal }),
+    approve: (bookingId) => http.post<BookingChange>(path(bookingId, '/approve')),
+    cancel: (bookingId, message) => http.post<BookingChange>(path(bookingId, '/cancel'), { body: { reason: message } }),
+    archive: (bookingId) => http.post<BookingChange>(path(bookingId, '/archive')),
+    unarchive: (bookingId) => http.post<BookingChange>(path(bookingId, '/unarchive')),
   };
 }
