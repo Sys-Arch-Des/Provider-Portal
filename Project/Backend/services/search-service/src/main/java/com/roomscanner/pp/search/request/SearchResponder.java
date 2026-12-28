@@ -4,6 +4,8 @@ import java.time.LocalDate;
 import java.util.UUID;
 import java.util.function.Function;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.OptBoolean;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.roomscanner.pp.common.error.ErrorCode;
 import com.roomscanner.pp.messaging.EnvelopeCodec;
@@ -27,16 +29,26 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Component;
 
-/** Answers CP's searches (contract §3): providers (PP-01), a provider's rooms (PP-02) and one room (PP-03). */
+/**
+ * Answers CP's searches (contract §3): providers (PP-01), a provider's rooms (PP-02) and one room (PP-03). Also tells the
+ * Event Service the best providers of an event's city (PP-07a, contract §5).
+ */
 @Component
 class SearchResponder {
 
     private static final Logger log = LoggerFactory.getLogger(SearchResponder.class);
 
+    private static final int TOP_PROVIDERS = 2;
+
     private record RoomsPayload(String providerId, SearchPayload criteria) {
     }
 
     private record RoomPayload(String roomId, LocalDate checkIn, LocalDate checkOut) {
+    }
+
+    /** @param date the day the event starts in its city. A UTC time is refused: its day can be another one. */
+    private record TopProvidersPayload(String country, String city,
+            @JsonFormat(lenient = OptBoolean.FALSE) LocalDate date) {
     }
 
     private final SearchService search;
@@ -49,6 +61,7 @@ class SearchResponder {
         responder.on(KafkaOperations.PP_01_SEARCH_PROVIDERS, answer(this::findProviders), searchPool);
         responder.on(KafkaOperations.PP_02_LIST_ROOMS, answer(this::findRooms), searchPool);
         responder.on(KafkaOperations.PP_03_GET_ROOM, answer(this::findRoom), searchPool);
+        responder.on(SearchOperations.TOP_PROVIDERS, answer(this::findTopProviders), searchPool);
     }
 
     private ProviderPage findProviders(JsonNode payload) {
@@ -69,6 +82,17 @@ class SearchResponder {
         RoomPayload request = codec.convert(payload, RoomPayload.class);
         var stay = new Stay(request.checkIn(), request.checkOut());
         return search.findRoom(id("roomId", request.roomId()), stay);
+    }
+
+    /** Without a filter or keyword, a search already returns the best rated first and then goes by provider ID. */
+    private TopProviders findTopProviders(JsonNode payload) {
+        TopProvidersPayload request = codec.convert(payload, TopProvidersPayload.class);
+        if (request.country() == null || request.city() == null || request.date() == null) {
+            throw new IllegalArgumentException("country, city and date are required");
+        }
+        var oneNightForOneGuest = new SearchPayload(request.country(), request.city(), request.date(),
+                request.date().plusDays(1), 1, 0, 1, null, null, null, null, null, TOP_PROVIDERS);
+        return TopProviders.of(search.findProviders(oneNightForOneGuest.toCriteria(), null, TOP_PROVIDERS).items());
     }
 
     /** CP treats our IDs as opaque text. One that is not a UUID is no ID of ours, so it becomes one nobody has. */

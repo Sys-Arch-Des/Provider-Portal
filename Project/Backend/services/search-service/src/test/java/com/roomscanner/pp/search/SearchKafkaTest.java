@@ -177,6 +177,22 @@ class SearchKafkaTest extends SearchDatabasesTestSupport {
         assertThat(detail.payload().at("/data/roomId").textValue()).isEqualTo(room.toString());
     }
 
+    @Test
+    void theEventServiceGetsTheTopProvidersOfACity() {
+        UUID room = UUID.randomUUID();
+        publish(event(room, 1));
+        awaitListing("VN", room);
+        router.forCountry("VN").update("UPDATE search_listing SET provider_name = 'Lotus', provider_category = 'HOTEL'");
+
+        send("pp.search.request", "c-3", codec.encode(MessageEnvelope.request("provider.top.request", "c-3",
+                Map.of("country", "VN", "city", "hcmc", "date", "2027-01-10"))));
+
+        var answer = codec.decode(reply("pp.search.response").value());
+        assertThat(answer.type()).isEqualTo("provider.top.response");
+        assertThat(answer.correlationId()).isEqualTo("c-3");
+        assertThat(answer.payload().at("/data/providers/0/name").textValue()).isEqualTo("Lotus");
+    }
+
     /** Open connections are closed, because they would keep the old setting. */
     private static void changeUnitedStates(String setting) {
         asAdmin("ALTER DATABASE search_us " + setting);
