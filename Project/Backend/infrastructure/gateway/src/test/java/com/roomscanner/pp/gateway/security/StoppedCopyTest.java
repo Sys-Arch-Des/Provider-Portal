@@ -5,8 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
-import java.net.Socket;
 import java.net.URI;
+import java.nio.channels.SocketChannel;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,6 +43,9 @@ class StoppedCopyTest {
     private final StubService room = new StubService();
     private final TestRestTemplate rest;
 
+    @Autowired
+    private SimpleReactiveDiscoveryProperties discovery;
+
     /** The JDK client, because the default Apache one waits for Retry-After and sends a refused request again. */
     StoppedCopyTest(@Autowired TestRestTemplate rest) {
         this.rest = rest;
@@ -52,11 +55,15 @@ class StoppedCopyTest {
     }
 
     @BeforeEach
-    void registerTheCopies(@Autowired SimpleReactiveDiscoveryProperties discovery) {
-        discovery.setInstances(Map.of("account-service", List.of(instance(stopped), instance(running)),
-                "room-service", List.of(instance(room))));
+    void registerTheCopies() {
+        register(instance(stopped));
         stopped.answer(200, VALID_SESSION);
         running.answer(200, VALID_SESSION);
+    }
+
+    private void register(DefaultServiceInstance firstCopy) {
+        discovery.setInstances(Map.of("account-service", List.of(firstCopy, instance(running)),
+                "room-service", List.of(instance(room))));
     }
 
     @AfterEach
@@ -92,8 +99,8 @@ class StoppedCopyTest {
     /** Checking a session changes nothing, so a copy that breaks off can be passed over as well. */
     @Test
     void aSessionCheckThatBreaksOffGoesToTheOtherCopy() throws Exception {
-        stopped.stop();
-        try (var breaksOff = new ServerSocket(stopped.port(), 50, InetAddress.getByName("127.0.0.1"))) {
+        try (var breaksOff = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))) {
+            register(copyAt(breaksOff));
             closesEveryConnection(breaksOff);
 
             assertThat(statusesOf(4, HttpMethod.GET, "/api/v1/branches", null)).containsOnly(HttpStatus.OK);
@@ -103,8 +110,8 @@ class StoppedCopyTest {
     /** The first copy may have used up the refresh token already. */
     @Test
     void aRefreshThatBreaksOffIsNotSentToTheOtherCopy() throws Exception {
-        stopped.stop();
-        try (var breaksOff = new ServerSocket(stopped.port(), 50, InetAddress.getByName("127.0.0.1"))) {
+        try (var breaksOff = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))) {
+            register(copyAt(breaksOff));
             closesEveryConnection(breaksOff);
 
             assertThat(statusesOf(4, HttpMethod.POST, "/api/v1/auth/refresh", "{}")).filteredOn(HttpStatus.OK::equals)
@@ -116,10 +123,15 @@ class StoppedCopyTest {
     /** A killed container accepts nothing and refuses nothing, so connecting to it has to end early. */
     @Test
     void aCopyThatSwallowsConnectionsLeavesTimeForTheOtherOne() throws Exception {
-        stopped.stop();
-        try (var swallows = new ServerSocket(stopped.port(), 1, InetAddress.getByName("127.0.0.1"));
-             var one = new Socket("127.0.0.1", stopped.port()); var two = new Socket("127.0.0.1", stopped.port())) {
-            // nobody accepts these two, so the queue is full and further connections wait
+        try (var swallows = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
+             var one = SocketChannel.open(); var two = SocketChannel.open()) {
+            // Nobody accepts these two, so the queue is full and further connections wait. On macOS the second one
+            // already waits, so neither may block the test.
+            for (var waiting : List.of(one, two)) {
+                waiting.configureBlocking(false);
+                waiting.connect(swallows.getLocalSocketAddress());
+            }
+            register(copyAt(swallows));
             assertThat(statusesOf(4, HttpMethod.GET, "/api/v1/branches", null)).containsOnly(HttpStatus.OK);
         }
         assertThat(running.received()).hasSize(4);
@@ -163,6 +175,11 @@ class StoppedCopyTest {
         var headers = new HttpHeaders();
         headers.set("Authorization", "Bearer good-token");
         return rest.exchange(path, method, new HttpEntity<>(body, headers), String.class);
+    }
+
+    private static DefaultServiceInstance copyAt(ServerSocket server) {
+        return new DefaultServiceInstance("127.0.0.1:" + server.getLocalPort(), "account-service", "127.0.0.1",
+                server.getLocalPort(), false);
     }
 
     private static DefaultServiceInstance instance(StubService stub) {
