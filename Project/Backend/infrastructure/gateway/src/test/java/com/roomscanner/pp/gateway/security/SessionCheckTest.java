@@ -82,6 +82,14 @@ class SessionCheckTest {
                 assertThat(request.headers().getAll("X-Provider-Id")).containsExactly(ACCOUNT_ID));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"bearer good-token", "BEARER good-token"})
+    void theBearerSchemeIsAcceptedInAnyCase(String authorization) {
+        assertThat(get("/api/v1/branches", authorization).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        assertThat(room.received()).hasSize(1);
+    }
+
     @Test
     void aSpoofedProviderIdIsReplacedByTheVerifiedOne() {
         get("/api/v1/branches", "Bearer good-token", "X-Provider-Id", SPOOFED_ID);
@@ -167,6 +175,21 @@ class SessionCheckTest {
         assertThat(account.received()).isEmpty();
     }
 
+    /** The longest real address of each route: a rule that covers only the first part would answer 404 here. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "/api/v1/branches/{id}/rooms/archived", "/api/v1/rooms/{id}/images/{id}", "/api/v1/rooms/archived/{id}",
+            "/api/v1/bookings/{id}/approve", "/api/v1/bookings/{id}/cancel",
+            "/api/v1/ratings/summary", "/api/v1/ratings/reviews",
+            "/api/v1/discounts/packages/{id}/start", "/api/v1/discounts/rooms/{id}/package",
+            "/api/v1/search/providers/{id}/rooms", "/api/v1/search/rooms/{id}",
+            "/api/v1/events/{id}/any", "/api/v1/pms/any/{id}"}) // these two have no endpoints yet
+    void theFullAddressOfEachServiceIsRoutedAndNeedsAToken(String path) throws Exception {
+        assertInvalidSession(get(path.replace("{id}", ACCOUNT_ID), null));
+
+        assertThat(account.received()).isEmpty();
+    }
+
     /** Only reading a stored logo is public, because an img tag cannot send a token. */
     @ParameterizedTest
     @ValueSource(strings = {"PUT", "POST", "DELETE"})
@@ -180,6 +203,7 @@ class SessionCheckTest {
     @ParameterizedTest
     @ValueSource(strings = {"/api/account/register", "/api/account/activate", "/api/account/resend-activation",
             "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/auth/google/start",
+            "/api/v1/auth/google/callback", "/api/v1/auth/google/session", "/api/v1/auth/google/registration",
             "/api/v1/reference/countries", LOGO})
     void publicRoutesNeedNoTokenAndCarryNoProvider(String path) {
         var response = get(path, null, "X-Provider-Id", SPOOFED_ID);

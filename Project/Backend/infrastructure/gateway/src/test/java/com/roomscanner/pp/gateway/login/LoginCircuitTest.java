@@ -360,6 +360,24 @@ class LoginCircuitTest {
         assertThat(second.received).hasSize(1);
     }
 
+    /** The copy may have been waiting for Google when it broke off, so this must not stop password sign-in. */
+    @Test
+    void aBrokenGoogleRequestOpensNoCircuit() throws Exception {
+        first.stop();
+        second.stop(); // every request ends at the first copy
+        try (var breaksOff = new ServerSocket(first.port, 1, InetAddress.getByName("127.0.0.1"))) {
+            for (int i = 0; i < 3; i++) {
+                var received = CompletableFuture.runAsync(() -> answerOnce(breaksOff, ""));
+                assertUnavailable(google("POST /session"));
+                assertThat(received).succeedsWithin(Duration.ofSeconds(5));
+            }
+        }
+        first.start();
+
+        assertThat(signIn().getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(first.received).hasSize(1);
+    }
+
     /** A killed container swallows connections, so trying it first would cost each Google request 2 seconds. */
     @Test
     void googleTriesACopyWithAnOpenCircuitLast() {

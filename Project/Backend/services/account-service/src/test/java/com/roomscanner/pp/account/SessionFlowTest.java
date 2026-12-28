@@ -3,7 +3,6 @@ package com.roomscanner.pp.account;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -296,6 +295,25 @@ class SessionFlowTest {
         assertThat(refresh(refreshing.refresh()).getStatusCode()).isEqualTo(HttpStatus.OK);
     }
 
+    /** Not 503: a missing session is final, so the web app must ask for a new sign-in and not try again. */
+    @Test
+    void aSessionThatIsNoLongerStoredIsRefused() {
+        Account account = accounts.activeAccount(1);
+        Tokens tokens = signIn(account);
+        account.shard().update("DELETE FROM app_session WHERE account_id = ?", account.id());
+
+        assertInvalidSession(session(tokens.access()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Bearer", "bearer", "BEARER"})
+    void theBearerSchemeIsAcceptedInAnyCase(String scheme) {
+        String token = signIn(accounts.activeAccount(1)).access();
+
+        assertThat(sessionWith(scheme + " " + token).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertInvalidSession(sessionWith(scheme + token));
+    }
+
     @Test
     void malformedAndSwappedTokensAreRejected() {
         Tokens tokens = signIn(accounts.activeAccount(1));
@@ -422,8 +440,12 @@ class SessionFlowTest {
     }
 
     private ResponseEntity<JsonNode> session(String accessToken) {
+        return sessionWith("Bearer " + accessToken);
+    }
+
+    private ResponseEntity<JsonNode> sessionWith(String authorization) {
         var headers = new HttpHeaders();
-        headers.setBearerAuth(accessToken);
+        headers.set(HttpHeaders.AUTHORIZATION, authorization);
         return rest.exchange("/api/v1/auth/session", HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
     }
 
