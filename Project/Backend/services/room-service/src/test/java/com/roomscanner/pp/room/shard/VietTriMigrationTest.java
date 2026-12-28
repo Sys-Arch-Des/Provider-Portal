@@ -51,7 +51,7 @@ class VietTriMigrationTest {
                 VALUES (?, ?, ?, 'Deluxe Double', 'River view', 'DOUBLE_BED', 2, 5, 1200000, 'VND', true, 1,
                     now(), now())""", room, branch, provider);
 
-        assertThat(flyway(dataSource).load().migrate().migrationsExecuted).isOne();
+        assertThat(flyway(dataSource).target("4").load().migrate().migrationsExecuted).isOne();
 
         assertThat(jdbc.queryForMap(
                 "SELECT country_code, name, timezone, currency FROM service_city WHERE city_code = 'viet-tri'"))
@@ -63,7 +63,7 @@ class VietTriMigrationTest {
                 .isEqualTo("hcmc");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM room WHERE room_id = ?", Integer.class, room)).isOne();
         // Running Flyway again changes nothing.
-        assertThat(flyway(dataSource).load().migrate().migrationsExecuted).isZero();
+        assertThat(flyway(dataSource).target("4").load().migrate().migrationsExecuted).isZero();
     }
 
     private static String cities(JdbcTemplate jdbc) {

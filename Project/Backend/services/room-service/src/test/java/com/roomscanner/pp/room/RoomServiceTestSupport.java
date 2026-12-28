@@ -35,7 +35,9 @@ import org.testcontainers.kafka.KafkaContainer;
 @Import(InMemoryImageStorage.Config.class)
 public abstract class RoomServiceTestSupport {
 
-    protected static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
+    protected static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine")
+            // Spring keeps the context of every test class with its own mocks, each with three connection pools.
+            .withCommand("postgres", "-c", "fsync=off", "-c", "max_connections=300");
     protected static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.1.1");
 
     static {
@@ -75,7 +77,7 @@ public abstract class RoomServiceTestSupport {
     void emptyTables() {
         directory().execute("TRUNCATE room_route, branch_route");
         for (String country : List.of("VN", "US")) {
-            shard(country).execute("TRUNCATE outbox_event, room_archive, room_amenity, room_image, room, branch, provider_snapshot");
+            shard(country).execute("TRUNCATE outbox_event, room_archive_request, room_archive, room_amenity, room_image, room, branch, provider_snapshot");
         }
     }
 
