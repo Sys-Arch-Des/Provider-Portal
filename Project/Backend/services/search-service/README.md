@@ -52,6 +52,19 @@ The same searches as above, through the Gateway, so a provider sees what custome
 
 Errors have the codes of the Kafka replies: `400 VALIDATION_ERROR`, `404 PROVIDER_NOT_FOUND` or `ROOM_NOT_FOUND`, `503 TEMPORARILY_UNAVAILABLE`.
 
+## Best providers of a city, for the Event Service (PP-07a)
+
+An internal request, not used by CP. The names are in `SearchOperations`.
+
+| | Topic | Type | Payload |
+|---|---|---|---|
+| Request | `pp.search.top.request` | `provider.top.request` | `{ country, city, date }`: codes as in PP-01; `date` is the day the event starts **in the city's time zone** (`2027-01-10`) |
+| Reply | `pp.search.top.response` | `provider.top.response` | `{ providers }`: 0 to 2 of `{ providerId, name, category, logoUrl, pricePerNight, overallRating }` |
+
+- It is a PP-01 search for one guest and one night, so a provider needs a free room that night. The best rating comes first, unrated ones last, equal ratings by provider ID.
+- No match, or a country without a search database, is an empty list. A UTC time instead of a date is a `VALIDATION_ERROR`, because its day can be another one than in the city.
+- **Off by default** (`SEARCH_TOP_PROVIDERS_ENABLED`). Turn it on for Machine 4 only after both topics exist there and `pp` has Read and Write on them (`Project/Infra/scripts/check-machine4.sh`). All requests share one consumer, and Kafka stops it for a topic it may not read: PP-01, PP-02 and PP-03 would stop too. While it is off, the Event Service gets no reply.
+
 ## Which rooms match (contract §3.1)
 
 A room matches if it has enough free rooms on every night, and the rooms together have space for the guests. A night without a row in `search_availability` has every room free. A night outside the sale window, or a room that is not bookable, has none.
