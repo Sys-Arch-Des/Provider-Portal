@@ -5,7 +5,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -36,23 +38,29 @@ class DatabaseOutageApiTest {
 
     private final UUID provider = UUID.randomUUID();
 
+    /** In its own thread, so a missing timeout fails the test instead of hanging the build. */
     @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void aDatabaseThatHangsGetsARetryable503WithinThreeSecondsAndTheServiceRecovers() throws Exception {
         assertThat(packages().getStatus()).isEqualTo(200);
 
         var docker = postgres.getDockerClient();
         docker.pauseContainerCmd(postgres.getContainerId()).exec();
         try {
-            long start = System.nanoTime();
-            MockHttpServletResponse answer = packages();
-            Duration took = Duration.ofNanos(System.nanoTime() - start);
+            // The first request still gets a pooled connection, so it tests the socketTimeout. The second one finds no
+            // working connection and tests the pool's connection-timeout (#314 review): without it, it takes 30 s.
+            for (String request : new String[] {"first", "second"}) {
+                long start = System.nanoTime();
+                MockHttpServletResponse answer = packages();
+                Duration took = Duration.ofNanos(System.nanoTime() - start);
 
-            assertThat(answer.getStatus()).isEqualTo(503);
-            assertThat(answer.getHeader("Retry-After")).isEqualTo("5");
-            assertThat(answer.getContentAsString())
-                    .contains("\"code\":\"TEMPORARILY_UNAVAILABLE\"")
-                    .contains("\"retryable\":true");
-            assertThat(took).isLessThan(Duration.ofSeconds(3)); // Hikari's default would be 30 s
+                assertThat(answer.getStatus()).as(request).isEqualTo(503);
+                assertThat(answer.getHeader("Retry-After")).as(request).isEqualTo("5");
+                assertThat(answer.getContentAsString()).as(request)
+                        .contains("\"code\":\"TEMPORARILY_UNAVAILABLE\"")
+                        .contains("\"retryable\":true");
+                assertThat(took).as(request).isLessThan(Duration.ofSeconds(3)); // Hikari's default would be 30 s
+            }
         } finally {
             docker.unpauseContainerCmd(postgres.getContainerId()).exec();
         }

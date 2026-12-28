@@ -68,8 +68,8 @@ public class ApiExceptionHandler {
     }
 
     /**
-     * PostgreSQL refused a row lock (for example it broke a deadlock). No lock timeout is set, so a request normally
-     * waits for the other one to finish; this is the rare case where it can't. The caller can try again.
+     * PostgreSQL refused a row lock (for example it broke a deadlock). The caller can try again. A request waiting for
+     * a lock held by another one stops after the 2 s socketTimeout and gets the 503 of a database outage instead (#313).
      */
     @ExceptionHandler(PessimisticLockingFailureException.class)
     ResponseEntity<ErrorResponse> busy(PessimisticLockingFailureException e) {

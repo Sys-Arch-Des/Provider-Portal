@@ -41,7 +41,9 @@ Reached through the Gateway on `/api/v1/discounts/**`. Every request needs the `
 
 Every error, including Spring's own (unknown path, wrong method) and unexpected ones, uses the contract's shape: `{ "error": { "code", "message", "retryable" } }` (PP contract v0.6 §1).
 
-**Database outage (#313, from #308 point 19).** The waits are short, so the answer comes within 3 s instead of a `500` after Hikari's default 30 s: 1 s to get a connection from the pool (`spring.datasource.hikari.connection-timeout`), 1 s to open a new one (`connectTimeout`) and 2 s for any answer (`socketTimeout`). An outage is recognised as for room events (`DatabaseOutage`). The 2 s also ends a wait for a row lock that another request holds, with the same `503`; the edits in this service hold their locks only for a few statements. `DatabaseOutageApiTest` pauses the database container and checks the `503` and the recovery.
+**Database outage (#313, from #308 point 19).** The waits are short, so the answer comes within 3 s instead of a `500` after Hikari's default 30 s: 1 s to get a connection from the pool (`spring.datasource.hikari.connection-timeout`), 1 s to open a new one (`connectTimeout`) and 2 s for any answer (`socketTimeout`). An outage is recognised as for room events (`DatabaseOutage`). The 2 s also ends a wait for a row lock that another request holds, with the same `503`; the edits in this service hold their locks only for a few statements. Flyway uses its own connection (`spring.flyway.url`), so a migration is not cut off after 2 s. `DatabaseOutageApiTest` pauses the database container and checks the `503` twice, the second time when the pool has no working connection left, and the recovery.
+
+**After a `503` on a write** (create, edit, start, end, assign), the change may have been saved: PostgreSQL can finish a commit after the service stopped waiting. Read the list again before repeating it; a create repeated blindly can make a second package.
 
 ## Rules
 

@@ -21,6 +21,11 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+    # Its own connection, not the Hikari pool: a migration may run longer than the pool's 2 s socketTimeout, and a
+    # cut-off migration would stop the service from starting (#314 review). Same database and account as the pool.
+    url: ${DISCOUNT_DB_URL:jdbc:postgresql://localhost:5432/discount}
+    user: ${DISCOUNT_DB_USER:discount}
+    password: ${DISCOUNT_DB_PASSWORD:}
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
 
