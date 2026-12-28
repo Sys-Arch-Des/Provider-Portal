@@ -2,6 +2,7 @@ package com.roomscanner.pp.room.web;
 
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.roomscanner.pp.common.error.ErrorCode;
+import com.roomscanner.pp.room.archive.BookingCheckUnavailableException;
 import com.roomscanner.pp.room.image.ImageProcessingBusyException;
 import com.roomscanner.pp.room.image.ImageStorageException;
 import com.roomscanner.pp.room.web.ErrorResponse.FieldError;
@@ -94,6 +95,15 @@ class ApiExceptionHandler {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .header(HttpHeaders.RETRY_AFTER, "5")
                 .body(ErrorResponse.of(ErrorCode.TEMPORARILY_UNAVAILABLE.name(), "Try again later", true));
+    }
+
+    /** Without Booking Service's answer a room is never archived. */
+    @ExceptionHandler(BookingCheckUnavailableException.class)
+    ResponseEntity<ErrorResponse> bookingsUnknown(BookingCheckUnavailableException e) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, "5")
+                .body(ErrorResponse.of(ErrorCode.TEMPORARILY_UNAVAILABLE.name(),
+                        "The room's bookings can't be checked right now, so it was not archived", true));
     }
 
     /** Every image-processing slot is taken: protects the service's memory. */
