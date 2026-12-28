@@ -19,8 +19,8 @@ class RoomEventErrorHandling {
 
     /**
      * What happens to a room event that fails: while a database is down, it is tried again until it works. Any other
-     * failure (an unknown country, a refused value, a bug) is set aside in room_event_failure, so it does not block
-     * the events after it.
+     * failure (an unknown country, a room that changed country, a refused value, a bug) is set aside in
+     * room_event_failure, so it does not block the events after it.
      */
     @Bean
     DefaultErrorHandler roomEventErrorHandler(SearchDatabases databases,

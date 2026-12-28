@@ -133,7 +133,7 @@ final class RegistrationController {
         return id;
     }
 
-    private static UUID uuid(String value) {
+    static UUID uuid(String value) {
         if (value == null || value.length() != 36) return null;
         try {
             UUID id = UUID.fromString(value);

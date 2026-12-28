@@ -104,6 +104,20 @@ class RoomEventsTest extends RoomServiceTestSupport {
     }
 
     @Test
+    void aRoomInVietTriIsPublishedWithItsCity() {
+        String room = createRoom(createBranch(alice, "viet-tri"));
+
+        relays.runOnce();
+
+        MessageEnvelope<JsonNode> message = codec.decode(recordsFor(List.of(room)).getFirst().value());
+        assertThat(message.type()).isEqualTo("room.upserted");
+        assertThat(message.payload().get("cityCode").asText()).isEqualTo("viet-tri");
+        assertThat(message.payload().get("countryCode").asText()).isEqualTo("VN");
+        assertThat(message.payload().get("timezone").asText()).isEqualTo("Asia/Ho_Chi_Minh");
+        assertThat(message.payload().at("/pricePerNight/currency").asText()).isEqualTo("VND");
+    }
+
+    @Test
     void eventsStayInTheOutboxWhileKafkaIsDown() {
         createRoom(createBranch(alice, "hcmc"));
         OutboxRelayScheduler brokenKafka = new OutboxRelayScheduler(databases.shards().values().stream()

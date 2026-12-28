@@ -14,10 +14,11 @@ export type ProviderSearchState =
 
 type Result = { status: 'error' } | { status: 'ready'; items: ProviderSummary[]; nextCursor: string | null; more: 'idle' | 'loading' | 'error' };
 
-/** Adds a page under the rows already shown. A provider that moved between pages is not shown twice. */
+/** Adds a page under the rows already shown. A provider that comes twice, in one page or in two, is shown once. */
 function append(items: ProviderSummary[], page: ProviderSummary[]) {
-  const shown = new Set(items.map((p) => p.providerId));
-  return [...items, ...page.filter((p) => !shown.has(p.providerId))];
+  const byId = new Map(items.map((p) => [p.providerId, p]));
+  for (const p of page) if (!byId.has(p.providerId)) byId.set(p.providerId, p);
+  return [...byId.values()];
 }
 
 export function useProviderSearch(criteria: SearchCriteria | null) {

@@ -64,7 +64,9 @@ class RoomListingProjectorTest extends SearchDatabasesTestSupport {
     @Test
     void aRoomNeverChangesCountry() {
         projector.apply(room(ROOM, "VN", "Garden", "ACTIVE", 1));
-        projector.apply(room(ROOM, "US", "Broadway", "ACTIVE", 2));
+
+        assertThatThrownBy(() -> projector.apply(room(ROOM, "US", "Broadway", "ACTIVE", 2)))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("stored in VN");
 
         assertThat(roomNames(vietnam)).containsExactly("Garden");
         assertThat(roomNames(ROUTER.forCountry("US"))).isEmpty();

@@ -35,9 +35,9 @@ class RoomListingProjector {
             return;
         }
         if (stored != null && !stored.country().equals(room.countryCode())) {
-            log.warn("Ignored room {} version {}: it is stored in {} and a room never changes country",
-                    room.roomId(), room.sourceVersion(), stored.country());
-            return;
+            // The error handler sets the event aside in room_event_failure.
+            throw new IllegalStateException("Room " + room.roomId() + " is stored in " + stored.country()
+                    + " and cannot move to " + room.countryCode());
         }
         if (room.active()) {
             upsertListing(country, room);

@@ -26,7 +26,7 @@ A database that is down at start, or a country in the directory that this instan
 - **A room with a status other than `ACTIVE` leaves search.**
 - **A missing field:** the event is logged and dropped. Only the address and the sale window dates may be missing.
 - **A database is down:** the event is tried again without a limit, waiting 1 s to 30 s (`search.room-events.retry.*`). Later events of that partition wait, also those of other countries.
-- **Any other failure** (unknown country, refused value): the event is kept in `room_event_failure` and the next one goes on. After the cause is fixed, send its `payload` to `pp.room.events` again with the same key, then delete the row.
+- **Any other failure** (unknown country, a room that changed country, refused value): the event is kept in `room_event_failure` and the next one goes on. After the cause is fixed, send its `payload` to `pp.room.events` again with the same key, then delete the row.
 
 ## Requests from the Customer Portal (contract §3)
 

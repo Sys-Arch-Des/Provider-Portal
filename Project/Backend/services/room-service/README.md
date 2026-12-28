@@ -31,7 +31,7 @@ Through the Gateway. Every request needs `X-Provider-Id` (a UUID, set by the Gat
 | `DELETE /api/v1/rooms/{roomId}/images/{imageId}` | | `200` with the room. The images after it move up |
 | `GET /api/v1/branches/{branchId}/rooms/archived` | | The branch's archived rooms, most recently archived first: `roomId, branchId, name, roomType, pricePerNight, archivedAt` |
 | `GET /api/v1/rooms/archived/{roomId}` | | One archived room, read-only: `{ room, archivedAt, reason }`. `room` is `room_archive.snapshot`: the room as `GET /api/v1/rooms/{roomId}` showed it when it was archived |
-| `GET /api/v1/cities` | | The cities a branch can be in: `cityCode, name, countryCode, currency`, by country and name. No `X-Provider-Id` needed |
+| `GET /api/v1/cities` | | The cities a branch can be in: `cityCode, name, countryCode, currency`, by country and name. The service itself needs no `X-Provider-Id`, but the Gateway asks for a signed-in caller |
 
 | Status | When |
 |---|---|
@@ -78,6 +78,8 @@ For consumers:
 
 The API tests keep images in memory (`InMemoryImageStorage`); `MinioImageStorage` was checked by a local run against a real MinIO container.
 
+The joint checkout's test rooms (M2-49a) are set up through this API by `TestRoomSetup` in the test sources, run with `Project/Infra/scripts/setup-test-rooms.sh`. See `Project/Infra/scripts/test-rooms.md`.
+
 | Variable | Default |
 |---|---|
 | `ROOM_DIRECTORY_URL` | `jdbc:postgresql://localhost:5432/room_directory` |
@@ -93,12 +95,12 @@ Discovery refuses clients without its login, so the `EUREKA_URL` default can't r
 
 ### Try it through the Gateway
 
-The Gateway removes any `X-Provider-Id` a client sends, and Compose runs it without the `dev` profile, so every call gets `401`. To try the API before login exists, replace it with a dev Gateway that treats every request as one test provider. From `Project/Infra`, with `.env` filled in:
+The Gateway removes any `X-Provider-Id` a client sends, and Compose checks tokens by default, so a call without an access token gets `401`. To try the API without signing in, replace it with a dev Gateway that treats every request as one test provider. From `Project/Infra`, with `.env` filled in:
 
 ```bash
 docker compose up -d --build --wait room-service gateway
 docker compose stop gateway
-docker compose run --rm --service-ports -e SPRING_PROFILES_ACTIVE=dev \
+docker compose run --rm --service-ports -e SPRING_PROFILES_ACTIVE=dev -e DEV_IDENTITY_ENABLED=true \
   -e DEV_PROVIDER_ID=11111111-1111-1111-1111-111111111111 gateway
 ```
 

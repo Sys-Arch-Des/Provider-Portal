@@ -16,6 +16,9 @@ server {
 
     # Same-origin API calls go to the gateway. Resolved per request, so Nginx starts even when the gateway is down.
     location /api/ {
+        # Nginx refuses bodies over 1 MB by default. 12 MB covers a 5 MB logo and the 11 MB room photo requests;
+        # the services answer their own size errors.
+        client_max_body_size 12m;
         resolver ${NGINX_RESOLVER} valid=30s;
         set $api_upstream ${API_UPSTREAM};
         proxy_pass $api_upstream;
