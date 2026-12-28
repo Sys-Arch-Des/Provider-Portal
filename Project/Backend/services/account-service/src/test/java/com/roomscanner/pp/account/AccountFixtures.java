@@ -33,6 +33,11 @@ class AccountFixtures {
 
     record Account(UUID id, String email, String phone, JdbcTemplate shard) {}
 
+    /** Changes only the directory, as a request sees it that read the shard just before a move changed it. */
+    void recordShard(Account account, int shardId) {
+        directory.update("UPDATE account_placement SET shard_id = ? WHERE account_id = ?", shardId, account.id());
+    }
+
     Account activeAccount(int shardId) {
         UUID attempt = UUID.randomUUID();
         UUID id = UUID.randomUUID();
@@ -57,6 +62,36 @@ class AccountFixtures {
                     email, phone, auth_method, password_hash, account_status)
                 VALUES (?, 'Fixture Lodge', '1 Fixture Road', ?, ?, ?, 'LOCAL', ?, 'ACTIVE')
                 """, id, shardId == 1 ? "VN" : "US", email, phone, passwordHash);
+        shard.update("INSERT INTO shard_account_guard (account_id, mode) VALUES (?, 'SERVING')", id);
+        return new Account(id, email, phone, shard);
+    }
+
+    /** An account created with Google. It has no password, and its contact phone is not a sign-in identifier. */
+    Account googleAccount(int shardId, String subject) {
+        UUID attempt = UUID.randomUUID();
+        UUID id = UUID.randomUUID();
+        String email = "guest.house+" + id + "@example.test";
+        String phone = shardId == 1 ? "+84912345678" : "+14155550123";
+        JdbcTemplate shard = shardId == 1 ? shard1 : shard2;
+        directory.update("""
+                INSERT INTO registration_attempt (attempt_id, attempt_token_hash, auth_method, status, sso_issuer, sso_subject)
+                VALUES (?, 'fixture', 'SSO', 'COMPLETE', ?, ?)
+                """, attempt, FakeGoogle.ISSUER, subject);
+        directory.update("""
+                INSERT INTO account_placement (account_id, shard_id, registration_attempt_id, status)
+                VALUES (?, ?, ?, 'PLACED')
+                """, id, shardId, attempt);
+        directory.update("""
+                INSERT INTO login_directory_entry (identifier_type, identifier_value, account_id, state)
+                VALUES ('EMAIL', ?, ?, 'CURRENT')
+                """, email, id);
+        directory.update("INSERT INTO sso_identity (issuer, subject, account_id) VALUES (?, ?, ?)",
+                FakeGoogle.ISSUER, subject, id);
+        shard.update("""
+                INSERT INTO provider_account (account_id, company_name, address, country_of_residence,
+                    email, phone, auth_method, account_status)
+                VALUES (?, 'Google Lodge', '2 Fixture Road', ?, ?, ?, 'SSO', 'ACTIVE')
+                """, id, shardId == 1 ? "VN" : "US", email, phone);
         shard.update("INSERT INTO shard_account_guard (account_id, mode) VALUES (?, 'SERVING')", id);
         return new Account(id, email, phone, shard);
     }

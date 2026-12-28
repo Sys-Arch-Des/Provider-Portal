@@ -34,7 +34,8 @@ import org.testcontainers.kafka.KafkaContainer;
 
 /** The whole service with a real Kafka: room events in the Room Service's shape go in, and CP's searches are answered. */
 @SpringBootTest(properties = {"eureka.client.enabled=false", "search.room-events.retry.initial=100ms",
-        "search.room-events.retry.max=500ms", "search.databases.retry-interval=1h"})
+        "search.room-events.retry.max=500ms", "search.databases.retry-interval=1h",
+        "search.top-providers.enabled=true"})
 class SearchKafkaTest extends SearchDatabasesTestSupport {
 
     private static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.1.1");
@@ -175,6 +176,22 @@ class SearchKafkaTest extends SearchDatabasesTestSupport {
         var detail = codec.decode(reply("rs.pp.rooms.response").value());
         assertThat(detail.correlationId()).isEqualTo("c-2");
         assertThat(detail.payload().at("/data/roomId").textValue()).isEqualTo(room.toString());
+    }
+
+    @Test
+    void theEventServiceGetsTheTopProvidersOfACity() {
+        UUID room = UUID.randomUUID();
+        publish(event(room, 1));
+        awaitListing("VN", room);
+        router.forCountry("VN").update("UPDATE search_listing SET provider_name = 'Lotus', provider_category = 'HOTEL'");
+
+        send("pp.search.top.request", "c-3", codec.encode(MessageEnvelope.request("provider.top.request", "c-3",
+                Map.of("country", "VN", "city", "hcmc", "date", "2027-01-10"))));
+
+        var answer = codec.decode(reply("pp.search.top.response").value());
+        assertThat(answer.type()).isEqualTo("provider.top.response");
+        assertThat(answer.correlationId()).isEqualTo("c-3");
+        assertThat(answer.payload().at("/data/providers/0/name").textValue()).isEqualTo("Lotus");
     }
 
     /** Open connections are closed, because they would keep the old setting. */

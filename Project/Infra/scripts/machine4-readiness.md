@@ -19,7 +19,7 @@ The offline fixtures cover malformed and nested health responses, HTTP errors, m
 Project/Infra/scripts/check-machine4.sh --operator-confirmed
 ```
 
-The Kafka Admin client performs read-only topic descriptions with authorized operations requested. It checks 16 contract topics plus the three internal room and pricing topics needed by the planned shared deployment. It does not send messages, join groups, change offsets or edit ACLs. Read and write grants are checked separately. Missing metadata can mean a missing topic or insufficient access. The operator must distinguish these. Verify consumer-group access separately with the operator and actual flows in #155.
+The Kafka Admin client performs read-only topic descriptions with authorized operations requested. It checks 16 contract topics plus the five internal room, pricing and search topics needed by the planned shared deployment. It does not send messages, join groups, change offsets or edit ACLs. Read and write grants are checked separately. Missing metadata can mean a missing topic or insufficient access. The operator must distinguish these. Verify consumer-group access separately with the operator and actual flows in #155.
 
 Exit 0 means the selected tests passed, 1 means live readiness is incomplete, an offline test failed or Java could not run the check, and 2 means setup or usage failed. Missing prerequisites, health failures and unverified permissions never count as a live pass.
 
@@ -37,6 +37,8 @@ Run as Kafka user `pp` from a Mac on the squad tailnet. No message was sent.
 | PP Eureka (8762) and Gateway (8081) | Connection refused: not deployed | Khoa, with the Team 14 operator |
 
 The broker answers “unknown topic” for the 4 topics, not “not authorized”, so they most likely do not exist yet. The live check stays blocked until they exist and PP Eureka and Gateway run on Machine 4. The booking flow does not need these 4 topics.
+
+Since M2-44a the check also expects `pp.search.top.request` and `pp.search.top.response`, which were not part of this run. It reports them as blocked until Team 14 creates them.
 
 Earlier runs:
 

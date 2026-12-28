@@ -78,6 +78,8 @@ For consumers:
 
 The API tests keep images in memory (`InMemoryImageStorage`); `MinioImageStorage` was checked by a local run against a real MinIO container.
 
+The joint checkout's test rooms (M2-49a) are set up through this API by `TestRoomSetup` in the test sources, run with `Project/Infra/scripts/setup-test-rooms.sh`. See `Project/Infra/scripts/test-rooms.md`.
+
 | Variable | Default |
 |---|---|
 | `ROOM_DIRECTORY_URL` | `jdbc:postgresql://localhost:5432/room_directory` |

@@ -12,6 +12,7 @@ import java.net.InetAddress;
 import java.net.NoRouteToHostException;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -36,6 +37,7 @@ import org.springframework.cloud.client.discovery.simple.reactive.SimpleReactive
 import org.springframework.cloud.gateway.config.HttpClientProperties;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -47,7 +49,7 @@ import reactor.netty.http.server.HttpServer;
 
 /**
  * PP-LOGIN-U06, BE-U08: the real gateway with two stub copies of Account Service and a clock the test moves.
- * Every test starts its own copies at new addresses, so no circuit is left open by the one before.
+ * Every test starts its own copies. A copy can get the port of an earlier one, so its circuit is closed first.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "eureka.client.enabled=false",
@@ -58,6 +60,7 @@ import reactor.netty.http.server.HttpServer;
 class LoginCircuitTest {
 
     private static final String LOGIN = "/api/v1/auth/login";
+    private static final String GOOGLE = "/api/v1/auth/google";
     private static final String CREDENTIALS = "{\"identifier\":\"linh@example.test\",\"password\":\"Secret-123\"}";
     private static final String REJECTED = "{\"error\":{\"code\":\"SIGN_IN_REJECTED\",\"message\":\"x\",\"retryable\":false}}";
     private static final String STORE_DOWN = "{\"error\":{\"code\":\"TEMPORARILY_UNAVAILABLE\",\"message\":\"x\",\"retryable\":true}}";
@@ -85,7 +88,9 @@ class LoginCircuitTest {
     }
 
     @BeforeEach
-    void registerBothCopies(@Autowired SimpleReactiveDiscoveryProperties discovery) {
+    void registerBothCopies(@Autowired SimpleReactiveDiscoveryProperties discovery, @Autowired LoginCircuits circuits) {
+        circuits.of(first.instance()).reset();
+        circuits.of(second.instance()).reset();
         discovery.setInstances(Map.of("account-service", List.of(first.instance(), second.instance())));
     }
 
@@ -282,6 +287,118 @@ class LoginCircuitTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"POST /start", "GET /callback?state=s&code=4%2F0Ab_c", "POST /session", "POST /registration"})
+    void aGoogleRequestGoesToTheNextCopyWhenOneIsStopped(String request) {
+        first.stop();
+
+        for (int i = 0; i < 4; i++) {
+            assertThat(google(request).getStatusCode()).isEqualTo(HttpStatus.OK);
+        }
+
+        assertThat(second.received).hasSize(4).containsOnly(request.startsWith("GET") ? "" : CREDENTIALS);
+        assertThat(second.addresses).hasSize(4).containsOnly(GOOGLE + request.substring(request.indexOf('/')));
+    }
+
+    @Test
+    void googleSignInFailsFastWhenEveryCopyIsStopped() throws Exception {
+        first.stop();
+        second.stop();
+
+        assertUnavailable(google("POST /start"));
+    }
+
+    /** Account Service waits for Google here. That says nothing about the copy, so it must not stop password sign-in. */
+    @Test
+    void aSlowGoogleIsNotCutOffAndOpensNoCircuit() {
+        first.delay(Duration.ofMillis(700)); // longer than a password sign-in may take
+        second.delay(Duration.ofMillis(700));
+
+        for (int i = 0; i < 6; i++) {
+            assertThat(google("GET /callback?state=s&code=c").getStatusCode()).isEqualTo(HttpStatus.OK);
+        }
+
+        first.answer(200, "{}");
+        second.answer(200, "{}");
+        signInTimes(4);
+        assertThat(first.received).hasSize(2);
+        assertThat(second.received).hasSize(2);
+    }
+
+    @Test
+    void aRefusedGoogleRequestOpensNoCircuit() {
+        first.stop();
+        second.stop();
+        for (int i = 0; i < 6; i++) {
+            assertThat(google("POST /start").getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        first.start();
+        second.start();
+
+        signInTimes(4);
+        assertThat(first.received).hasSize(2);
+        assertThat(second.received).hasSize(2);
+    }
+
+    /** The first copy may have used up the one-time code already. */
+    @Test
+    void aGoogleRequestThatGotNoAnswerIsNotSentToAnotherCopy() throws Exception {
+        first.stop();
+        try (var breaksOff = new ServerSocket(first.port, 1, InetAddress.getByName("127.0.0.1"))) {
+            var received = CompletableFuture.runAsync(() -> answerOnce(breaksOff, ""));
+
+            var answers = List.of(google("POST /session"), google("POST /session")); // the copies take turns
+
+            assertThat(received).succeedsWithin(Duration.ofSeconds(5));
+            assertThat(answers).filteredOn(answer -> answer.getStatusCode() == HttpStatus.OK).hasSize(1);
+            for (var answer : answers) {
+                if (answer.getStatusCode() != HttpStatus.OK) {
+                    assertUnavailable(answer);
+                }
+            }
+        }
+        assertThat(second.received).hasSize(1);
+    }
+
+    /** A killed container swallows connections, so trying it first would cost each Google request 2 seconds. */
+    @Test
+    void googleTriesACopyWithAnOpenCircuitLast() {
+        first.stop();
+        signInTimes(6); // the first copy fails three times
+        first.start();
+        second.received.clear();
+
+        for (int i = 0; i < 4; i++) {
+            assertThat(google("POST /start").getStatusCode()).isEqualTo(HttpStatus.OK);
+        }
+        assertThat(first.received).isEmpty();
+        assertThat(second.received).hasSize(4);
+    }
+
+    /** Sign-ins open the circuits and only sign-ins close them, so Google must not wait for one. */
+    @Test
+    void openCircuitsDoNotStopGoogle() {
+        openBothCircuitsByStopping();
+        first.start();
+
+        for (int i = 0; i < 4; i++) {
+            assertThat(google("POST /start").getStatusCode()).isEqualTo(HttpStatus.OK);
+        }
+
+        assertThat(first.received).hasSize(4);
+        assertThat(signIn().getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
+    /** {@code request} is a method and an address below {@code /api/v1/auth/google}, already encoded. */
+    private ResponseEntity<String> google(String request) {
+        var method = HttpMethod.valueOf(request.substring(0, request.indexOf(' ')));
+        var headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        var address = URI.create("http://127.0.0.1:" + port + GOOGLE + request.substring(request.indexOf('/')));
+        return rest.exchange(address, method,
+                new HttpEntity<>(method == HttpMethod.GET ? null : CREDENTIALS, headers), String.class);
+    }
+
     /** Otherwise three unfinished uploads by a stranger would stop sign-in for everyone. */
     @Test
     void aBrowserThatNeverFinishesSendingDoesNotCountAgainstACopy() throws Exception {
@@ -392,9 +509,13 @@ class LoginCircuitTest {
         assertThat(error.get("retryable").asBoolean()).isTrue();
     }
 
-    /** One copy of Account Service. It keeps its port when it is stopped and started again. */
+    /**
+     * One copy of Account Service. It keeps its port when it is stopped and started again. It closes each connection,
+     * or the gateway could still reach it over an open one after it is stopped.
+     */
     private static final class Stub {
         private final List<String> received = new CopyOnWriteArrayList<>();
+        private final List<String> addresses = new CopyOnWriteArrayList<>();
         private volatile Mono<Void> delay = Mono.empty();
         private volatile int status = 200;
         private volatile String body = "{}";
@@ -410,8 +531,9 @@ class LoginCircuitTest {
                 server = HttpServer.create().host("127.0.0.1").port(port)
                         .handle((request, response) -> request.receive().aggregate().asString().defaultIfEmpty("")
                                 .doOnNext(received::add)
+                                .doOnNext(ignored -> addresses.add(request.uri()))
                                 .then(Mono.defer(() -> delay))
-                                .then(Mono.defer(() -> response.status(status).header("Content-Type", "application/json")
+                                .then(Mono.defer(() -> response.keepAlive(false).status(status).header("Content-Type", "application/json")
                                         .sendString(Mono.just(body)).then())))
                         .bindNow();
                 port = server.port();
@@ -434,6 +556,10 @@ class LoginCircuitTest {
             delay = Mono.empty();
             this.status = status;
             this.body = body;
+        }
+
+        void delay(Duration duration) {
+            delay = Mono.delay(duration).then();
         }
 
         void hang() {
