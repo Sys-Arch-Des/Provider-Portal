@@ -2,6 +2,7 @@ package com.roomscanner.pp.booking.reservation;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.UUID;
 
 import com.roomscanner.pp.messaging.EnvelopeCodec;
@@ -45,7 +46,7 @@ class MoneyReturn {
         Request request = shard.queryForObject("""
                 SELECT p.*, b.provider_id FROM payment p JOIN booking b USING (booking_id)
                 WHERE p.booking_id = ? FOR UPDATE OF p
-                """, (row, index) -> request(row, operationId, reasonCode), bookingId);
+                """, (row, index) -> request(row, operationId, operation(row.getString("status")), reasonCode), bookingId);
         if (request == null) {
             return;
         }
@@ -55,21 +56,52 @@ class MoneyReturn {
                 SELECT ?, payment_id, ?, ?, 'PENDING', ?, ?, ?, ?, 1 FROM payment WHERE booking_id = ?
                 """, operationId, request.idempotencyKey(), request.operation(), request.amount().amount(),
                 request.amount().currency(), reasonCode, request.hash(), bookingId);
+        if (request.operation().equals("REFUND")) { // contract §4.11; a pay-now payment stays SUCCEEDED
+            shard.update("UPDATE payment SET status = 'REFUND_PENDING', updated_at = now() WHERE booking_id = ?", bookingId);
+        }
+        send(shard, request, 1);
+    }
+
+    /**
+     * Asks CP again about a return that has no final result, in the caller's transaction. CP does the operation once and
+     * answers with what it knows. Nothing happens if the operation has a result by now, or if another instance sends it.
+     *
+     * @param attempts how often it was sent when the caller found it
+     */
+    void resend(JdbcTemplate shard, UUID operationId, int attempts) {
+        shard.query("""
+                SELECT p.*, b.provider_id, o.type, o.reason_code, o.payload_hash
+                FROM payment_operation o JOIN payment p USING (payment_id) JOIN booking b USING (booking_id)
+                WHERE o.operation_id = ? AND o.attempts = ? AND o.status IN ('PENDING', 'UNKNOWN_REQUIRES_RECONCILIATION')
+                FOR UPDATE OF o SKIP LOCKED
+                """, row -> {
+            Request request = request(row, operationId, row.getString("type"), row.getString("reason_code"));
+            if (request == null || !request.hash().equals(row.getString("payload_hash"))) {
+                throw new IllegalStateException("The payment changed after the first request, so CP would refuse this one");
+            }
+            shard.update("UPDATE payment_operation SET attempts = ?, updated_at = now() WHERE operation_id = ?",
+                    attempts + 1, operationId);
+            send(shard, request, attempts + 1);
+        }, operationId, attempts);
+    }
+
+    private void send(JdbcTemplate shard, Request request, int attempt) {
         var pp09 = KafkaOperations.PP_09_PAYMENT_OPERATION;
         // The correlation ID must stay the same on every resend, so it is the operation's own ID.
         new OutboxWriter(shard, codec).enqueue(pp09.requestTopic(), request.operationId(),
-                MessageEnvelope.request(pp09.requestType(), request.operationId(), request));
+                new MessageEnvelope<>(UUID.randomUUID().toString(), request.operationId(), pp09.requestType(),
+                        Instant.now(), attempt, request));
     }
 
     /** Null when the booking was free. */
-    private static Request request(ResultSet row, UUID operationId, String reasonCode) throws SQLException {
+    private static Request request(ResultSet row, UUID operationId, String operation, String reasonCode)
+            throws SQLException {
         if (row.getLong("gateway_amount") == 0) {
             if (row.getLong("base_amount") == 0) {
                 return null;
             }
             throw new DataIntegrityViolationException("A booking with a price has no paid amount to return");
         }
-        String operation = operation(row.getString("status"));
         return new Request(operationId.toString(), "pp-booking-" + row.getString("booking_id") + "-return-v1",
                 row.getString("order_id"), row.getString("booking_id"), row.getString("cp_payment_id"),
                 row.getString("payment_provider"), operation,

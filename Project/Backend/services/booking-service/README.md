@@ -186,17 +186,29 @@ Tests: `CustomerCancellationTest` and, over real Kafka, `QuoteKafkaTest.aCustome
 | Payment | Operation |
 |---|---|
 | `SUCCEEDED` (pay-now) | `RETURN_PAYOUT`: the provider's account sends it back. CP-01 then says `returnPayoutStatus: PENDING` |
-| `CAPTURED_HELD` (escrow) | `REFUND`: CP still holds the money |
+| `CAPTURED_HELD` (escrow) | `REFUND`: CP still holds the money. The payment becomes `REFUND_PENDING` |
 | A free booking (price and paid amount 0) | None |
 | Anything else, also a price without a paid amount | The cancel fails with `503` and nothing changes |
 
 - **Amount:** `gateway_amount` in `gateway_currency`, what the customer really paid. CP refuses any other currency than that of the capture.
 - **One return per booking:** the idempotency key is `pp-booking-<bookingId>-return-v1`, and it is unique.
-- **For a resend:** `operationId`, the key and the `correlationId` (it equals `operationId`) must stay the same.
+- **For a resend:** `operationId`, the key, the content and the `correlationId` (it equals `operationId`) stay the same. `messageId` is new and `attempt` goes up.
 - **If the payment topic does not exist yet,** the request waits in the outbox and goes out once it does. CP-01 messages still arrive meanwhile.
-- **Not built yet:** reading CP's acknowledgement and result (CP-05), and resending a return that stays open.
+- **Sent again until CP gives a final answer:** `MoneyReturnResend` looks every 30 s (`booking.money-returns.check`). The wait doubles from 1 minute to 1 hour and it never gives up. It skips a request that still waits in the outbox. After a long Kafka outage a return can go out twice in a row, which CP answers with the same operation. If a shard does not answer, its returns wait for the next turn. If the payment no longer matches `payload_hash`, nothing is sent and an error is logged.
 
-Tests: `CancelBookingTest` (every answer, two instances, cancel against approve, time zones, rollback, the PP-09 payload) and `MissingPaymentTopicTest` (real Kafka without the payment topic).
+**CP's answer.** `MoneyReturnListener` (group `rs.pp.booking.money-returns`) reads the acknowledgement on `rs.pp.payment.command.response` and the final result (CP-05) on `rs.pp.payment.command.result`. `MoneyReturnResults` stores a final status. In the same transaction it raises the booking version, adds a `PAYMENT` history row and tells CP (CP-01). The booking stays cancelled.
+
+| Answer | `payment_operation` | `payment`, pay-now | `payment`, escrow |
+|---|---|---|---|
+| `SUCCEEDED` | `SUCCEEDED` and the reference | Stays `SUCCEEDED`; `return_payout_reference` is set | `REFUNDED` and `refund_reference` |
+| `FAILED`, `UNSUPPORTED` | The same status, the failure code, and the reference if CP sent one | Stays `SUCCEEDED`; the reference is stored if there is one | `REFUND_FAILED`; the reference is stored if there is one |
+| `PENDING`, `UNKNOWN_REQUIRES_RECONCILIATION` | No change: the return stays open | No change | No change |
+
+- **Only the first final answer counts.** A repeat, an unknown operation or another idempotency key changes nothing and, unless it is the same answer again, is logged.
+- **CP refuses the request itself** (`error` in the acknowledgement): it is logged as an error and the return stays open. The request is sent again, so the error comes back until someone fixes the cause.
+- **A database is down:** the message waits, as a room event does. One that cannot be read or stored is set aside in `room_event_failure`. To apply it again, send its `payload` to the topic in that row.
+
+Tests: `CancelBookingTest` (every answer, two instances, cancel against approve, time zones, rollback, the PP-09 payload), `MissingPaymentTopicTest` (real Kafka without the payment topic), `MoneyReturnResultsTest` (every answer, two copies at once, rollback), `MoneyReturnResendTest` (same content, waiting times, two instances, a bad return before a good one, a shard that fails or does not answer) and `MoneyReturnKafkaTest` (CP's messages over real Kafka, a broken one, a database that does not answer).
 
 ## Booking outcomes for CP (CP-01, #145)
 
@@ -257,14 +269,14 @@ curl -s localhost:8084/actuator/health                      # status UP (details
 
 `RoomEventsKafkaTest` is the whole path: an event in the Room Service's shape through a real Kafka, the listener and the projector into the directory and the shard, and an older event changing nothing.
 
-### Room events that were set aside
+### Messages that were set aside
 
 ```bash
 # what failed, newest first (directory database)
-psql -d booking_directory -c "SELECT failure_id, failed_at, record_key, error FROM room_event_failure ORDER BY failure_id DESC"
+psql -d booking_directory -c "SELECT failure_id, failed_at, topic, record_key, error FROM room_event_failure ORDER BY failure_id DESC"
 ```
 
-After the cause is fixed, apply an event again by sending its `payload` to `pp.room.events` with the same key; the projector skips it if a newer version is already stored. Delete the row afterwards.
+The table also keeps CP's answers to money returns; `topic` tells them apart. After the cause is fixed, apply a message again by sending its `payload` to that topic with the same key. An older room version or a second final answer changes nothing. Delete the row afterwards.
 
 ## Known limits
 
