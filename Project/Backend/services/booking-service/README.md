@@ -158,7 +158,7 @@ Tests: `ApproveBookingTest` (every answer, two instances, rollback, the `RELEASE
 | `401 UNAUTHORIZED` / `503 TEMPORARILY_UNAVAILABLE` | As for approve |
 
 - **Cutoff:** until the check-in day starts in the property's time zone. This is contract D18, agreed with CP.
-- **Cancel and approve at once** wait for each other on the booking row. A cancelled booking can never be approved, so with escrow a new `RELEASE` never follows the `REFUND`.
+- **Cancel and approve at once** wait for each other on the booking row. A cancelled booking can never be approved, so with escrow PP never stores a new `RELEASE` after the `REFUND`. CP can still receive them in the other order, see the escrow release below.
 
 ### The customer cancels (PP-05)
 
@@ -190,7 +190,9 @@ Tests: `CustomerCancellationTest` and, over real Kafka, `QuoteKafkaTest.aCustome
 | A free booking (price and paid amount 0) | None |
 | Anything else, also a price without a paid amount | The cancel fails with `503` and nothing changes |
 
-**The escrow release** uses the same table, message and rules. Approving a `CAPTURED_HELD` booking asks for one `RELEASE` with the reason `PROVIDER_APPROVED` and the key `pp-booking-<bookingId>-release-v1`. The payment stays `CAPTURED_HELD` (contract §4.11, R14), so cancelling later still asks for a `REFUND`. An open release is sent again after a cancellation too, so that PP learns how it ended. CP does not start a release once it has started the refund.
+**The escrow release** uses the same table, message and rules. Approving a `CAPTURED_HELD` booking asks for one `RELEASE` with the reason `PROVIDER_APPROVED` and the key `pp-booking-<bookingId>-release-v1`. The payment stays `CAPTURED_HELD` (contract §4.11, R14), so cancelling later still asks for a `REFUND`. An open release is sent again after a cancellation too, so that PP learns how it ended.
+
+**CP can receive the `RELEASE` after the `REFUND`:** when the release is sent again, or when its first send failed. CP must then not start the release, or the provider is paid as well. Customer-Portal#143 adds this check, so do not use escrow before it is merged.
 
 **A failed release needs manual work.** The booking stays approved, but nothing asks CP again, for example when the provider's PayPal account was not registered yet. The log then has an error with the booking ID. `RELEASE_SUPERSEDED_BY_REFUND` is normal and only logged as information.
 
