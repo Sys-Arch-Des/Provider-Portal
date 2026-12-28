@@ -21,6 +21,10 @@ function setUp() {
 
 const pending = { accountId: 'provider-1', status: 'PENDING_ACTIVATION' } as const;
 
+const inUse = (field: 'email' | 'phone') => new AccountError(409, 'A sign-in identifier is already in use.', [
+  { field, message: `This ${field} is already registered.` },
+], 'IDENTIFIER_IN_USE');
+
 describe('useRegisterForm', () => {
   it('shows validation errors before contacting the account service', async () => {
     const { register, result, submit } = setUp();
@@ -67,41 +71,78 @@ describe('useRegisterForm', () => {
     expect(register.mock.calls[0][0].phone).toBe('+84912345678');
   });
 
-  it('says that the first registration holds the phone number after going back to correct the email', async () => {
+  it('says that an earlier registration holds the phone number after going back to correct the email', async () => {
     const { register, result, fill, submit } = setUp();
-    const inUse = new AccountError(409, 'A sign-in identifier is already in use.', [
-      { field: 'phone', message: 'This phone number is already registered.' },
-    ], 'IDENTIFIER_IN_USE');
-    register.mockResolvedValueOnce(pending).mockRejectedValue(inUse);
+    register.mockResolvedValueOnce(pending).mockRejectedValue(inUse('phone'));
     fill({ phone: '0912 345 678' });
     await submit();
     act(() => result.current.goBack());
 
     fill({ email: 'office@example.com', phone: '+84 912 345 678' });
     await submit();
-    expect(result.current.errors.phone).toBe('Your first registration already uses this phone number. Use another number.');
+    expect(result.current.errors.phone).toBe('An earlier registration already uses this phone number. Use another number.');
+    expect(result.current.earlier).toBeNull();
 
     fill({ email: 'office@example.com', phone: '0987 654 321' });
     await submit();
-    expect(result.current.errors.phone).toBe('Already registered. Sign in instead.');
+    expect(result.current.errors.phone).toBe('Already registered. Sign in, or use another number.');
   });
 
-  it('points to the activation email when the same email is sent again after going back', async () => {
+  it('offers the earlier registration when its email is sent again after going back', async () => {
     const { register, result, fill, submit } = setUp();
-    register.mockResolvedValueOnce(pending).mockRejectedValue(new AccountError(409, 'A sign-in identifier is already in use.', [
-      { field: 'email', message: 'This email is already registered.' },
-    ], 'IDENTIFIER_IN_USE'));
+    register.mockResolvedValueOnce(pending).mockRejectedValue(inUse('email'));
     fill({ email: 'FrontDesk@example.com' });
     await submit();
+    const first = result.current.submitted;
     act(() => result.current.goBack());
 
     fill({ email: ` ${validForm.email.toUpperCase()} ` });
     await submit();
-    expect(result.current.errors.email).toBe('Your first registration already uses this email. Open the link we sent to it.');
+    expect(result.current.errors.email).toBe('An earlier registration already uses this email. Open the link we sent to it.');
+    expect(result.current.earlier).toEqual(first);
 
-    fill({ email: 'office@example.com' });
+    register.mockRejectedValueOnce(new Error('Connection interrupted'));
     await submit();
-    expect(result.current.errors.email).toBe('Already registered. Sign in instead.');
+    expect(result.current.earlier).toBeNull();
+    await submit();
+    expect(result.current.earlier).toEqual(first);
+
+    act(() => result.current.change('email', 'office@example.com'));
+    expect(result.current.earlier).toBeNull();
+    await submit();
+    expect(result.current.errors.email).toBe('Already registered. Sign in, or open the activation link we emailed you.');
+    expect(result.current.earlier).toBeNull();
+  });
+
+  it('remembers every registration sent from the form, not only the last one', async () => {
+    const { register, result, fill, submit } = setUp();
+    register
+      .mockResolvedValueOnce(pending)
+      .mockResolvedValueOnce({ ...pending, accountId: 'provider-2' })
+      .mockRejectedValueOnce(inUse('phone'))
+      .mockRejectedValueOnce(inUse('email'));
+    const first = { email: 'a@example.com', phone: '0912 345 678' };
+    fill(first);
+    await submit();
+    act(() => result.current.goBack());
+    fill({ email: 'b@example.com', phone: '0987 654 321' });
+    await submit();
+    act(() => result.current.goBack());
+
+    fill({ ...first, email: 'c@example.com' });
+    await submit();
+    expect(result.current.errors.phone).toBe('An earlier registration already uses this phone number. Use another number.');
+    fill(first);
+    await submit();
+    act(() => result.current.openEarlier());
+
+    expect(result.current.submitted).toEqual({
+      ...pending, email: 'a@example.com', registrationKey: register.mock.calls[0][1],
+    });
+    expect(result.current.earlier).toBeNull();
+    expect(result.current.errors).toEqual({});
+    expect(result.current.values.password).toBe('');
+    expect(result.current.values.confirmPassword).toBe('');
   });
 
   it('sends once when submitted twice in a row', async () => {
@@ -129,7 +170,7 @@ describe('useRegisterForm', () => {
     await submit();
     await submit();
     expect(register.mock.calls[1][1]).toBe(register.mock.calls[0][1]);
-    expect(result.current.errors.email).toBe('Already registered. Sign in instead.');
+    expect(result.current.errors.email).toBe('Already registered. Sign in, or open the activation link we emailed you.');
     expect(result.current.error).toBe('');
     expect(result.current.rejections).toBe(1);
 

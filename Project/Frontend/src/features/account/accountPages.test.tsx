@@ -69,7 +69,10 @@ describe('register page', () => {
 
   it('describes the password field with its rules and its error', async () => {
     renderAt('/register', stubService());
-    const rules = screen.getByRole('list', { name: 'Password requirements' });
+    const rules = screen.getByRole('list');
+    // Chrome reads an aria-label in a description instead of the text under it. The library used here does not.
+    expect(rules.matches('[aria-label], [aria-labelledby]')).toBe(false);
+    expect(rules.textContent).toContain('8 characters or more (not met)');
     const description = () => screen.getByLabelText('Password', { exact: true }).getAttribute('aria-describedby')!
       .split(' ').map((id) => document.getElementById(id));
     expect(description()).toEqual([rules]);
@@ -125,6 +128,35 @@ describe('register page', () => {
     await waitFor(() => expect(document.activeElement).toBe(title));
     expect(screen.getByLabelText<HTMLInputElement>('Email').value).toBe(validForm.email);
     expect(screen.getByLabelText<HTMLInputElement>('Password', { exact: true }).value).toBe('');
+  });
+
+  it('sends a new activation email after going back and sending the same email again', async () => {
+    const service = stubService();
+    service.register
+      .mockResolvedValueOnce({ accountId: 'provider-1', status: 'PENDING_ACTIVATION' })
+      .mockRejectedValueOnce(new AccountError(409, 'A sign-in identifier is already in use.', [
+        { field: 'email', message: 'This email is already registered.' },
+      ], 'IDENTIFIER_IN_USE'));
+    service.resend.mockResolvedValue({ status: 'PENDING_ACTIVATION', sendId: 'send-1' });
+    renderAt('/register', service);
+    await register();
+    await heading('Turn on your account');
+    await click('Wrong email? Go back');
+    await userEvent.type(screen.getByLabelText('Password', { exact: true }), validForm.password);
+    await userEvent.type(screen.getByLabelText('Repeat password'), validForm.confirmPassword);
+    expect(screen.queryByRole('button', { name: 'Back to “Turn on your account”' })).toBeNull();
+    await click('Create account');
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to “Turn on your account”' }));
+    const title = await heading('Turn on your account');
+    await waitFor(() => expect(document.activeElement).toBe(title));
+    await click('Send it again');
+
+    expect((await screen.findByRole('status')).textContent).toBe('A new activation email was sent.');
+    expect(service.resend.mock.calls[0][0]).toEqual({
+      accountId: 'provider-1',
+      registrationKey: service.register.mock.calls[0][1],
+    });
   });
 });
 
