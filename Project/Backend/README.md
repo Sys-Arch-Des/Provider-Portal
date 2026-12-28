@@ -37,6 +37,10 @@ A new route is protected by default. To open one, set `metadata: { public: true 
 
 For local development the gateway can skip the token check and treat every request as coming from `DEV_PROVIDER_ID`. That needs both the `dev` profile and `DEV_IDENTITY_ENABLED=true`; with only one of them, tokens are checked as usual. `docker-compose.dev.yml` sets both and `docker-compose.yml` sets neither, so never use the dev file on staging, Machine 4 or another shared machine. After a deployment, `curl -s -o /dev/null -w '%{http_code}' <gateway>/api/v1/branches` without a token must print `401`; `200` means the test provider is on.
 
+### When a service does not answer
+
+A service has 35 seconds to answer once it has the whole request (`pp.gateway.response-timeout`). The time a browser needs to send a large photo does not count. Then the caller gets `504 GATEWAY_TIMEOUT`. The service may have done what it was asked, so `retryable` is `true` only for a `GET` or a request with an `Idempotency-Key`. The limit has to stay longer than the longest wait of any service, which is 30 seconds in Rating Service. The session check and sign-in have shorter limits of their own.
+
 ## Build and test
 
 You need a JDK 21 or newer. Maven is not needed; use the wrapper.
