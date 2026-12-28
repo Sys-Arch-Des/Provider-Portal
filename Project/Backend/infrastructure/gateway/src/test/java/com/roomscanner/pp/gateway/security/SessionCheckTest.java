@@ -156,11 +156,12 @@ class SessionCheckTest {
         assertThat(response.getBody()).isEqualTo("{\"from\":\"room\"}");
     }
 
+    /** Longer paths, as the services have them, so a route that lost its {@code /**} is noticed too. */
     @ParameterizedTest
     @ValueSource(strings = {"/api/v1/providers/me/profile", "/api/v1/providers/me/logo",
-            "/api/v1/reference/anything-else", "/api/v1/branches", "/api/v1/rooms", "/api/v1/cities",
-            "/api/v1/search", "/api/v1/bookings", "/api/v1/ratings", "/api/v1/discounts", "/api/v1/pms",
-            "/api/v1/events"})
+            "/api/v1/reference/anything-else", "/api/v1/branches/1/rooms", "/api/v1/rooms/1/images", "/api/v1/cities",
+            "/api/v1/bookings/1/approve", "/api/v1/bookings/1/cancel", "/api/v1/ratings/summary",
+            "/api/v1/discounts/packages/1", "/api/v1/search/anything", "/api/v1/pms/anything", "/api/v1/events/anything"})
     void everyRouteNotMarkedPublicNeedsAToken(String path) throws Exception {
         assertInvalidSession(get(path, null));
 
