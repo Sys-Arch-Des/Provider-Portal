@@ -186,7 +186,7 @@ Tests: `CustomerCancellationTest` and, over real Kafka, `QuoteKafkaTest.aCustome
 | Payment | Operation |
 |---|---|
 | `SUCCEEDED` (pay-now) | `RETURN_PAYOUT`: the provider's account sends it back. CP-01 then says `returnPayoutStatus: PENDING` |
-| `CAPTURED_HELD` (escrow) | `REFUND`: CP still holds the money |
+| `CAPTURED_HELD` (escrow) | `REFUND`: CP still holds the money. The payment becomes `REFUND_PENDING` |
 | A free booking (price and paid amount 0) | None |
 | Anything else, also a price without a paid amount | The cancel fails with `503` and nothing changes |
 

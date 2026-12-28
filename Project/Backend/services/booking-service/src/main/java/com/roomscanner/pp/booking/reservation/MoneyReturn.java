@@ -55,6 +55,9 @@ class MoneyReturn {
                 SELECT ?, payment_id, ?, ?, 'PENDING', ?, ?, ?, ?, 1 FROM payment WHERE booking_id = ?
                 """, operationId, request.idempotencyKey(), request.operation(), request.amount().amount(),
                 request.amount().currency(), reasonCode, request.hash(), bookingId);
+        if (request.operation().equals("REFUND")) { // contract §4.11; a pay-now payment stays SUCCEEDED
+            shard.update("UPDATE payment SET status = 'REFUND_PENDING', updated_at = now() WHERE booking_id = ?", bookingId);
+        }
         var pp09 = KafkaOperations.PP_09_PAYMENT_OPERATION;
         // The correlation ID must stay the same on every resend, so it is the operation's own ID.
         new OutboxWriter(shard, codec).enqueue(pp09.requestTopic(), request.operationId(),
