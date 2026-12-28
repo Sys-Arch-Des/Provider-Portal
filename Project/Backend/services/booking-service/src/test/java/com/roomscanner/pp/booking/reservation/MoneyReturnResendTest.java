@@ -72,7 +72,7 @@ class MoneyReturnResendTest extends BookingDatabasesTestSupport {
         assertThat(shard.queryForObject("SELECT version FROM booking", Integer.class)).isEqualTo(2); // nothing new for CP-01
     }
 
-    /** CP refunds only once the release has ended, so a cancellation does not stop the release from being sent again. */
+    /** PP still has to learn how the release ended, so a cancellation does not stop it from being sent again. */
     @Test
     void anOpenReleaseIsSentAgainWithTheSameContentAlsoAfterACancellation() throws Exception {
         shard.update("UPDATE payment SET status = 'CAPTURED_HELD'");

@@ -19,7 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Asks CP again about money returns and escrow releases without a final result (contract §4.9), so a lost message never
  * leaves one open. The wait doubles from one minute to one hour, and it never gives up: someone still has to get their
- * money. A release goes on after a cancellation too, because CP refunds only once the release has ended.
+ * money. A release is sent again after a cancellation too, so that PP learns how it ended.
  */
 @Component
 class MoneyReturnResend {

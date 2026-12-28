@@ -69,7 +69,7 @@ class BookingCancellation {
         return change;
     }
 
-    /** The cutoff is our proposal for contract D18, still open with CP: until the check-in day starts at the property. */
+    /** The cutoff (contract D18): until the check-in day starts at the property. */
     private static Current lock(JdbcTemplate shard, UUID bookingId) {
         return shard.queryForObject("""
                 SELECT status, check_in, check_out,
