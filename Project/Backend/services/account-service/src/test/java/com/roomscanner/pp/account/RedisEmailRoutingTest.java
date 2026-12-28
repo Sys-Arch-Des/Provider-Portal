@@ -32,6 +32,8 @@ import com.github.dockerjava.api.DockerClient;
 import com.roomscanner.pp.account.AccountFixtures.Account;
 import com.roomscanner.pp.account.LoginRouteResolver.Route;
 
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -73,10 +75,13 @@ class RedisEmailRoutingTest {
     @Autowired CredentialLookup credentials;
     @Autowired AccountFixtures accounts;
     @Autowired PasswordEncoder passwords;
-    @Autowired @Qualifier("routingRedis") StringRedisTemplate redis;
+    @Autowired @Qualifier("routingRedis") StringRedisTemplate serviceRedis; // Gives up after 500 ms.
     @Autowired @Qualifier("directoryDataSource") DataSource directorySource;
     @Autowired @Qualifier("shard1DataSource") DataSource shard1Source;
     @Autowired @Qualifier("shard2DataSource") DataSource shard2Source;
+
+    private static LettuceConnectionFactory patientConnection;
+    private static StringRedisTemplate redis;
 
     private DataSource directory;
     private DataSource shard1;
@@ -90,6 +95,17 @@ class RedisEmailRoutingTest {
         registry.add("account.routing.redis.host", REDIS::getHost);
         registry.add("account.routing.redis.port", () -> REDIS.getMappedPort(6379));
         registry.add("account.routing.redis.password", () -> REDIS_PASSWORD);
+    }
+
+    @BeforeAll
+    static void connectPatiently() {
+        patientConnection = AccountFixtures.patientRedis(REDIS, REDIS_PASSWORD);
+        redis = new StringRedisTemplate(patientConnection);
+    }
+
+    @AfterAll
+    static void disconnect() {
+        patientConnection.destroy();
     }
 
     @BeforeEach
@@ -301,8 +317,8 @@ class RedisEmailRoutingTest {
     @Test
     void aFrozenRedisIsWaitedForOnceAndSkippedUntilItIsTriedAgain(CapturedOutput log) {
         Account account = accounts.activeAccount(2);
-        redis.hasKey("connect-first");
-        StringRedisTemplate watched = spy(redis);
+        serviceRedis.hasKey("connect-first");
+        StringRedisTemplate watched = spy(serviceRedis);
         CredentialLookup signIn = lookup(watched);
         signIn.verify(accounts.activeAccount(1).email(), AccountFixtures.PASSWORD); // Redis worked before it froze.
         clearInvocations(watched);

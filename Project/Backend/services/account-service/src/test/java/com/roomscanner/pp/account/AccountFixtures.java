@@ -1,5 +1,6 @@
 package com.roomscanner.pp.account;
 
+import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -7,9 +8,13 @@ import javax.sql.DataSource;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.TestComponent;
+import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
+import org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 
 /** Seeds activated local accounts directly, so sign-in tests do not depend on registration. */
@@ -100,5 +105,16 @@ class AccountFixtures {
             registry.add(prefix + ".username", postgres::getUsername);
             registry.add(prefix + ".password", postgres::getPassword);
         }
+    }
+
+    /** For test data. The service's own client gives up after 500 ms, which a busy machine can exceed. */
+    static LettuceConnectionFactory patientRedis(GenericContainer<?> redis, String password) {
+        var server = new RedisStandaloneConfiguration(redis.getHost(), redis.getMappedPort(6379));
+        if (!password.isEmpty()) server.setPassword(password);
+        var connection = new LettuceConnectionFactory(server,
+                LettuceClientConfiguration.builder().commandTimeout(Duration.ofSeconds(30)).build());
+        connection.afterPropertiesSet();
+        connection.start();
+        return connection;
     }
 }
