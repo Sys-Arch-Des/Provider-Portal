@@ -20,6 +20,7 @@ import { usePendingPhotos } from '../hooks/useRoomPhotos';
 import { AMENITIES, ROOM_TYPE_LABELS, type RoomType } from '../types';
 import '../../../components/common/ui.css';
 import { RoomPhotos } from './RoomPhotos';
+import { priceLimitError } from './roomText';
 import './add-form.css';
 
 const FORM_ID = 'af-room-form';
@@ -28,9 +29,6 @@ const ROOM_TYPE_OPTIONS = (Object.keys(ROOM_TYPE_LABELS) as RoomType[]).map((val
   value,
   label: ROOM_TYPE_LABELS[value],
 }));
-
-// The limit of Room Service, in minor units.
-const MAX_PRICE_MINOR = 10_000_000_000;
 
 const WHOLE_NUMBER = /^[1-9]\d*$/;
 
@@ -78,9 +76,7 @@ export function RoomNewPage() {
     maxGuests: WHOLE_NUMBER.test(maxGuests) ? undefined : 'Enter at least 1 guest.',
     quantity: WHOLE_NUMBER.test(quantity) ? undefined : 'Enter at least 1 room.',
     price: priceMinor !== null
-      ? currency && priceMinor > MAX_PRICE_MINOR
-        ? `Enter at most ${formatMoney({ amount: MAX_PRICE_MINOR, currency })}.`
-        : undefined
+      ? currency && priceLimitError(priceMinor, currency)
       : digits === 0 ? 'Enter a whole amount above 0.' : `Enter an amount above 0, with at most ${digits} decimals.`,
     dates: from && until && until < from ? 'The end date is before the start date.' : undefined,
   };
