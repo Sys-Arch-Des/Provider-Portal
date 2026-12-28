@@ -164,9 +164,9 @@ class MoneyReturnResultsTest extends BookingDatabasesTestSupport {
     /** Pays the booking in this way, cancels it, and gives the operation that CP must answer. */
     private UUID cancel(String paymentStatus) {
         shard.update("UPDATE payment SET status = ?", paymentStatus);
-        var cancellation = new BookingCancellation(new MoneyReturn(new EnvelopeCodec()), outcomes);
-        new ReceptionistBookingService(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST), outcomes, cancellation)
-                .cancel(seeded.provider(), seeded.booking(), "Closed");
+        var moneyReturn = new MoneyReturn(new EnvelopeCodec());
+        new ReceptionistBookingService(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST), outcomes,
+                new BookingCancellation(moneyReturn, outcomes), moneyReturn).cancel(seeded.provider(), seeded.booking(), "Closed");
         return shard.queryForObject("SELECT operation_id FROM payment_operation", UUID.class);
     }
 

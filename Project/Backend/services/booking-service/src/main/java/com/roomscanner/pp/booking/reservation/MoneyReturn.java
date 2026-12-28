@@ -13,7 +13,10 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
-/** Asks CP to give the customer their money back after a cancellation (PP-09, contract §4.9). CP moves the money. */
+/**
+ * Asks CP to move a booking's money (PP-09, contract §4.9): back to the customer after a cancellation, or, with escrow, to
+ * the provider after the approval.
+ */
 @Component
 class MoneyReturn {
 
@@ -37,16 +40,32 @@ class MoneyReturn {
         this.codec = codec;
     }
 
-    /**
-     * Stores the operation and its message in the caller's transaction on {@code shard}, so CP is asked only if the
-     * cancellation commits. The unique idempotency key allows one return per booking. A free booking needs none.
-     */
+    /** Gives the customer their money back after a cancellation. */
     void request(JdbcTemplate shard, UUID bookingId, String reasonCode) {
+        String paymentStatus = shard.queryForObject("SELECT status FROM payment WHERE booking_id = ? FOR UPDATE",
+                String.class, bookingId);
+        ask(shard, bookingId, operation(paymentStatus), reasonCode);
+    }
+
+    /**
+     * Gives the provider the escrow money of a booking they approved. The payment stays {@code CAPTURED_HELD}, so a later
+     * cancellation is still a refund (contract §4.11).
+     */
+    void release(JdbcTemplate shard, UUID bookingId) {
+        ask(shard, bookingId, "RELEASE", "PROVIDER_APPROVED");
+    }
+
+    /**
+     * Stores the operation and its message in the caller's transaction on {@code shard}, so CP is asked only if the change
+     * of the booking commits. The unique idempotency key allows one return and one release per booking. A free booking
+     * needs none.
+     */
+    private void ask(JdbcTemplate shard, UUID bookingId, String operation, String reasonCode) {
         UUID operationId = UUID.randomUUID();
         Request request = shard.queryForObject("""
                 SELECT p.*, b.provider_id FROM payment p JOIN booking b USING (booking_id)
                 WHERE p.booking_id = ? FOR UPDATE OF p
-                """, (row, index) -> request(row, operationId, operation(row.getString("status")), reasonCode), bookingId);
+                """, (row, index) -> request(row, operationId, operation, reasonCode), bookingId);
         if (request == null) {
             return;
         }
@@ -63,7 +82,7 @@ class MoneyReturn {
     }
 
     /**
-     * Asks CP again about a return that has no final result, in the caller's transaction. CP does the operation once and
+     * Asks CP again about an operation that has no final result, in the caller's transaction. CP does the operation once and
      * answers with what it knows. Nothing happens if the operation has a result by now, or if another instance sends it.
      *
      * @param attempts how often it was sent when the caller found it
@@ -100,9 +119,10 @@ class MoneyReturn {
             if (row.getLong("base_amount") == 0) {
                 return null;
             }
-            throw new DataIntegrityViolationException("A booking with a price has no paid amount to return");
+            throw new DataIntegrityViolationException("A booking with a price has no paid amount");
         }
-        return new Request(operationId.toString(), "pp-booking-" + row.getString("booking_id") + "-return-v1",
+        String key = "pp-booking-" + row.getString("booking_id") + (operation.equals("RELEASE") ? "-release-v1" : "-return-v1");
+        return new Request(operationId.toString(), key,
                 row.getString("order_id"), row.getString("booking_id"), row.getString("cp_payment_id"),
                 row.getString("payment_provider"), operation,
                 operation.equals("RETURN_PAYOUT") ? "PP_PROVIDER_ACCOUNT" : null, row.getString("provider_id"),
