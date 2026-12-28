@@ -10,5 +10,6 @@ import com.fasterxml.jackson.annotation.JsonUnwrapped;
  * @param providerName  null until the provider's profile is known
  * @param overallRating null until the first review
  */
-public record GuestRoom(@JsonUnwrapped RoomDetail room, String providerName, BigDecimal overallRating, int ratingCount) {
+public record GuestRoom(@JsonUnwrapped RoomDetail room, String providerName, BigDecimal overallRating,
+        int ratingCount) {
 }

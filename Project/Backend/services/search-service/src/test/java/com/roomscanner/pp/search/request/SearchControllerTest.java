@@ -121,8 +121,8 @@ class SearchControllerTest extends SearchDatabasesTestSupport {
     }
 
     @ParameterizedTest // each replaces a value of the criteria, or adds one
-    @ValueSource(strings = {"country=TH", "country=", "city=", "checkIn=10/01/2027", "checkIn=1/10/27", "checkIn=", "checkOut=2027-01-10",
-            "adults=0", "adults=two", "adults=", "rooms=3", "categories=CASTLE", "limit=51", "cursor=abc"})
+    @ValueSource(strings = {"country=TH", "country=", "city=", "checkIn=10/01/2027", "checkIn=1/10/27", "checkIn=",
+            "checkOut=2027-01-10", "adults=0", "adults=two", "adults=", "rooms=3", "categories=CASTLE", "limit=51", "cursor=abc"})
     void wrongCriteriaAreRefused(String wrong) throws Exception {
         String name = wrong.substring(0, wrong.indexOf('=') + 1);
         String others = CRITERIA.replaceAll("(^|&)" + name + "[^&]*", "");
@@ -132,7 +132,7 @@ class SearchControllerTest extends SearchDatabasesTestSupport {
 
     @ParameterizedTest
     @ValueSource(strings = {"", "checkIn=2027-01-10", "checkIn=today&checkOut=2027-01-12",
-            "checkIn=2027-01-12&checkOut=2027-01-10"})
+            "checkIn=1/10/27&checkOut=2027-01-12", "checkIn=2027-01-12&checkOut=2027-01-10"})
     void aRoomNeedsValidDates(String dates) throws Exception {
         assertError(ask("rooms/" + room + "?" + dates), 400, "VALIDATION_ERROR");
     }
@@ -149,6 +149,19 @@ class SearchControllerTest extends SearchDatabasesTestSupport {
                 assertError(answer, 503, "TEMPORARILY_UNAVAILABLE");
                 assertThat(answer.body().at("/error/retryable").asBoolean()).isTrue();
             }
+        }
+    }
+
+    @Test
+    void aDatabaseThatFailsWhileTheServiceRunsIsNeverAnEmptyResult() throws Exception {
+        vietnam.execute("ALTER TABLE search_listing RENAME TO search_listing_gone");
+        try {
+            for (String path : new String[] {"providers?" + CRITERIA, "providers/" + provider + "/rooms?" + CRITERIA,
+                    "rooms/" + room + "?" + DATES}) {
+                assertError(ask(path), 503, "TEMPORARILY_UNAVAILABLE");
+            }
+        } finally {
+            vietnam.execute("ALTER TABLE search_listing_gone RENAME TO search_listing");
         }
     }
 

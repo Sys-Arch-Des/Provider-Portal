@@ -20,8 +20,8 @@ import org.springframework.format.annotation.DateTimeFormat.ISO;
  * {@code cursor} and {@code limit} next to it.
  */
 record SearchPayload(String country, String city, @DateTimeFormat(iso = ISO.DATE) LocalDate checkIn,
-        @DateTimeFormat(iso = ISO.DATE) LocalDate checkOut, Integer adults, Integer children, Integer rooms, String q, List<RoomType> roomTypes, List<ProviderCategory> categories,
-        List<Amenity> amenities, String cursor, Integer limit) {
+        @DateTimeFormat(iso = ISO.DATE) LocalDate checkOut, Integer adults, Integer children, Integer rooms,
+        String q, List<RoomType> roomTypes, List<ProviderCategory> categories, List<Amenity> amenities, String cursor, Integer limit) {
 
     private static final int DEFAULT_LIMIT = 10;
 

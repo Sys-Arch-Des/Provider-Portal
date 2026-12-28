@@ -73,7 +73,7 @@ describe('Room as guests see it', () => {
     renderRoom(LOTUS, STAY, { ...mock, getRoom: async (...args) => ({ ...(await mock.getRoom(...args)), providerName: null, branchAddress: null }) });
 
     expect(await screen.findByRole('heading', { name: 'Deluxe Double' })).toBeTruthy();
-    expect(screen.getByText('Double bed · up to 2 guests · 4.6 from 212 reviews')).toBeTruthy();
+    expect(document.querySelector('.gr-meta')?.textContent).toBe('Double bed · up to 2 guests · 4.6 from 212 reviews');
   });
 
   it('says when the room does not exist and leads to Guest view', async () => {

@@ -13,7 +13,7 @@ function serviceWith(status: number, body: unknown) {
     Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })),
   );
   vi.stubGlobal('fetch', fetchMock);
-  return { service: createHttpSearchService(new HttpClient({ baseUrl: '' })), url: () => fetchMock.mock.calls[0][0] };
+  return { service: createHttpSearchService(new HttpClient({ baseUrl: '' })), url: () => fetchMock.mock.calls[0][0], options: () => fetchMock.mock.calls.map((call) => call[1]) };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -47,6 +47,15 @@ describe('createHttpSearchService', () => {
     const { service, url } = serviceWith(200, { roomId: 'r-1' });
     await expect(service.getRoom('r/1', CRITERIA)).resolves.toEqual({ roomId: 'r-1' });
     expect(url()).toBe('/api/v1/search/rooms/r%2F1?checkIn=2027-01-10&checkOut=2027-01-12');
+  });
+
+  it('stops the request when the page no longer needs the answer', async () => {
+    const { service, options } = serviceWith(200, { items: [], rooms: [] });
+    const { signal } = new AbortController();
+    await service.searchProviders(CRITERIA, undefined, signal);
+    await service.listRooms('p-1', CRITERIA, signal);
+    await service.getRoom('r-1', CRITERIA, signal);
+    expect(options().map((o) => o?.signal === signal)).toEqual([true, true, true]);
   });
 
   it('passes the error code on, so the page can tell an unknown room from a search that is down', async () => {
