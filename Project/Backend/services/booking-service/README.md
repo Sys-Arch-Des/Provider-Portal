@@ -210,6 +210,31 @@ Tests: `CustomerCancellationTest` and, over real Kafka, `QuoteKafkaTest.aCustome
 
 Tests: `CancelBookingTest` (every answer, two instances, cancel against approve, time zones, rollback, the PP-09 payload), `MissingPaymentTopicTest` (real Kafka without the payment topic), `MoneyReturnResultsTest` (every answer, two copies at once, rollback), `MoneyReturnResendTest` (same content, waiting times, two instances, a bad return before a good one, a shard that fails or does not answer) and `MoneyReturnKafkaTest` (CP's messages over real Kafka, a broken one, a database that does not answer).
 
+## The Bookings pages: list, one booking, Archive (M2-62)
+
+Through the Gateway, with the provider from `X-Provider-Id`, in the package `overview` (`ProviderBookingController`, `ProviderBookingQuery`, `BookingArchive`). The field names are those of the web app's `BookingListItem` and `BookingDetail`.
+
+| Request | Answer |
+|---|---|
+| `GET /api/v1/bookings` | `200` every booking of the provider, from every shard, all statuses and archived ones: new requests first, then by arrival (`receivedAt`), the newest first |
+| `GET /api/v1/bookings/{bookingId}` | `200` the row's fields plus `membership`, `subtotalAmount`, `discountPercent`, `approvedAt`, `reviewEligibleFrom`, `cancelledAt`, `cancellationReason` and `moneyReturn` |
+| `POST /api/v1/bookings/{bookingId}/archive` | `200` `{bookingId, bookingStatus, reservationVersion, archivedAt}` for a cancelled or completed booking |
+| `POST /api/v1/bookings/{bookingId}/unarchive` | `200` the same with `archivedAt: null` |
+
+| Error | When |
+|---|---|
+| `404 BOOKING_NOT_FOUND` | No such booking, or it belongs to another provider (the same answer on purpose) |
+| `409 BOOKING_NOT_ARCHIVABLE` | Archive of a new or confirmed booking: its stay may still happen |
+| `400 VALIDATION_ERROR` / `401 UNAUTHORIZED` | The booking ID is not a UUID / no `X-Provider-Id` |
+| `503 TEMPORARILY_UNAVAILABLE` | A shard did not answer. The list is never sent without that shard's bookings |
+
+- **Not stored yet:** `providerName` and `branchAddress` are `null`. The room events do not carry them; the web app shows the room instead.
+- **`receivedAt`** is when the guest paid (`payment.paid_at`). **Moments** are ISO 8601 in UTC; dates are `YYYY-MM-DD` in the property's time zone.
+- **`moneyReturn`** is the newest PP-09 sent because of a cancellation (`status`, `reference`, `failureCode`, `updatedAt`), or `null`. The release and payout after an approval are not a return.
+- **Archive** is the provider's own filing: the status, the version and the money stay as they are, and CP is not told. A second Archive keeps the first time. It waits for a cancel of the same booking on the booking row.
+
+Tests: `ProviderBookingsTest` (two shards, every answer).
+
 ## Booking outcomes for CP (CP-01, #145)
 
 After a booking changes, `BookingOutcomes.enqueue` stores its whole current state in the shard's `outbox_event`, in the transaction of the change. A relay per shard (`OutboxConfiguration`) publishes it to `rs.pp.booking.outcome` as `booking.outcome.changed`, with the booking as the key.
