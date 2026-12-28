@@ -68,6 +68,22 @@ EUREKA_USERNAME=pp EUREKA_PASSWORD=<letters-and-digits> ./mvnw -pl infrastructur
 
 Each service reads these environment variables (with local defaults): `PORT`, `EUREKA_URL` (`http://localhost:8761/eureka`, add the login as above), `KAFKA_BOOTSTRAP_SERVERS` (`localhost:9092`). Kafka is only contacted once a service sends or listens.
 
+## Database connections
+
+All services share one PostgreSQL in Compose, and each keeps its connections open. The limit is `max_connections=200` in `Project/Infra/docker-compose.yml`. Three of those are kept for superusers, so Account Service, which has an ordinary account, is the first to be refused when they run out.
+
+| Service | Databases | Connections for one copy |
+|---|---|---|
+| `account-service` | 3 | 30 |
+| `room-service` | 3 | 30 |
+| `search-service` | 3 | 15 |
+| `booking-service` | 3 | 15 |
+| `rating-service` | 1 | 10 |
+| `discount-service` | 1 | 10 |
+| **Total** | | **110** |
+
+A second copy of `account-service` makes it 140. A service opens up to 3 more for a short time while it migrates its databases. Two copies of every service would need 220, so before you add a database, a larger pool or more copies, add it up again. On another PostgreSQL, set its own limit in the same way.
+
 ## Sign-in when a copy of Account Service is down
 
 The gateway keeps one circuit breaker for each registered copy of `account-service`, for `POST /api/v1/auth/login` only (PP-LOGIN-U06, BE-U08). Settings are under `pp.gateway.login-circuit`.
