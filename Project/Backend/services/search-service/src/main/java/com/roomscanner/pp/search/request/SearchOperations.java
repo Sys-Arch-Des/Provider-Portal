@@ -11,7 +11,7 @@ final class SearchOperations {
 
     /** Request {@code { country, city, date }}; reply {@code { providers }}, see {@link TopProviders}. */
     static final KafkaOperation TOP_PROVIDERS = new KafkaOperation("PP-SEARCH-TOP-PROVIDERS",
-            "pp.search.request", "provider.top.request", "pp.search.response", "provider.top.response");
+            "pp.search.top.request", "provider.top.request", "pp.search.top.response", "provider.top.response");
 
     private SearchOperations() {
     }

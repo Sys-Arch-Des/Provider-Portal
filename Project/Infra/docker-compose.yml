@@ -204,6 +204,7 @@ services:
       SEARCH_US_URL: jdbc:postgresql://postgres:5432/search_us
       SEARCH_DB_USER: ${POSTGRES_USER}
       SEARCH_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      SEARCH_TOP_PROVIDERS_ENABLED: ${SEARCH_TOP_PROVIDERS_ENABLED:-false}
     depends_on:
       discovery:
         condition: service_healthy

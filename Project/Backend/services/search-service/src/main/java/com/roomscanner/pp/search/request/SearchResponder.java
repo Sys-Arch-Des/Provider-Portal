@@ -1,6 +1,7 @@
 package com.roomscanner.pp.search.request;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -25,6 +26,7 @@ import com.roomscanner.pp.search.shard.UnknownRoomException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Component;
@@ -54,14 +56,21 @@ class SearchResponder {
     private final SearchService search;
     private final EnvelopeCodec codec;
 
+    /**
+     * @param topProviders off until the broker lets us read {@code pp.search.top.request}. All requests share one consumer,
+     *        and Kafka stops it for a topic it may not read, so CP's searches would stop too.
+     */
     SearchResponder(RequestResponder responder, EnvelopeCodec codec, SearchService search,
-            @Qualifier("searchPool") ThreadPoolTaskExecutor searchPool) {
+            @Qualifier("searchPool") ThreadPoolTaskExecutor searchPool,
+            @Value("${search.top-providers.enabled}") boolean topProviders) {
         this.search = search;
         this.codec = codec;
         responder.on(KafkaOperations.PP_01_SEARCH_PROVIDERS, answer(this::findProviders), searchPool);
         responder.on(KafkaOperations.PP_02_LIST_ROOMS, answer(this::findRooms), searchPool);
         responder.on(KafkaOperations.PP_03_GET_ROOM, answer(this::findRoom), searchPool);
-        responder.on(SearchOperations.TOP_PROVIDERS, answer(this::findTopProviders), searchPool);
+        if (topProviders) {
+            responder.on(SearchOperations.TOP_PROVIDERS, answer(this::findTopProviders), searchPool);
+        }
     }
 
     private ProviderPage findProviders(JsonNode payload) {
@@ -92,7 +101,12 @@ class SearchResponder {
         }
         var oneNightForOneGuest = new SearchPayload(request.country(), request.city(), request.date(),
                 request.date().plusDays(1), 1, 0, 1, null, null, null, null, null, TOP_PROVIDERS);
-        return TopProviders.of(search.findProviders(oneNightForOneGuest.toCriteria(), null, TOP_PROVIDERS).items());
+        var criteria = oneNightForOneGuest.toCriteria();
+        try {
+            return TopProviders.of(search.findProviders(criteria, null, TOP_PROVIDERS).items());
+        } catch (UnknownCountryException e) { // an event can be anywhere; where we have no rooms, nobody qualifies
+            return TopProviders.of(List.of());
+        }
     }
 
     /** CP treats our IDs as opaque text. One that is not a UUID is no ID of ours, so it becomes one nobody has. */

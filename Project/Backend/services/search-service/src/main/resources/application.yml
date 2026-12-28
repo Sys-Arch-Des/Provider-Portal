@@ -40,6 +40,8 @@ search:
     retry:  # wait between tries of an event that failed because a database is down
       initial: 1s
       max: 30s
+  top-providers:
+    enabled: ${SEARCH_TOP_PROVIDERS_ENABLED:false}  # true only after pp may read pp.search.top.request, see the README
 
 eureka:
   client:

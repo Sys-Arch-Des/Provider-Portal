@@ -146,13 +146,19 @@ class SearchResponderTest extends SearchDatabasesTestSupport {
     }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {"country|null", "country|\"TH\"", "city|null", "city|\" \"", "date|null",
+    @CsvSource(delimiter = '|', value = {"country|null", "city|null", "city|\" \"", "date|null",
             "date|\"2027-01-10T01:00:00Z\""})
     void theTopProvidersNeedACountryACityAndADate(String field, String value) {
         ObjectNode request = json(EVENT);
         request.set(field, json("{\"value\":" + value + "}").get("value"));
 
         assertError(ask("provider.top.request", request.toString()), "VALIDATION_ERROR", false);
+    }
+
+    @Test
+    void anEventInACountryWithoutOurRoomsHasNoTopProviders() {
+        assertThat(ask("provider.top.request", json(EVENT).put("country", "TH").toString()).path("data"))
+                .isEqualTo(json("{\"providers\":[]}"));
     }
 
     @Test
@@ -234,6 +240,15 @@ class SearchResponderTest extends SearchDatabasesTestSupport {
         return "{\"providerId\":\"" + providerId + "\",\"criteria\":" + CRITERIA + "}";
     }
 
+    @Test
+    void switchedOffTheTopicOfTheTopProvidersIsNotRead() {
+        var responder = new RequestResponder((topic, key, json) -> CompletableFuture.completedFuture(null), codec);
+
+        new SearchResponder(responder, codec, null, new ThreadPoolTaskExecutor(), false);
+
+        assertThat(responder.requestTopics()).containsExactlyInAnyOrder("rs.pp.search.request", "rs.pp.rooms.request");
+    }
+
     private static String roomWith(String roomId) {
         return "{\"roomId\":\"" + roomId + "\",\"checkIn\":\"2027-01-10\",\"checkOut\":\"2027-01-12\"}";
     }
@@ -259,7 +274,7 @@ class SearchResponderTest extends SearchDatabasesTestSupport {
         ThreadPoolTaskExecutor pool = new SearchRequestConfiguration().searchPool();
         pool.initialize();
         try {
-            new SearchResponder(responder, codec, new SearchService(new SearchRepository(router)), pool);
+            new SearchResponder(responder, codec, new SearchService(new SearchRepository(router)), pool, true);
             responder.onRecord("key", """
                     {"messageId":"m-1","type":"%s","timestamp":"2026-12-26T14:00:00Z","correlationId":"c-1",
                      "attempt":1,"payload":%s}""".formatted(type, payload)).join();
