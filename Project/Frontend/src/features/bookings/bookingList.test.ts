@@ -30,6 +30,14 @@ describe('propertiesOf', () => {
       'District 1, Ho Chi Minh City',
     ]);
   });
+
+  it('says "Your property" for a property without a name', async () => {
+    const [first] = await bookings;
+    expect(propertiesOf([{ ...first, branchAddress: null }, { ...first, branchId: 'b-2', branchAddress: '  ' }]).map((p) => p.name)).toEqual([
+      'Your property',
+      'Your property',
+    ]);
+  });
 });
 
 describe('countByTab', () => {

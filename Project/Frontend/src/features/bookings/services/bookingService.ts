@@ -27,16 +27,38 @@ export interface BookingService {
   unarchive(bookingId: string): Promise<BookingChange>;
 }
 
+/** The part of GET /api/v1/branches (room-service) that names a property. */
+interface BranchName {
+  branchId: string;
+  name: string;
+  cityName: string;
+}
+
 export function createHttpBookingService(http: HttpClient): BookingService {
-  // The Booking Service has no list, no detail, no provider cancel and no archive yet (Sprint 3). Failing here shows the page's error
-  // state instead of an empty list that would look like "no bookings".
-  const missing = (what: string) => () => Promise.reject(new Error(`The bookings API has no ${what} yet`));
+  const path = (bookingId: string, action = '') => `/api/v1/bookings/${encodeURIComponent(bookingId)}${action}`;
+
+  // The Booking Service does not store the property's name yet (#284), so it sends `branchAddress: null`. The room service
+  // knows it. When that call fails, the bookings still show, with "Your property" (bookingText.propertyName).
+  const propertyNames = (signal?: AbortSignal) =>
+    http
+      .get<BranchName[]>('/api/v1/branches', { signal })
+      .then((branches) => new Map(branches.map((b) => [b.branchId, `${b.name}, ${b.cityName}`])))
+      .catch(() => new Map<string, string>());
+  const named = <B extends BookingListItem>(booking: B, names: Map<string, string>): B =>
+    booking.branchAddress ? booking : { ...booking, branchAddress: names.get(booking.branchId) ?? null };
+
   return {
-    listBookings: missing('list'),
-    getBooking: missing('detail'),
-    approve: (bookingId) => http.post<BookingChange>(`/api/v1/bookings/${encodeURIComponent(bookingId)}/approve`),
-    cancel: missing('cancel'),
-    archive: missing('archive'),
-    unarchive: missing('unarchive'),
+    listBookings: async (signal) => {
+      const [bookings, names] = await Promise.all([http.get<BookingListItem[]>('/api/v1/bookings', { signal }), propertyNames(signal)]);
+      return bookings.map((b) => named(b, names));
+    },
+    getBooking: async (bookingId, signal) => {
+      const [booking, names] = await Promise.all([http.get<BookingDetail>(path(bookingId), { signal }), propertyNames(signal)]);
+      return named(booking, names);
+    },
+    approve: (bookingId) => http.post<BookingChange>(path(bookingId, '/approve')),
+    cancel: (bookingId, message) => http.post<BookingChange>(path(bookingId, '/cancel'), { body: { reason: message } }),
+    archive: (bookingId) => http.post<BookingChange>(path(bookingId, '/archive')),
+    unarchive: (bookingId) => http.post<BookingChange>(path(bookingId, '/unarchive')),
   };
 }

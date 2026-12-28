@@ -10,11 +10,16 @@ export interface PropertyOption {
   name: string;
 }
 
+/** The property's name, or "Your property" when neither the Booking Service nor the room service gave one. */
+export function propertyName(booking: Pick<BookingListItem, 'branchAddress'>) {
+  return booking.branchAddress?.trim() || 'Your property';
+}
+
 /** The properties that have bookings, in the order they first appear. */
 export function propertiesOf(items: readonly BookingListItem[]): PropertyOption[] {
   const seen = new Map<string, PropertyOption>();
   for (const b of items) {
-    if (!seen.has(b.branchId)) seen.set(b.branchId, { branchId: b.branchId, name: b.branchAddress });
+    if (!seen.has(b.branchId)) seen.set(b.branchId, { branchId: b.branchId, name: propertyName(b) });
   }
   return [...seen.values()];
 }
