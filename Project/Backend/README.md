@@ -41,7 +41,7 @@ For local development the gateway can skip the token check and treat every reque
 
 ### When a service does not answer
 
-A service has 35 seconds to answer once it has the whole request (`pp.gateway.response-timeout`). The time a browser needs to send a large photo does not count. Then the caller gets `504 GATEWAY_TIMEOUT`. The service may have done what it was asked, so `retryable` is `true` only for a `GET` or a request with an `Idempotency-Key`. The limit has to stay longer than the longest wait of any service, which is 30 seconds in Rating Service. The session check and sign-in have shorter limits of their own.
+A service has 35 seconds to answer once it has the whole request (`pp.gateway.response-timeout`). The time a browser needs to send a large photo does not count. A service that stops reading a large photo has the same 35 seconds for each part of it. Then the caller gets `504 GATEWAY_TIMEOUT`. The service may have done what it was asked, so `retryable` is `true` only for a `GET`, a `HEAD` or a request with an `Idempotency-Key`. Only Account Service reads that header, so do not send it to another service until that service does too. The limit has to stay longer than the longest wait of any service, which is 30 seconds in Rating Service. The session check and sign-in have shorter limits of their own.
 
 ## Build and test
 
@@ -86,7 +86,7 @@ All services share one PostgreSQL in Compose, and each keeps its connections ope
 | `discount-service` | 1 | 10 |
 | **Total** | | **110** |
 
-A second copy of `account-service` makes it 140. A service opens up to 3 more for a short time while it migrates its databases. Two copies of every service would need 220, so before you add a database, a larger pool or more copies, add it up again. On another PostgreSQL, set its own limit in the same way.
+A second copy of `account-service` makes it 140. Migrations at startup need no more than this. `account-service` opens its connections when it first uses them, about a minute after it starts if no request comes, so count them after that. Two copies of every service would need 220, so before you add a database, a larger pool or more copies, add it up again. On another PostgreSQL, set its own limit in the same way.
 
 ## Sign-in when a copy of Account Service is down
 

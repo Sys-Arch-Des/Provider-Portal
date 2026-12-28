@@ -4,7 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.netty.handler.timeout.ReadTimeoutException;
+import io.netty.handler.timeout.WriteTimeoutException;
 import java.net.ConnectException;
+import java.util.List;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,6 +15,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
+import org.springframework.mock.web.server.MockServerWebExchange;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "eureka.client.enabled=false",
@@ -29,6 +34,8 @@ class ServiceUnavailableTest {
 
     @Autowired
     private TestRestTemplate rest;
+    @Autowired
+    private ServiceUnavailableHandler handler;
 
     private final ObjectMapper json = new ObjectMapper();
 
@@ -63,6 +70,18 @@ class ServiceUnavailableTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(response.getHeaders().containsKey("Retry-After")).isFalse();
+    }
+
+    /** While the request was still being written, or while waiting for the answer. */
+    @Test
+    void bothTimeoutsOfAServiceGiveA504() {
+        for (var timeout : List.of(WriteTimeoutException.INSTANCE, ReadTimeoutException.INSTANCE)) {
+            var exchange = MockServerWebExchange.from(MockServerHttpRequest.post("/api/v1/photos"));
+
+            handler.handle(exchange, timeout).block();
+
+            assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT);
+        }
     }
 
     @Test
