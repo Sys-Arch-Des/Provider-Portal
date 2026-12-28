@@ -20,8 +20,8 @@ export interface BookingService {
   getBooking(bookingId: string, signal?: AbortSignal): Promise<BookingDetail>;
   /** Confirms a new request (409 BOOKING_NOT_PENDING when it is not new any more). */
   approve(bookingId: string): Promise<BookingChange>;
-  /** Cancels a booking for the provider; on a new request this is "Decline". The guest reads the message. */
-  cancel(bookingId: string, message: string): Promise<BookingChange>;
+  /** Cancels a booking for the provider; on a new request this is "Decline". Booking saves the reason; the guest does not see it. */
+  cancel(bookingId: string, reason: string): Promise<BookingChange>;
   /** Moves a booking to the Archived tab, or back. Nothing changes for the guest or the money. */
   archive(bookingId: string): Promise<BookingChange>;
   unarchive(bookingId: string): Promise<BookingChange>;

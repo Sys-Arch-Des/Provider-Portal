@@ -141,7 +141,7 @@ export function createMockBookingService(latencyMs = 300, now: () => Date = () =
       return booking;
     },
     approve: (bookingId) => change(bookingId, ['PENDING'], 'APPROVED', { approvedAt: now().toISOString() }),
-    cancel: (bookingId, message) => change(bookingId, ['PENDING', 'APPROVED'], 'CANCELLED_BY_PROVIDER', cancellation(now(), message)),
+    cancel: (bookingId, reason) => change(bookingId, ['PENDING', 'APPROVED'], 'CANCELLED_BY_PROVIDER', cancellation(now(), reason)),
     archive: (bookingId) => setArchived(bookingId, now().toISOString()),
     unarchive: (bookingId) => setArchived(bookingId, null),
   };
