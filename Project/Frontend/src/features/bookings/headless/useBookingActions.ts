@@ -14,7 +14,7 @@ export type ActionOutcome =
   | { kind: 'changed'; booking: BookingListItem | null }
   /**
    * The booking is still as it was. `other` can be tried again; the two others cannot: the payment has not arrived, or
-   * the check-in day has started, so the booking can no longer be cancelled.
+   * the check-in day has started, so the booking can no longer be cancelled (known only once the booking was read again).
    */
   | { kind: 'failed'; reason: FailReason }
   /** The bookings could not be read either: the action may or may not have worked. */
@@ -56,7 +56,9 @@ export function useBookingActions({ apply, refresh }: UseBookingActionsOptions) 
         const code = e instanceof HttpError ? e.code : undefined;
         const reason: FailReason = (code && REFUSALS.get(code)) || 'other';
         const items = await refresh();
-        if (!items) return reason !== 'other' ? { kind: 'failed', reason } : { kind: 'unknown' };
+        // Only a missing payment is certain without reading the booking again. BOOKING_NOT_CANCELLABLE also comes for a
+        // booking that is already cancelled or completed, perhaps by this very action, so it needs the read (#310 review).
+        if (!items) return reason === 'payment-not-received' ? { kind: 'failed', reason } : { kind: 'unknown' };
         const now = items.find((b) => b.bookingId === id) ?? null;
         if (now && isDone(now)) return { kind: 'done' };
         if (now?.bookingStatus === booking.bookingStatus) return { kind: 'failed', reason };
