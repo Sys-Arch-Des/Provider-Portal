@@ -84,6 +84,10 @@ class MoneyReturnResults {
                     updated_at = now()
                 WHERE operation_id = ?
                 """, result.status(), result.providerOperationReference(), result.failureCode(), result.operationId());
+        if (!result.status().equals("SUCCEEDED")) {
+            log.warn("Money return {} ended as {} ({}): the customer did not get the money", result.operationId(),
+                    result.status(), result.failureCode());
+        }
         updatePayment(shard, booking, operation.type(), result);
         Integer version = shard.queryForObject("""
                 UPDATE booking SET version = version + 1, updated_at = now() WHERE booking_id = ? RETURNING version

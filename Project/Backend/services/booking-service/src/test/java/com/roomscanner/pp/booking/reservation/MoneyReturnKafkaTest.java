@@ -53,7 +53,7 @@ class MoneyReturnKafkaTest extends BookingDatabasesTestSupport {
                     .map(name -> new NewTopic(name, 1, (short) 1)).toList()).all().get(30, TimeUnit.SECONDS);
         }
         emptyAllTables(); // the outbox may hold rows of another test class
-        booking = startService(KAFKA.getBootstrapServers());
+        booking = startService(KAFKA.getBootstrapServers(), "--booking.money-returns.check=PT1S");
         cp = new KafkaProducer<>(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()), new StringSerializer(),
                 new StringSerializer());
     }
@@ -134,6 +134,24 @@ class MoneyReturnKafkaTest extends BookingDatabasesTestSupport {
         awaitStatus("SUCCEEDED");
         assertThat(setAside()).isEmpty();
         assertThat(shard.queryForObject("SELECT version FROM booking", Integer.class)).isEqualTo(3);
+    }
+
+    /** The service itself looks for open returns. CP's answer to the second request then settles this one. */
+    @Test
+    void aReturnWithoutAnAnswerIsSentToCpAgain() {
+        await().atMost(Duration.ofSeconds(20)).until(() -> requestsSent() == 1);
+        shard.update("UPDATE payment_operation SET updated_at = now() - interval '61 seconds'");
+
+        await().atMost(Duration.ofSeconds(20)).until(() -> requestsSent() == 2);
+        acknowledge("SUCCEEDED", "\"PAYOUT-ITEM-1\"");
+        awaitStatus("SUCCEEDED");
+    }
+
+    private int requestsSent() {
+        return shard.queryForObject("""
+                SELECT count(*) FROM outbox_event
+                WHERE topic = 'rs.cp.payment.command.request' AND published_at IS NOT NULL
+                """, Integer.class);
     }
 
     private void acknowledge(String status, String reference) {
