@@ -13,6 +13,8 @@ Owns the provider's branches and rooms, and publishes every change on `pp.room.e
 - **Writes:** the city gives the country, and the country gives the shard. A CHECK on each shard refuses the other country's branches.
 - **Reads:** the directory gives the country of an ID, then only that shard is read. A provider's branch list reads only the countries where it has branches.
 - **In code:** all shard work goes through `Shards.read(country, ...)` or `Shards.write(country, ...)`, one transaction on one shard. Work without a shard fails.
+- **A database that is down or hangs (#308, point 19):** a request waits at most 3 s for a connection and 3 s for each answer, a row lock included, then gets `503` with `Retry-After: 5`. The other shard goes on. After a write, a `503` does not say whether it was saved: a commit that got no answer may still have gone through. Limits are in `RoomDatabases`; migrations have their own (60 s for each statement).
+- **Price limit (#308, point 23):** `pricePerNightMinor` is at most 10,000,000,000 (10 billion VND, or 100 million USD), so a 30-night total in Booking does not overflow, for up to 30 million rooms. A higher one gets `400`. A room saved earlier with a higher price keeps it until it is edited.
 - **Changing a country:** edit the cities in `V2__reference_data.sql` (a new migration once merged) and `room.databases.shards`. The service doesn't start if the two disagree.
 
 ## REST API
