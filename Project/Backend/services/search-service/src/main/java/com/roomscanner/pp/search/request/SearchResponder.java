@@ -2,7 +2,6 @@ package com.roomscanner.pp.search.request;
 
 import java.time.LocalDate;
 import java.util.List;
-import java.util.UUID;
 import java.util.function.Function;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
@@ -84,13 +83,13 @@ class SearchResponder {
             throw new IllegalArgumentException("criteria is required");
         }
         var criteria = request.criteria().toCriteria();
-        return search.findRooms(id("providerId", request.providerId()), criteria);
+        return search.findRooms(SearchPayload.id("providerId", request.providerId()), criteria);
     }
 
     private RoomDetail findRoom(JsonNode payload) {
         RoomPayload request = codec.convert(payload, RoomPayload.class);
         var stay = new Stay(request.checkIn(), request.checkOut());
-        return search.findRoom(id("roomId", request.roomId()), stay);
+        return search.findRoom(SearchPayload.id("roomId", request.roomId()), stay);
     }
 
     /** Without a filter or keyword, a search already returns the best rated first and then goes by provider ID. */
@@ -106,18 +105,6 @@ class SearchResponder {
             return TopProviders.of(search.findProviders(criteria, null, TOP_PROVIDERS).items());
         } catch (UnknownCountryException e) { // an event can be anywhere; where we have no rooms, nobody qualifies
             return TopProviders.of(List.of());
-        }
-    }
-
-    /** CP treats our IDs as opaque text. One that is not a UUID is no ID of ours, so it becomes one nobody has. */
-    private static UUID id(String field, String value) {
-        if (value == null || value.isBlank()) {
-            throw new IllegalArgumentException(field + " is required");
-        }
-        try {
-            return UUID.fromString(value);
-        } catch (IllegalArgumentException notOurs) {
-            return new UUID(0, 0);
         }
     }
 

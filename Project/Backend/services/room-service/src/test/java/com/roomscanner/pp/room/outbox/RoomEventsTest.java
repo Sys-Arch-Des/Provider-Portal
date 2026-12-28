@@ -104,6 +104,41 @@ class RoomEventsTest extends RoomServiceTestSupport {
     }
 
     @Test
+    void anUpdateIsPublishedAsTheNextVersionFromTheSameTransaction() {
+        String room = createRoom(createBranch(alice, "hcmc"));
+
+        assertThat(put(alice, "/api/v1/rooms/" + room, "1", update()).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        // The room row was last written by the transaction that inserted the newest event.
+        assertThat(shard("VN").queryForObject("""
+                SELECT r.xmin = o.xmin FROM room r JOIN outbox_event o ON o.aggregate_id = r.room_id::text
+                WHERE r.room_id = ? ORDER BY o.created_at DESC LIMIT 1""", Boolean.class, UUID.fromString(room))).isTrue();
+
+        relays.runOnce();
+        List<JsonNode> versions = recordsFor(List.of(room, room)).stream()
+                .<JsonNode>map(r -> codec.decode(r.value()).payload()).toList();
+        assertThat(versions).extracting(v -> v.get("sourceVersion").asLong()).containsExactly(1L, 2L);
+        JsonNode payload = versions.getLast();
+        assertThat(payload.get("name").asText()).isEqualTo("Garden Twin");
+        assertThat(payload.get("quantity").asInt()).isEqualTo(1);
+        assertThat(payload.at("/pricePerNight/amount").asLong()).isEqualTo(990_000);
+        assertThat(payload.get("bookable").asBoolean()).isFalse();
+        assertThat(payload.get("amenities")).extracting(JsonNode::asText).containsExactly("PETS_ALLOWED");
+    }
+
+    @Test
+    void anUpdateIsNotSavedWhenItsEventCantBeSaved() {
+        String room = createRoom(createBranch(alice, "hcmc"));
+        JsonNode before = get(alice, "/api/v1/rooms/" + room).getBody();
+        doThrow(new IllegalStateException("outbox is broken")).when(outbox).roomUpserted(any(), any(), any());
+
+        assertThat(put(alice, "/api/v1/rooms/" + room, "1", update()).getStatusCode())
+                .isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+
+        assertThat(get(alice, "/api/v1/rooms/" + room).getBody()).isEqualTo(before);
+    }
+
+    @Test
     void aRoomInVietTriIsPublishedWithItsCity() {
         String room = createRoom(createBranch(alice, "viet-tri"));
 
@@ -134,6 +169,13 @@ class RoomEventsTest extends RoomServiceTestSupport {
         shard("VN").update("UPDATE outbox_event SET next_attempt_at = now()");
         relays.runOnce();
         assertThat(unpublished("VN")).isZero();
+    }
+
+    private static Map<String, Object> update() {
+        Map<String, Object> body = room();
+        body.putAll(Map.of("name", "Garden Twin", "quantity", 1, "pricePerNightMinor", 990_000, "bookable", false,
+                "amenities", List.of("PETS_ALLOWED")));
+        return body;
     }
 
     private String createRoom(String branch) {

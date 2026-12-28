@@ -45,6 +45,12 @@ export interface RoomRequest {
   amenities: string[];
 }
 
+/**
+ * Body of PUT /api/v1/rooms/{roomId}: every field is replaced, so a description or date left out is cleared.
+ * The currency stays the one of the property's city.
+ */
+export type RoomUpdateRequest = RoomRequest;
+
 /** A city a property can be in. GET /api/v1/cities */
 export interface CityView {
   cityCode: string;

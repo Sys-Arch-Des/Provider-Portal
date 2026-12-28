@@ -6,7 +6,6 @@ import com.roomscanner.pp.messaging.EnvelopeCodec.InvalidEnvelopeException;
 import com.roomscanner.pp.messaging.MessageEnvelope;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
@@ -46,11 +45,7 @@ class RoomEventListener {
         try {
             roomSnapshots.apply(room);
         } catch (UncategorizedSQLException failure) {
-            // Retry only a database that is temporarily unavailable; a deterministic SQL error is set aside.
-            if (TemporarySqlStates.isTemporary(failure.getSQLException())) {
-                throw new TransientDataAccessResourceException("Room snapshot write temporarily failed", failure);
-            }
-            throw failure;
+            throw TemporarySqlStates.retryable(failure);
         }
     }
 }

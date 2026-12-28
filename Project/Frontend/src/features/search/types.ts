@@ -65,8 +65,9 @@ export interface RoomListing {
 /** One room for its own page: PP-03, plus the property's name and rating, which PP-03 does not have. */
 export interface GuestRoom extends RoomListing {
   description: string;
-  branchAddress: string;
-  providerName: string;
+  branchAddress: string | null;
+  /** Null until the property's profile is published. */
+  providerName: string | null;
   /** Null until the first review. */
   overallRating: number | null;
   ratingCount: number;
