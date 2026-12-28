@@ -32,6 +32,170 @@ describe('RoomEditPage', () => {
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /Bed/ }).value).toBe('DOUBLE_BED');
   });
 
+  it('saves every field and returns to the rooms of the property', async () => {
+    const user = userEvent.setup();
+    const mock = createMockRoomService(0);
+    const updateRoom = vi.fn(mock.updateRoom);
+    const router = renderPage({ ...mock, updateRoom });
+    const box = (name: RegExp) => screen.getByLabelText<HTMLInputElement>(name);
+    const retype = async (name: RegExp, text: string) => {
+      await user.clear(box(name));
+      await user.type(box(name), text);
+    };
+    await screen.findByRole('heading', { level: 1, name: 'Deluxe Double' });
+
+    await retype(/Room name/, 'Garden Twin');
+    await user.selectOptions(screen.getByRole('combobox', { name: /Bed/ }), 'Two single beds');
+    await retype(/Sleeps/, '3');
+    await retype(/How many you have/, '4');
+    await retype(/Price per night/, '990,000');
+    await user.type(box(/Open for booking from/), '2027-02-01');
+    await user.type(box(/Until/), '2027-06-30');
+    await retype(/Description/, 'Faces the garden');
+    await user.click(screen.getByRole('switch', { name: 'Open for booking' }));
+    await user.click(screen.getByRole('button', { name: 'Kitchen' }));
+    await user.click(screen.getByRole('button', { name: 'Free Wi-Fi' }));
+    await user.click(screen.getByRole('button', { name: 'Save room' }));
+
+    await screen.findByText('rooms page');
+    expect(router.state.location.search).toBe('?property=riverside');
+    expect(updateRoom).toHaveBeenCalledExactlyOnceWith('deluxe-double', 1, {
+      name: 'Garden Twin', description: 'Faces the garden', roomType: 'SINGLE_TWIN_BED', maxGuests: 3, quantity: 4,
+      pricePerNightMinor: 990_000, availableFrom: '2027-02-01', availableUntil: '2027-06-30', bookable: false,
+      amenities: ['PRIVATE_BATHROOM', 'AIR_CONDITIONING', 'KITCHEN'],
+    });
+    expect(await mock.getRoom('deluxe-double')).toMatchObject({ name: 'Garden Twin', quantity: 4, version: 2 });
+  });
+
+  it('edits a price in the currency of the room', async () => {
+    const user = userEvent.setup();
+    const mock = createMockRoomService(0);
+    const updateRoom = vi.fn(mock.updateRoom);
+    const getRoom: RoomService['getRoom'] = async (id) => ({
+      ...await mock.getRoom(id), pricePerNight: { amount: 8_550, currency: 'USD' },
+    });
+    renderPage({ ...mock, getRoom, updateRoom });
+
+    const price = await screen.findByLabelText<HTMLInputElement>(/Price per night/);
+    expect(price.value).toBe('85.50');
+    await user.clear(price);
+    await user.type(price, '90.25');
+    expect(screen.getByText('$90.25 before any promotion.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Save room' }));
+
+    await screen.findByText('rooms page');
+    expect(updateRoom.mock.calls[0][2].pricePerNightMinor).toBe(9_025);
+  });
+
+  it('shows a wrong value next to its field and does not save it', async () => {
+    const user = userEvent.setup();
+    const updateRoom = vi.fn();
+    renderPage({ updateRoom });
+
+    const quantity = await screen.findByLabelText<HTMLInputElement>(/How many you have/);
+    await user.clear(quantity);
+    await user.type(quantity, '0{Enter}');
+
+    expect(quantity.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText('Enter at least 1 room.')).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save room' }).disabled).toBe(true);
+    expect(updateRoom).not.toHaveBeenCalled();
+  });
+
+  it('shows what Room Service refuses next to its field and keeps the edit', async () => {
+    const user = userEvent.setup();
+    const updateRoom = vi.fn().mockRejectedValue(new HttpError(400, {
+      code: 'VALIDATION_ERROR', message: 'quantity is not valid', retryable: false,
+      fieldErrors: [{ field: 'quantity', message: 'is not valid' }],
+    }));
+    renderPage({ updateRoom });
+
+    const quantity = await screen.findByLabelText<HTMLInputElement>(/How many you have/);
+    await user.clear(quantity);
+    await user.type(quantity, '99999999999');
+    await user.click(screen.getByRole('button', { name: 'Save room' }));
+
+    expect(await screen.findByText('Is not valid.')).toBeTruthy();
+    expect(quantity.getAttribute('aria-invalid')).toBe('true');
+    expect(quantity.value).toBe('99999999999');
+  });
+
+  it('does not overwrite an edit someone else saved, and loads theirs on request', async () => {
+    const user = userEvent.setup();
+    const mock = createMockRoomService(0);
+    renderPage(mock);
+    const name = await screen.findByLabelText<HTMLInputElement>(/Room name/);
+    const { version, pricePerNight, availableFrom, availableUntil, ...room } = await mock.getRoom('deluxe-double');
+    await mock.updateRoom('deluxe-double', version, {
+      ...room, name: 'Their name', pricePerNightMinor: pricePerNight.amount,
+      availableFrom: availableFrom ?? undefined, availableUntil: availableUntil ?? undefined,
+    });
+
+    await user.clear(name);
+    await user.type(name, 'My name');
+    await user.click(screen.getByRole('button', { name: 'Save room' }));
+
+    expect(await screen.findByText(/Someone else changed this room/)).toBeTruthy();
+    expect((await mock.getRoom('deluxe-double')).name).toBe('Their name');
+    expect(name.value).toBe('My name');
+
+    await user.click(screen.getByRole('button', { name: 'Load the latest version' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Their name' })).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>(/Room name/).value).toBe('Their name');
+    expect(screen.queryByText(/Someone else changed this room/)).toBeNull();
+  });
+
+  it('saves after a photo was added, although the photo made a new version', async () => {
+    const user = userEvent.setup();
+    const mock = createMockRoomService(0);
+    renderPage(mock);
+    const name = await screen.findByLabelText<HTMLInputElement>(/Room name/);
+    await user.upload(screen.getByLabelText('Choose photos'), jpeg('desk.jpg'));
+    await vi.waitFor(() => expect(screen.getAllByRole('button', { name: /^Remove photo/ })).toHaveLength(3));
+
+    await user.clear(name);
+    await user.type(name, 'My name');
+    await user.click(screen.getByRole('button', { name: 'Save room' }));
+
+    await screen.findByText('rooms page');
+    const saved = await mock.getRoom('deluxe-double');
+    expect(saved).toMatchObject({ name: 'My name', version: 3 });
+    expect(saved.images).toHaveLength(3);
+  });
+
+  it('a photo added after someone else’s edit does not hide that edit', async () => {
+    const user = userEvent.setup();
+    const mock = createMockRoomService(0);
+    renderPage(mock);
+    await screen.findByLabelText(/Room name/);
+    const { version, pricePerNight, availableFrom, availableUntil, ...room } = await mock.getRoom('deluxe-double');
+    await mock.updateRoom('deluxe-double', version, {
+      ...room, quantity: 3, pricePerNightMinor: pricePerNight.amount,
+      availableFrom: availableFrom ?? undefined, availableUntil: availableUntil ?? undefined,
+    });
+    await user.upload(screen.getByLabelText('Choose photos'), jpeg('desk.jpg'));
+    await vi.waitFor(() => expect(screen.getAllByRole('button', { name: /^Remove photo/ })).toHaveLength(3));
+
+    await user.click(screen.getByRole('button', { name: 'Save room' }));
+
+    expect(await screen.findByText(/Someone else changed this room/)).toBeTruthy();
+    expect((await mock.getRoom('deluxe-double')).quantity).toBe(3);
+  });
+
+  it.each([
+    [new HttpError(403, null), 'This room is no longer yours or no longer exists.'],
+    [new HttpError(503, null), 'The room can’t be saved right now. Try again in a moment.'],
+    [new Error('network'), 'The room could not be saved. Try again.'],
+  ])('says why saving failed (%s) and stays on the page', async (failure, message) => {
+    const user = userEvent.setup();
+    const router = renderPage({ updateRoom: vi.fn().mockRejectedValue(failure) });
+
+    await user.click(await screen.findByRole('button', { name: 'Save room' }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe(message);
+    expect(router.state.location.pathname).toBe('/rooms/deluxe-double/edit');
+  });
+
   it('offers Try again when the room cannot be loaded', async () => {
     const user = userEvent.setup();
     const mock = createMockRoomService(0);
