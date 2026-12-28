@@ -12,8 +12,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
 /**
- * Archiving is not built yet (it waits for Booking's active-booking check), so these tests write the archive rows
- * the way archiving will: the room_route is marked archived and the row is in room_archive on the branch's shard.
+ * Reading archived rooms. These tests write the archive rows themselves, as {@link RoomArchiver} does: the room_route is
+ * marked archived and the row is in room_archive on the branch's shard. {@link RoomArchiveApiTest} archives for real.
  */
 class ArchivedRoomsApiTest extends RoomServiceTestSupport {
 
