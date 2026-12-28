@@ -48,7 +48,11 @@ const apiError = (
   ...extra,
 });
 
-export function createMockProfileApi(latencyMs = 400): MockProfileApi {
+/** seed overrides the starting account, e.g. { authType: 'SSO', ssoProvider: 'GOOGLE' } for an SSO account. */
+export function createMockProfileApi(
+  latencyMs = 400,
+  seed: Partial<Pick<ProfileView, 'authType' | 'ssoProvider'>> = {},
+): MockProfileApi {
   let profile: ProfileView = {
     accountId: 'acc_7f3c',
     version: 3,
@@ -66,6 +70,8 @@ export function createMockProfileApi(latencyMs = 400): MockProfileApi {
     category: 'HOTEL',
     logo: null,
     editableFields: ['companyName', 'phone', 'countryOfResidence', 'addressLine', 'city', 'category'],
+
+    ...seed,
   };
   let shard = shardOf(profile.countryOfResidence);
   let pendingFailure: MockFailure | null = null;
@@ -130,7 +136,7 @@ export function createMockProfileApi(latencyMs = 400): MockProfileApi {
       if (file.size > MAX_LOGO_BYTES) {
         throw apiError(413, 'IMAGE_TOO_LARGE', 'The image must be 5 MB or smaller.');
       }
-      // The real backend resizes to 256x256 WebP; the mock just shows the file.
+      // The real backend stores a WebP that fits in 256x256; the mock just shows the file.
       const logo: LogoView = { url: URL.createObjectURL(file), width: 256, height: 256, sizeBytes: file.size };
       profile = { ...profile, logo }; // logo is its own resource: no profile version bump
       return logo;

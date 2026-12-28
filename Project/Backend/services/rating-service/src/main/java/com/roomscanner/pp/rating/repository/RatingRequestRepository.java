@@ -9,6 +9,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface RatingRequestRepository extends JpaRepository<RatingRequest, UUID> {
 
-    /** Pending requests whose resend time has come (used by the retry job in Sprint 2). */
+    /** Requests still pending at a given time, for example ones left PENDING by a restart (tracing only). */
     List<RatingRequest> findByStatusAndNextRetryAtBefore(RatingRequestStatus status, Instant now);
 }

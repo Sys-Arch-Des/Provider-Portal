@@ -42,6 +42,8 @@
   --e-type-title-size: 42px;      --e-type-title-line: 1;      --e-type-title-tracking: -0.035em;
   --e-type-dialog-title-size: 30px; --e-type-dialog-title-line: 1.1; --e-type-dialog-title-tracking: -0.02em;
   --e-type-row-date-size: 30px;   --e-type-row-date-line: 1.1; --e-type-row-date-tracking: -0.02em;
+  --e-type-big-date-size: 72px;   --e-type-big-date-line: 0.9; --e-type-big-date-tracking: -0.04em;
+  --e-type-figure-size: 32px;     --e-type-figure-line: 1;     --e-type-figure-tracking: -0.01em;
   /* Funnel Sans */
   --e-type-body-size: 16px;       --e-type-body-line: 1.45;
   --e-type-body-sm-size: 14px;    --e-type-body-sm-line: 1.4;
@@ -126,6 +128,26 @@
 
   /* Add a property and Add a room (2.4, "2.4 Add a property" and its mobile frame) */
   --pp-add-side-width: 380px;           /* side column (note, facilities), desktop */
+
+  /* Room as guests see it (2.5, "2.5 Room as guests see it" and its mobile frame) */
+  --pp-room-card-width: 360px;          /* price card, desktop */
+  --pp-room-photo-row: 200px;           /* one row of the photo grid, desktop */
+  --pp-room-photo-height-phone: 220px;
+  --pp-room-fact-label-width: 150px;    /* names in the list of facts, phones */
+  --pp-room-display-size: 32px;         /* price on desktop, room name on phones */
+
+  /* Password and sign-in (2.3, "2.3 Password and sign-in" and its mobile frame) */
+  --pp-subnav-width: 220px;             /* profile side nav column, desktop */
+  --pp-subnav-gap: 48px;                /* between side nav and content, desktop */
+  --pp-subnav-selected: var(--e-soft);  /* current item in the profile side nav (Figma 7:260) */
+  --pp-signin-content-max: 820px;       /* content column, desktop */
+  --pp-signin-row-pad: 17px;            /* top/bottom padding of the Password and Google rows: 86px rows (Figma 7:260) */
+
+  /* Register, activation and sign-in (2.1, 2.2; Figma 388:14847 to 388:15693 and their mobile frames) */
+  --pp-account-column: 440px;           /* sign-in and activation screens */
+  --pp-account-column-wide: 640px;      /* registration form, two fields per row */
+  --pp-account-photo-band: 150px;       /* photo on top, tablet and phone */
+  --pp-account-check: #556b2f;          /* check mark of "Your account is on" */
 }
 
 /* Phones (<= 767px). */
@@ -135,7 +157,7 @@
 
 /* Wide screens (>= 1800px). */
 @media (min-width: 1800px) {
-  :root { --pp-content-max: 1440px; }
+  :root { --pp-content-max: 1440px; --pp-signin-content-max: 960px; }
 }
 
 body {

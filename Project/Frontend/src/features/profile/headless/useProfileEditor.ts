@@ -3,6 +3,7 @@
 // backend error mapping. Renders nothing; any UI can sit on top of it.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useShowAccountName } from '../services/AccountNameContext';
 import { useProfileApi } from '../services/ProfileApiContext';
 import { toProfileApiError } from '../services/profileApi';
 import type {
@@ -21,7 +22,8 @@ export interface ProfileFormValues {
   countryOfResidence: string;
   addressLine: string;
   city: string;
-  category: ProviderCategory;
+  /** Null until the provider chooses one. */
+  category: ProviderCategory | null;
 }
 
 export type ProfileFormField = keyof ProfileFormValues;
@@ -41,7 +43,7 @@ const toValues = (p: ProfileView): ProfileFormValues => ({
   phone: p.phoneNumber ? formatPhone(p.phoneCountryCode, p.phoneNumber) : '',
   countryOfResidence: p.countryOfResidence,
   addressLine: p.addressLine,
-  city: p.city,
+  city: p.city ?? '',
   category: p.category,
 });
 
@@ -61,11 +63,28 @@ export function parsePhone(raw: string, countries: Country[]): { dialCode: strin
   return { dialCode, number: compact.slice(dialCode.length) };
 }
 
-/** Same rules as registration (PP-REG-M03 via design §5.1). */
+/** Country name for a sentence: "Vietnam", "the United States". */
+// ISO codes whose English short name takes "the" in a sentence ("move to the United States").
+const NAMES_WITH_THE = new Set(['US', 'GB', 'AE', 'NL', 'PH', 'CZ', 'BS', 'GM', 'DO', 'CF', 'KM', 'MV', 'MH', 'SB', 'VA']);
+
+export function countryName(countries: Country[], code: string): string {
+  const name = countries.find((c) => c.code === code)?.name ?? code;
+  return NAMES_WITH_THE.has(code) ? `the ${name}` : name;
+}
+
+/**
+ * Maximum lengths after trimming, the same as the Account Service
+ * (ProfileEdit.java, PATCH /api/v1/providers/me/profile) and registration (2.1).
+ */
+export const MAX_LENGTH = { companyName: 255, addressLine: 1000, city: 200 } as const;
+
+/** Same rules as registration (PP-REG-M03 via design §5.1). Lengths count the trimmed value, as the server does. */
 export function validate(values: ProfileFormValues, countries: Country[]): FieldErrors {
   const errors: FieldErrors = {};
-  if (!values.companyName.trim()) errors.companyName = 'Enter your company name.';
-  else if (values.companyName.length > 120) errors.companyName = 'Use 120 characters or fewer.';
+  const companyName = values.companyName.trim();
+  if (!companyName) errors.companyName = 'Enter your company name.';
+  else if (companyName.length > MAX_LENGTH.companyName)
+    errors.companyName = `Use ${MAX_LENGTH.companyName} characters or fewer.`;
 
   const phone = parsePhone(values.phone, countries);
   if (!phone) errors.phone = 'Start with a valid dialling code, for example +84.';
@@ -75,8 +94,14 @@ export function validate(values: ProfileFormValues, countries: Country[]): Field
   if (countries.length > 0 && !countries.some((c) => c.code === values.countryOfResidence)) {
     errors.countryOfResidence = 'Choose a country from the list.';
   }
-  if (!values.addressLine.trim()) errors.addressLine = 'Enter the address.';
-  if (!values.city.trim()) errors.city = 'Enter the city.';
+  const addressLine = values.addressLine.trim();
+  if (!addressLine) errors.addressLine = 'Enter the address.';
+  else if (addressLine.length > MAX_LENGTH.addressLine)
+    errors.addressLine = `Use ${MAX_LENGTH.addressLine} characters or fewer.`;
+
+  const city = values.city.trim();
+  if (!city) errors.city = 'Enter the city.';
+  else if (city.length > MAX_LENGTH.city) errors.city = `Use ${MAX_LENGTH.city} characters or fewer.`;
   return errors;
 }
 
@@ -86,7 +111,7 @@ function buildPatch(saved: ProfileView, values: ProfileFormValues, countries: Co
   if (values.companyName.trim() !== base.companyName) patch.companyName = values.companyName.trim();
   if (values.addressLine.trim() !== base.addressLine) patch.addressLine = values.addressLine.trim();
   if (values.city.trim() !== base.city) patch.city = values.city.trim();
-  if (values.category !== base.category) patch.category = values.category;
+  if (values.category && values.category !== base.category) patch.category = values.category;
   if (values.countryOfResidence !== base.countryOfResidence)
     patch.countryOfResidence = values.countryOfResidence;
   const phone = parsePhone(values.phone, countries);
@@ -139,6 +164,7 @@ function noticeFor(err: ProfileApiError): Notice {
 
 export function useProfileEditor() {
   const api = useProfileApi();
+  const showAccountName = useShowAccountName();
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [saved, setSaved] = useState<ProfileView | null>(null);
   const [values, setValues] = useState<ProfileFormValues | null>(null);
@@ -179,6 +205,12 @@ export function useProfileEditor() {
     void load(ctrl.signal);
     return () => ctrl.abort();
   }, [load]);
+
+  // Keep the name in the portal header in step with the profile, including after a save.
+  const displayName = saved?.displayName;
+  useEffect(() => {
+    if (displayName) showAccountName(displayName);
+  }, [displayName, showAccountName]);
 
   const clientErrors = useMemo<FieldErrors>(() => (values ? validate(values, countries) : {}), [values, countries]);
 
@@ -247,11 +279,10 @@ export function useProfileEditor() {
       setTouched({});
       setServerErrors({});
       setSubmitted(false);
-      const countryName = countries.find((c) => c.code === updated.countryOfResidence)?.name;
       setNotice({
         kind: 'success',
         message: changesCountry
-          ? `Saved. Your account now lives in the region for ${countryName ?? updated.countryOfResidence}. Sign-in works as before.`
+          ? `Saved. Your account now lives in the region for ${countryName(countries, updated.countryOfResidence)}. Sign-in works as before.`
           : 'Changes saved.',
       });
     } catch (e) {
@@ -292,6 +323,8 @@ export function useProfileEditor() {
     isDirty,
     isSaving,
     changesCountry,
+    /** No client-side errors, so save() will send the request (shown or not yet). */
+    isValid: Object.keys(clientErrors).length === 0,
     notice,
     isSso: saved?.authType === 'SSO',
     canEdit,

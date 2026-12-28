@@ -36,7 +36,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs two jobs on every pull request 
 
 | Job | Run the same checks locally |
 |---|---|
-| `backend` | `cd Project/Backend && ./mvnw -B verify` (includes `discount-service`), then `cd services/rating-service && ../../mvnw -B verify` (not in the parent build yet). Needs JDK 21 and a running Docker: the tests start PostgreSQL and Kafka with Testcontainers. |
+| `backend` | `cd Project/Backend && ./mvnw -B verify` (every module, `discount-service` and `rating-service` included). Needs JDK 21 and a running Docker: the tests start PostgreSQL and Kafka with Testcontainers. |
 | `frontend` | `cd Project/Frontend && npm ci && npm run typecheck && npm run lint && npm run build && npm test` (Node 24). |
 
 ## Working process

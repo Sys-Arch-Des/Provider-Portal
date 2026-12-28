@@ -16,12 +16,26 @@ Maven multi-module project: Spring Boot 3.5, Spring Cloud 2025.0, Java 21.
 | | `booking-service` | 8084 | 2.6 Booking (`/api/v1/bookings`) |
 | | `pms-service` | 8085 | 2.9 PMS (`/api/v1/pms`) |
 | | `event-service` | 8086 | 2.10 Regional events (`/api/v1/events`) |
-| | `rating-service` | 8087 | 2.7 Ratings (`/api/v1/ratings`). Standalone Maven project for now, see below. |
+| | `rating-service` | 8087 | 2.7 Ratings (`/api/v1/ratings`). Asks CP for rating statistics on Kafka (CP-02). |
 | | `discount-service` | 8088 | 2.8 Discounts (`/api/v1/discounts`) and the quote lookup Booking asks on `pp.discount.request`. |
 
-`discount-service` is a module of this parent pom, so `./mvnw verify` here builds it; on its own: `./mvnw -B -pl services/discount-service -am verify` (`-am` also builds `pp-common` and `pp-messaging`). `rating-service` still uses `spring-boot-starter-parent` and is not in `<modules>`, so `./mvnw verify` here skips it: build it from its own folder (`../../mvnw -B verify`). Its Dockerfile uses the service folder as the build context. Once it switches its parent to `pp-backend`, add it to `<modules>` and to the shared build context in `docker-compose.yml`.
+`discount-service` and `rating-service` are modules of this parent pom, so `./mvnw verify` here builds them; one on its own: `./mvnw -B -pl services/rating-service -am verify` (`-am` also builds `pp-common` and `pp-messaging`). Their Dockerfiles use `Project/Backend` as the build context, like the other services.
 
 Every service and infrastructure app exposes `/actuator/health` (plus `/health/liveness` and `/health/readiness`) and has its own `Dockerfile`. Java packages are `com.roomscanner.pp.<module>`.
+
+## Access through the gateway
+
+Every route needs `Authorization: Bearer <access token>`, except `/api/account/**`, `/api/v1/auth/**` (registration, activation and sign-in), `/api/v1/reference/countries` and reading a stored logo (`GET /api/v1/providers/{accountId}/logo/{file}`). The gateway asks Account Service (`GET /api/v1/auth/session`) on each request, so it holds no token key, and a logout applies to the next request.
+
+| Session check | What the caller gets |
+|---|---|
+| Usable token | The request goes to the service with `X-Provider-Id` set to the account ID. A value sent by the client is always removed. |
+| No token, or an expired, altered or revoked one | `401 INVALID_SESSION`. The request does not reach the service. |
+| Account Service or one of its stores cannot answer within 2 seconds | `503 TEMPORARILY_UNAVAILABLE` with `Retry-After`. The request does not reach the service, so it is safe to send again. |
+
+A new route is protected by default. To open one, set `metadata: { public: true }` on it in the gateway's `application.yml`.
+
+For local development the gateway can skip the token check and treat every request as coming from `DEV_PROVIDER_ID`. That needs both the `dev` profile and `DEV_IDENTITY_ENABLED=true`; with only one of them, tokens are checked as usual. `docker-compose.dev.yml` sets both and `docker-compose.yml` sets neither, so never use the dev file on staging, Machine 4 or another shared machine.
 
 ## Build and test
 
@@ -37,7 +51,7 @@ You need a JDK 21 or newer. Maven is not needed; use the wrapper.
 **Everything in Docker** (from `Project/Infra`):
 
 ```bash
-cp .env.example .env   # set POSTGRES_PASSWORD, REDIS_PASSWORD, EUREKA_USERNAME and EUREKA_PASSWORD
+cp .env.example .env   # set POSTGRES_PASSWORD, REDIS_PASSWORD, ACCOUNT_REVOCATION_REDIS_PASSWORD, EUREKA_USERNAME and EUREKA_PASSWORD
 docker compose up --build
 ```
 
@@ -51,6 +65,28 @@ EUREKA_USERNAME=pp EUREKA_PASSWORD=<letters-and-digits> ./mvnw -pl infrastructur
 ```
 
 Each service reads these environment variables (with local defaults): `PORT`, `EUREKA_URL` (`http://localhost:8761/eureka`, add the login as above), `KAFKA_BOOTSTRAP_SERVERS` (`localhost:9092`). Kafka is only contacted once a service sends or listens.
+
+## Sign-in when a copy of Account Service is down
+
+The gateway keeps one circuit breaker for each registered copy of `account-service`, for `POST /api/v1/auth/login` only (PP-LOGIN-U06, BE-U08). Settings are under `pp.gateway.login-circuit`.
+
+| What happens | What the gateway does |
+|---|---|
+| A copy refuses the connection, or accepts none within 2 seconds | Sends the sign-in to the next copy. It reached nobody, so this is safe. |
+| A copy accepts the connection but does not answer within 5 seconds, or the connection breaks | Answers `503`. It does not try another copy, because this one may already have counted a wrong password. |
+| Three sign-ins in a row get no answer from a copy | Opens its circuit: the copy is skipped for 10 seconds. Then one sign-in probes it. An answer closes the circuit, and no answer opens it for another 10 seconds. |
+| No copy can take the sign-in | Answers `503 TEMPORARILY_UNAVAILABLE` at once. |
+
+Both `503` answers carry `Retry-After: 10`, as long as a circuit stays open. A body over 16 KB gets `413 VALIDATION_ERROR`.
+
+Every HTTP answer counts as working. A wrong password (`401`) never opens a circuit. Neither does a `503` from Account Service, which can mean that one database shard is down while accounts on the other can still sign in. Account Service gives a database 3 seconds for a connection (1 of them to check one already in the pool) and 3 seconds for each answer, so its `503` arrives before the gateway's 5 seconds end, also when the database is frozen. Migrations use their own connections, with 60 seconds for each answer. A database that is slow, but answers each statement within its limit, can still add up to more than 5 seconds. An outage adds no password failure, because only Account Service counts them, after it has checked a password.
+
+Google sign-in (everything under `/api/v1/auth/google/`) does not use the circuits in the same way, because Account Service waits for Google during these requests, and a slow Google says nothing about the copy:
+
+- A copy that refuses the connection, or accepts none within 2 seconds, is passed over for the next one, as for a password sign-in. If every copy does, the answer is the same `503`.
+- A request that reached a copy is never sent to another one, because its one-time code may be used up already. If the connection breaks, the answer is the same `503`. There is no 5-second limit.
+- These requests never open or close a circuit. A copy whose circuit is open is tried last, but it is still tried.
+- The 16 KB body limit applies here too.
 
 ## Adding a service
 

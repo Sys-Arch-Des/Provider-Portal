@@ -1,5 +1,5 @@
 # gateway: the web app's single entry point. Routes /api/v1/** to the services registered in discovery.
-# JWE checks and rate limits (BE-U04..U07) come later.
+# Every route needs a usable access token (BE-U04) unless its metadata says public: true. Rate limits come later.
 server:
   port: ${PORT:8080}
 
@@ -10,11 +10,28 @@ spring:
     gateway:
       server:
         webflux:
+          httpclient:
+            connect-timeout: 2000  # ms, for every route: a stopped container accepts nothing and refuses nothing
           routes:
+            # Registration, activation, sign-in and the country list. /api/v1/auth/session checks the token itself.
+            - id: account-public
+              uri: lb://account-service
+              predicates:
+                - Path=/api/account/**,/api/v1/auth/**,/api/v1/reference/countries
+              metadata:
+                public: true
+            # A stored logo, which listings show without a token (M2-28d). Uploading one is still protected.
+            - id: account-logo
+              uri: lb://account-service
+              predicates:
+                - Path=/api/v1/providers/{accountId}/logo/{file}
+                - Method=GET
+              metadata:
+                public: true
             - id: account-service
               uri: lb://account-service
               predicates:
-                - Path=/api/v1/auth/**,/api/v1/providers/**,/api/v1/reference/**
+                - Path=/api/v1/providers/**,/api/v1/reference/**
             - id: room-service
               uri: lb://room-service
               predicates:
@@ -47,8 +64,16 @@ spring:
 pp:
   gateway:
     retry-after-seconds: ${GATEWAY_RETRY_AFTER_SECONDS:5}  # Retry-After on a 503 when a service cannot be reached (BE-U07)
-    # Only read when the dev profile is active: the test provider every request is treated as coming from.
+    session-check-timeout: 2s  # how long Account Service may take to check a token
+    # Development only: with the dev profile and this set to true, no token is checked and every request is treated
+    # as coming from dev-provider-id. Either one alone changes nothing.
+    dev-identity-enabled: ${DEV_IDENTITY_ENABLED:false}
     dev-provider-id: ${DEV_PROVIDER_ID:}
+    # One circuit for each copy of Account Service, for sign-in only (PP-LOGIN-U06, BE-U08).
+    login-circuit:
+      failures: 3  # sign-ins in a row that a copy does not answer before it is skipped
+      open-for: 10s  # how long it is skipped before one sign-in tries it again
+      response-timeout: 5s  # longer than Account Service waits for a database, so a shard outage is not blamed on a copy
 
 eureka:
   client:

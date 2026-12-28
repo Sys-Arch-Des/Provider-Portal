@@ -12,6 +12,7 @@ import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.LoggingProducerListener;
 
 /**
  * The library's own String/String Kafka clients, built from the service's {@code spring.kafka.*} settings (broker,
@@ -29,6 +30,10 @@ public final class PpKafkaClients implements DisposableBean {
         producer.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, producerMaxBlock.toMillis());
         this.producerFactory = new DefaultKafkaProducerFactory<>(producer, new StringSerializer(), new StringSerializer());
         this.template = new KafkaTemplate<>(producerFactory);
+        // The default listener logs the key and payload of a failed send, and a key can be a customer ID (CP-04).
+        LoggingProducerListener<String, String> failures = new LoggingProducerListener<>();
+        failures.setIncludeContents(false);
+        this.template.setProducerListener(failures);
         this.consumerFactory = new DefaultKafkaConsumerFactory<>(kafka.buildConsumerProperties(sslBundles),
                 new StringDeserializer(), new StringDeserializer());
     }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_PROPERTIES, countByTab, propertiesOf, visibleBookings } from './bookingList';
+import { ALL_PROPERTIES, countByTab, propertiesOf, visibleBookings, withChange } from './bookingList';
 import { createMockBookingService } from './services/bookingService.mock';
 import { tabOf, type BookingListItem } from './types';
 
@@ -73,5 +73,19 @@ describe('visibleBookings', () => {
 
     expect(names(visibleBookings(all, 'new', 'b-district-1'))).toEqual(['Pham Quoc Bao']);
     expect(all).toEqual(copy);
+  });
+});
+
+describe('withChange', () => {
+  it('takes a newer answer, and from one with the same version only the archive time', async () => {
+    const booking = (await bookings)[0]; // PENDING, version 1
+    const answer = { bookingId: booking.bookingId, bookingStatus: 'APPROVED' as const, reservationVersion: 2 };
+
+    expect(withChange(booking, answer).bookingStatus).toBe('APPROVED');
+    expect(withChange(booking, { ...answer, reservationVersion: 1 })).toBe(booking);
+
+    const archived = withChange(booking, { ...answer, reservationVersion: 1, archivedAt: NOW.toISOString() });
+    expect(archived).toEqual({ ...booking, archivedAt: NOW.toISOString() });
+    expect(withChange(archived, { ...answer, reservationVersion: 1, archivedAt: null })).toEqual(booking);
   });
 });

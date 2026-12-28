@@ -33,7 +33,7 @@ function picture(label: string, color: string, sortOrder: number): RoomImageView
   return { imageId: `${label.toLowerCase()}-${sortOrder}`, url, thumbUrl: url, sortOrder, altText: label };
 }
 
-// The seed of room-service (db/shard/V2__reference_data.sql), in the order GET /api/v1/cities gives.
+// The seed of room-service (db/shard/V2__reference_data.sql and V4__viet_tri_city.sql), in the order GET /api/v1/cities gives.
 const CITIES: CityView[] = [
   { cityCode: 'chicago', name: 'Chicago', countryCode: 'US', currency: 'USD' },
   { cityCode: 'los-angeles', name: 'Los Angeles', countryCode: 'US', currency: 'USD' },
@@ -41,6 +41,7 @@ const CITIES: CityView[] = [
   { cityCode: 'da-nang', name: 'Da Nang', countryCode: 'VN', currency: 'VND' },
   { cityCode: 'hanoi', name: 'Hanoi', countryCode: 'VN', currency: 'VND' },
   { cityCode: 'hcmc', name: 'Ho Chi Minh City', countryCode: 'VN', currency: 'VND' },
+  { cityCode: 'viet-tri', name: 'Viet Tri, Phu Tho', countryCode: 'VN', currency: 'VND' },
 ];
 
 const BRANCHES = [

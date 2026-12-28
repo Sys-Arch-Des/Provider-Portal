@@ -4,6 +4,11 @@
 # put it in the service's .env as KAFKA_PP_PASSWORD, never in this file or in git.
 #
 # Use as an extra Spring config file, for example SPRING_CONFIG_IMPORT=optional:file:./pp-messaging-machine4.yml
+#
+# Topic settings are set by the broker operator, not by this file. pp.room.events must be compacted
+# (cleanup.policy=compact): Booking rebuilds its room directory from it. Kafka's --create --if-not-exists
+# leaves an existing topic unchanged, so on Machine 4 the operator runs the --alter step in
+# services/booking-service/README.md ("Existing room topic") and checks --describe shows cleanup.policy=compact.
 spring:
   kafka:
     bootstrap-servers: machine4:9094

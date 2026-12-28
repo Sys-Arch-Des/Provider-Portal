@@ -1,5 +1,10 @@
-import { PagePlaceholder } from '../components/common/PageHeading';
+import { AllReviewsPage, ReviewsOverviewPage } from '../features/reviews';
 
 export function ReviewsPage() {
-  return <PagePlaceholder title="Reviews" feature="2.7 Ratings" />;
+  return <ReviewsOverviewPage />;
+}
+
+/** "All reviews" (M2-51c), opened from "See all … reviews" on the Reviews page. */
+export function AllReviewsRoute() {
+  return <AllReviewsPage />;
 }

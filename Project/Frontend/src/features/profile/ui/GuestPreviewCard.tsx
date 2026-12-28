@@ -1,4 +1,5 @@
 // UI for "How guests see you". Data from useGuestPreview (headless).
+import { Button } from '../../../components/common/Button';
 import type { GuestPreview } from '../hooks/useGuestPreview';
 
 export function GuestPreviewCard({ preview }: { preview: GuestPreview }) {
@@ -23,8 +24,20 @@ export function GuestPreviewCard({ preview }: { preview: GuestPreview }) {
             <strong>{preview.priceText}</strong> <span className="pp-muted">per night, from</span>
           </p>
         )}
-        {preview.statsUnavailable && (
-          <p className="pp-muted">Reviews and prices are unavailable right now.</p>
+        {preview.statsState === 'loading' && (
+          <p className="pp-muted" aria-busy="true">
+            Loading reviews and prices…
+          </p>
+        )}
+        {preview.statsState === 'error' && (
+          <div className="pp-card__retry">
+            <p className="pp-muted" role="alert">
+              Reviews and prices are unavailable right now.
+            </p>
+            <Button variant="link" onClick={preview.reloadStats}>
+              Try again
+            </Button>
+          </div>
         )}
       </div>
     </article>

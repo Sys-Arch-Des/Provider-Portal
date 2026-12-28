@@ -14,12 +14,12 @@ Flyway migrates the directory and every shard at startup. Shards are listed unde
 | Call | Path |
 |---|---|
 | `shardForRoom(roomId)` | `room_locator` → `branch_shard_map` (PP-08 sends only `roomId`). Unknown room → `UnknownRoomException` (PP-08 `ROOM_NOT_FOUND`) |
-| `shardForQuote(quoteId)`, `shardForBooking(bookingId)` | `booking_locator` (PP-04, approve, cancel, PP-05). Unknown → `UnknownBookingReferenceException` |
+| `shardForQuote(quoteId)`, `shardForBooking(bookingId)` | `booking_locator` (PP-04, PP-10, approve, cancel, PP-05). Unknown → `UnknownBookingReferenceException` |
 | `assignShard(branchId)` | Existing shard, or the shard with the fewest branches for a new branch (ties: lowest id). A branch never moves |
 
 A directory row that names a shard this instance has no database for gives `ShardUnavailableException` (to be answered as the retryable `TEMPORARILY_UNAVAILABLE`), not an internal error.
 
-Pools: `booking.databases.pool.max-size` (5) and `connection-timeout` (5 s, below the 5 s reply timeout of decision D1). `/actuator/health` checks the directory and each shard with a 2 s test; details show only to authorised callers.
+Pools: `booking.databases.pool.max-size` (5), `connection-timeout` (1 s, the wait for a free connection) and `socket-timeout` (2 s, the wait for the database's answer to a statement). Both are short, so a stuck database is reported within CP's 5 s (D1). Migrations run without the socket timeout. `/actuator/health` checks the directory and each shard with a 2 s test; details show only to authorised callers.
 
 ## Room events (`pp.room.events`)
 
@@ -33,10 +33,218 @@ Rules:
 - **A lowered quantity is stored as is.** Held and reserved nights are not cancelled; availability is `max(0, quantity − held − reserved)` when PP-08 computes it.
 - **Consumer group:** `rs.pp.booking.room-events`. The Machine 4 broker lets the `pp` user read only groups that start with `rs.pp.`.
 - **A message that is not a valid envelope is dropped** (logged): it cannot be read, so there is nothing to keep.
-- **A database that is down or too slow** (a connection or timeout error): the event is tried again, without a limit, with a wait that doubles from 1 s to 30 s (`booking.room-events.retry.*`). The event is fine and will work when the database is back, and nothing repairs a room that was skipped until the room is edited again.
-- **Anything else** (a constraint, a bug in the code, bad data) will fail the same way next time. The event is **set aside at once** in the directory table `room_event_failure` (topic, partition, offset, key, the whole payload, the error) and the events behind it go on, so one bad event or one bug cannot stop the partition and nothing is lost. If the directory is down while setting it aside, Kafka delivers the event again.
+- **Database availability failures and uncategorized SQL errors** trigger unlimited retries. The delay doubles from 1 s to a maximum of 30 s (`booking.room-events.retry.*`). A shard may be read-only during failover or out of disk space. If the error persists, inspect the SQL state and restore writes. Later events on that partition wait until the failed event succeeds.
+- **Anything else** (a constraint, a bug in the code, bad data) will fail the same way next time. The event is **set aside at once** in the directory table `room_event_failure` (topic, partition, offset, key, the whole payload, the error) and the events behind it go on, so a rejected event does not stop the partition. If the directory is down while setting it aside, Kafka delivers the event again.
 - `RoomEventsRedeliveryTest` shows all three: an event that fails 12 times (more than Spring's default of 10) is still handled; a refused event and a bug each leave one row in `room_event_failure` and the next event is handled.
 - `source_version` is a `bigint`, like the Room Service's version.
+
+## Nightly availability (PP-08, #139)
+
+Call `InventoryService.forStay(roomId, checkIn, checkOut)` for an ordered stream of local nights, including check-in and excluding checkout. Both sale-window bounds are inclusive when present. Inactive, unbookable and out-of-window nights return zero.
+
+InventoryRepository loads the room and only the stored counters in one shard query. InventoryService expands dates on demand without holding a database connection. A night with no inventory row uses the snapshot quantity. For an existing night the lower of its stored total and the current room quantity caps supply. Subtract held and reserved units, with a floor of zero. This read does not change inventory. When supply increases, the hold writer must reconcile stored totals with the current snapshot under lock before selling additional units.
+
+The router returns the locator version alongside the shard. Unknown rooms raise `UnknownRoomException`. A missing or older snapshot after a successful lookup is retryable because the projector writes the directory first. The PP-08 handler should map that condition to `TEMPORARILY_UNAVAILABLE`. The hold transaction (#141) must check all nights again under lock.
+
+## Membership (CP-04, #148)
+
+`QuoteService` asks CP for the customer's membership once per quote, through `MembershipClient`: `membership.get.request` on `rs.cp.customer.request`, key `customerId`, reply on `rs.cp.customer.response`.
+
+- **Order (contract §4.3):** stored quote, room and guest rules, CP-04, then the shard transaction, which checks the room and guests again. A resend of a stored quote never asks CP. No lock or connection waits for CP.
+- **One attempt of 2 s** (D24), so PP-08 still answers within CP's 5 s. The limit belongs to this request only; other requests keep the D1 resends.
+- **Never cached** beyond the quote, and **never replaced by `STANDARD`**.
+
+| CP-04 result | PP-08 reply |
+|---|---|
+| Membership for this customer | Goes on to the price below |
+| `CUSTOMER_NOT_FOUND` | `CUSTOMER_NOT_FOUND`, final |
+| No reply, another error, or a reply outside the contract | `TEMPORARILY_UNAVAILABLE`, nothing stored; an identical resend runs the quote again |
+
+`MembershipKafkaTest` runs this over a real Kafka with a fake CP. The live check waits for CP's side (Customer-Portal #59).
+
+## Price of a quote (PP-DISCOUNT-S01, #149)
+
+- **Subtotal** = `pricePerNight` × nights × quantity, in minor units. It is read from the room snapshot after the inventory is locked, so the price and the rooms belong to the same room version.
+- **Eligible Premium** (contract §4.3): `PREMIUM` and `premiumUntil` later than PP's clock once CP answered. Everyone else is priced and stored as `STANDARD`, and the Discount Service is not asked.
+- **Discount:** `DiscountClient` sends `discount.quote.request` on `pp.discount.request` (key `roomId`), one attempt of 1 s, before the shard transaction. No package gives `PREMIUM` with a discount of 0 (D22).
+- **Rounding:** up once, on the full subtotal: 13334 at 10 % is 1334 off, total 12000.
+- **No usable answer** (no reply, an error, another room or provider, more than 90 % (D23) or more than two decimals): `TEMPORARILY_UNAVAILABLE`, nothing stored, never the full price.
+
+The quote freezes the package, percentage, amounts and currency, so later changes do not move them. If the room changes provider during the discount lookup, PP-08 answers `TEMPORARILY_UNAVAILABLE` instead of using another provider's package. Before PP-08 goes live, check that `pp` can read `pp.discount.response` on Machine 4: one listener reads both reply topics, so a refused topic also stops CP-04 replies. The local `compose.yaml` creates the topics but runs no Discount Service.
+
+## PP-08 over Kafka (#199)
+
+`QuoteResponder` answers `booking.quote.request` from `rs.pp.booking.request` on `rs.pp.booking.response`, with the request's `correlationId`, `attempt` and key.
+
+- **Own threads.** A quote can wait about 3 s for CP-04 and the Discount Service, so it runs on a pool of at most 64 threads (`QuoteConfiguration`) and not on the Kafka listener thread. Other requests on the topic go on, and slow quotes cannot make the consumer miss its poll limit.
+- **No queue.** A queued quote could answer after CP's 5 s. When all 64 threads are busy, CP gets `TEMPORARILY_UNAVAILABLE` at once.
+- **A resend during the first attempt** can also ask CP. An advisory lock lets one of them write; the other returns the same quote.
+- **A past check-in** (before today in the property's time zone, CP contract D27) is a final `VALIDATION_ERROR` and holds nothing. Check-in today is allowed. A stored quote is still returned after its check-in day.
+- **On stop,** new quotes are refused with `TEMPORARILY_UNAVAILABLE`. Running quotes finish before the databases close (at most 30 s, Spring's shutdown phase limit). A quote still waiting for CP or Discount can end as `TEMPORARILY_UNAVAILABLE`. A request read but not answered, for example after a crash, comes back when CP resends it (D1). A quote that was stored is returned again and never holds twice.
+
+- **A stuck shard** gives `TEMPORARILY_UNAVAILABLE` for its own rooms; the other shard goes on. One case can pass 5 s: a shard that gets stuck after slow lookups. CP's resend then gets the answer.
+
+| Shown by | What |
+|---|---|
+| `QuoteKafkaTest` (real Kafka) | Ten quotes with CP silent and another request in between, a burst of 40, a stuck shard, a resend during the first attempt, a stop in the middle of a quote |
+| `QuoteConfigurationTest` | The limit, and that a stop waits for a running quote |
+| `QuoteServiceTest.simultaneousInstancesReturnOneCommittedQuote` | The advisory lock |
+
+**First start on a broker:** the group `rs.pp.booking` is new and reads from the beginning, so Booking answers every old request still on `rs.pp.booking.request`. Check that the topic is empty before the first start on Machine 4.
+
+## Paid orders (PP-04, #143, #144)
+
+`OrderResponder` answers `booking.create.request` from `rs.pp.booking.request` on `rs.pp.booking.response`. `OrderService` decides each `(platformId, orderId)` once.
+
+- **Order of the checks (contract §4.5):** stored decision, stay against the quote, payment against the quote, payment not used before, hold still valid. The hold is checked under the quote's lock.
+- **A rejection is a decision.** It is stored and sent as `data`, because CP returns the money for it. A resend gets the same answer, also after the quote expired.
+- **A technical failure is never a rejection.** It is `TEMPORARILY_UNAVAILABLE` and nothing is stored. This includes a shard that does not have the quote yet.
+- **`VALIDATION_ERROR` only for a message PP cannot read** (a missing field, a wrong type). It does not use up the order, and it is logged as an error because CP cannot settle the order alone.
+- **A wrong order leaves the hold alone,** so its owner can still pay.
+- **PP-08 stores the quote's locator before it answers.** PP-04 finds the shard by `quoteId`, and an unknown quote is a final `QUOTE_NOT_FOUND`.
+- **A blank or too long customer name or email never blocks an order.** It is shortened or left empty.
+- **The directory must not lose a committed locator.** A standby that takes over without the newest `QUOTE` rows would make PP reject paid orders, so its replication must be synchronous.
+- **A resend may not change the order,** except the customer's name and email (`OrderRequest.requestHash`).
+
+**An accepted order** is written by `ReservationWriter` in one transaction on the branch's shard: every night moves from held to reserved in one statement, then the `PENDING` booking (version 1), the `ACCEPTED` decision, the payment copy, the first history row, and the quote as `CONVERTED`. If one part fails, all of it rolls back and the rooms stay held.
+
+- **A pending booking does not expire.** The expiry job only looks at `HELD` quotes.
+- **The price comes from the quote.** A room taken off sale after the hold is still booked, because the customer already paid.
+- **The `BOOKING` locator is stored last, just before the commit.** Approve, cancel and PP-05 find the shard with it. If that write fails, the whole order rolls back, the rooms stay held and CP's resend tries again. If only the commit fails, the locator points to no booking, which harms nothing.
+- **Own threads.** Orders, their lookups (PP-06b) and releases (PP-10) run on `orderPool` (at most 64, no queue), so quotes that wait for CP cannot block a paid order, and a stuck shard cannot hold the Kafka listener.
+
+| Shown by | What |
+|---|---|
+| `OrderServiceTest` | Every rejection, resends, two instances at once, rollback, the nights, the hold deadline |
+| `QuoteKafkaTest` (real Kafka) | Quote then order, a resend, a late payment, an order while every quote thread is busy, a stuck shard, a burst of 40 orders |
+
+| Code | When |
+|---|---|
+| `QUOTE_NOT_FOUND` | PP never issued this `quoteId` |
+| `QUOTE_MISMATCH` | Another customer, platform, quote request, room, branch, provider, date, guest count, quantity or membership |
+| `PAYMENT_MISMATCH` | `totalAmount` or `baseAmount` is not the quote's total, or the status is not `SUCCEEDED` or `CAPTURED_HELD`, or the payment provider is unknown, or the gateway amount or rate cannot be stored |
+| `CAPTURE_ALREADY_USED` | `cpPaymentId` or `captureReference` already pays for another booking on this shard |
+| `QUOTE_EXPIRED` | The hold expired or was released. A hold past its time is expired here and its nights are freed |
+| `QUOTE_ALREADY_USED` | Another order converted the quote |
+
+## Approve a booking (#209)
+
+`POST /api/v1/bookings/{bookingId}/approve`, through the Gateway, without a body. The provider comes from the `X-Provider-Id` header that the Gateway sets. The booking becomes `APPROVED` with the next version, and the history row and the message to CP are stored in the same transaction.
+
+| Answer | When |
+|---|---|
+| `200` `{bookingId, bookingStatus, reservationVersion}` | Approved now |
+| `404 BOOKING_NOT_FOUND` | No such booking, or it belongs to another provider (the same answer on purpose) |
+| `409 BOOKING_NOT_PENDING` | Already approved, cancelled or completed. A repeated approval ends here |
+| `409 PAYMENT_NOT_RECEIVED` | Escrow: CP still holds the money (`CAPTURED_HELD`). Approving then also needs `RELEASE` (PP-09), which is not built |
+| `400 VALIDATION_ERROR` / `401 UNAUTHORIZED` | The booking ID is not a UUID / no `X-Provider-Id` |
+| `503 TEMPORARILY_UNAVAILABLE` | A database did not answer. After a timeout the approval may have been saved, so a retry can get `409` |
+
+- **Two approvals at once** wait for each other on the booking row; the second one gets `409`.
+- **Reviews open** at midnight of the check-in day in the property's time zone (`review_eligible_from`).
+
+Tests: `ApproveBookingTest` (every answer, two instances, rollback).
+
+## Cancel a booking (#263)
+
+`POST /api/v1/bookings/{bookingId}/cancel` with `{"reason": "..."}`, through the Gateway, for the receptionist. The booking becomes `CANCELLED_BY_PROVIDER` with the next version. In the same transaction its nights become free, and the history row, the request to return the money (PP-09) and the message to CP (CP-01) are stored (`BookingCancellation`).
+
+| Answer | When |
+|---|---|
+| `200` `{bookingId, bookingStatus, reservationVersion}` | Cancelled now |
+| `400 VALIDATION_ERROR` | No reason, or more than 500 characters |
+| `404 BOOKING_NOT_FOUND` | No such booking, or it belongs to another provider |
+| `409 BOOKING_NOT_CANCELLABLE` | Already cancelled or completed, or the check-in day has started. A repeated cancel ends here |
+| `401 UNAUTHORIZED` / `503 TEMPORARILY_UNAVAILABLE` | As for approve |
+
+- **Cutoff:** until the check-in day starts in the property's time zone. This is our proposal for contract D18, which is still open with CP.
+- **Cancel and approve at once** wait for each other on the booking row. A cancelled booking can never be approved.
+
+### The customer cancels (PP-05)
+
+CP sends `booking.cancel.request` (`cancellationId`, `platformId`, `bookingId`, `customerId`, `reason` or null) on `rs.pp.booking.request`. `CustomerCancellation` does the same as the receptionist's cancel, but the booking becomes `CANCELLED_BY_CUSTOMER`. The answer has `bookingId`, `reservationVersion`, `bookingStatus` and `payment`.
+
+| Error | When |
+|---|---|
+| `BOOKING_NOT_FOUND` | No such booking on this platform |
+| `NOT_BOOKING_OWNER` | It belongs to another customer |
+| `BOOKING_NOT_CANCELLABLE` | Already cancelled or completed, or the check-in day has started |
+| `IDEMPOTENCY_CONFLICT` | This `cancellationId` already cancelled a booking, with other content |
+| `VALIDATION_ERROR` | An identifier is missing or too long, or the reason has more than 500 characters |
+| `TEMPORARILY_UNAVAILABLE` | A database does not answer or its data is incomplete. Nothing changed; CP asks again |
+
+- **A resend gets the first answer.** It is stored in `cancellation_command`, in the transaction of the cancel. Two attempts at once wait for each other.
+- **Refusals are not stored:** a booking that cannot be cancelled now never can be later, so a resend is refused again.
+- **`cancellation_command` is per shard,** so a `cancellationId` used again for a booking on the other shard is not seen as a conflict. CP makes a new UUID for each cancellation.
+
+Tests: `CustomerCancellationTest` and, over real Kafka, `QuoteKafkaTest.aCustomerCancelsTheirPaidBookingAndEveryAttemptGetsTheSameAnswer`.
+
+### The money return (PP-09)
+
+`MoneyReturn` stores one row in `payment_operation` (`PENDING`) and one `payment.operation.request` in the outbox, for `rs.cp.payment.command.request`. PP decides that the money goes back; CP moves it.
+
+| Payment | Operation |
+|---|---|
+| `SUCCEEDED` (pay-now) | `RETURN_PAYOUT`: the provider's account sends it back. CP-01 then says `returnPayoutStatus: PENDING` |
+| `CAPTURED_HELD` (escrow) | `REFUND`: CP still holds the money |
+| A free booking (price and paid amount 0) | None |
+| Anything else, also a price without a paid amount | The cancel fails with `503` and nothing changes |
+
+- **Amount:** `gateway_amount` in `gateway_currency`, what the customer really paid. CP refuses any other currency than that of the capture.
+- **One return per booking:** the idempotency key is `pp-booking-<bookingId>-return-v1`, and it is unique.
+- **For a resend:** `operationId`, the key and the `correlationId` (it equals `operationId`) must stay the same.
+- **If the payment topic does not exist yet,** the request waits in the outbox and goes out once it does. CP-01 messages still arrive meanwhile.
+- **Not built yet:** reading CP's acknowledgement and result (CP-05), and resending a return that stays open.
+
+Tests: `CancelBookingTest` (every answer, two instances, cancel against approve, time zones, rollback, the PP-09 payload) and `MissingPaymentTopicTest` (real Kafka without the payment topic).
+
+## Booking outcomes for CP (CP-01, #145)
+
+After a booking changes, `BookingOutcomes.enqueue` stores its whole current state in the shard's `outbox_event`, in the transaction of the change. A relay per shard (`OutboxConfiguration`) publishes it to `rs.pp.booking.outcome` as `booking.outcome.changed`, with the booking as the key.
+
+- **The change and its message commit together.** A rolled-back change sends nothing, and a change made while Kafka is down is sent later.
+- **The caller raises `booking.version` first.** CP ignores a snapshot whose `reservationVersion` is not higher than the one it has.
+- **CP can get a message twice** (a stop between sending and marking it sent), with the same `messageId`. Versions of one booking arrive in order.
+- **PP-04 sends no CP-01.** Its reply already carries version 1.
+- **While Kafka is down and messages wait, each relay keeps one of its shard's 5 connections almost all the time.** The other four still serve quotes, orders and approvals.
+
+Tests: `BookingOutcomesTest` (contract fields, rollback) and `BookingOutcomeKafkaTest` (real Kafka, both shards, order, an approval over HTTP).
+
+## Order lookup (PP-06b, #146)
+
+When CP loses a PP-04 reply, it asks for the decision with `booking.lookup.request` (`platformId`, `customerId`, `orderId`). `OrderLookup` only reads, so it never creates a booking or a decision.
+
+| Answer | When |
+|---|---|
+| `ACCEPTED` | The order has a booking. It is returned as it is now, with its current status and `reservationVersion` |
+| `REJECTED` | The stored rejection, with the same error as in PP-04 |
+| `UNKNOWN` | No decision is stored yet, or this customer and platform have no such order. CP resends the same PP-04 or asks again later, and never returns money for it. If PP-04 never arrived, only the resend helps |
+| `TEMPORARILY_UNAVAILABLE` | PP cannot tell now: a database does not answer or its data is incomplete, every order thread is busy, or the service is stopping. This is not a decision |
+| `VALIDATION_ERROR` | An identifier is missing, empty, not text, or longer than PP-04 allows |
+
+- **The shard comes from PP-04's claim** in `command_dispatch`, which exists before the decision. `order_locator` is not used.
+- **`providerName` and `branchAddress` are null:** no event brings them to Booking yet.
+
+Shown by the PP-06b tests in `OrderServiceTest` and by `QuoteKafkaTest.aLostReplyIsRecoveredWithoutASecondBooking`.
+
+## Release of an unused hold (PP-10, #147)
+
+CP sends `booking.quote.release.request` when the customer abandons a quote or CP closes an order that cannot be paid. `HoldRelease` frees the rooms before the ten minutes are over. A declined payment alone releases nothing: CP does not send PP-10 for it.
+
+| Quote | What happens | Reply |
+|---|---|---|
+| Held, before `expiresAt` | Its nights are freed and `reasonCode` is stored as `release_reason` | `RELEASED` |
+| Held, at or after `expiresAt` | It expires here and its nights are freed, as the expiry job would do | `EXPIRED` |
+| Released, expired or converted | Nothing changes, so a resend is safe and a booking stays | Its state |
+| Unknown, or another customer or `quoteRequestId` | Nothing changes | `QUOTE_NOT_FOUND`, final |
+
+- **One lock.** PP-04, PP-10 and the expiry job lock the quote first and then its nights (`HoldExpiry`). Only the one that moves the quote off `HELD` changes the nights.
+- **CP sends no `platformId`,** so the customer and `quoteRequestId` must match the quote.
+- **`reasonCode`** is `CUSTOMER_ABANDONED`, `ORDER_CLOSED_NO_PAYMENT` or `ADMIN_ABORTED`; anything else is `VALIDATION_ERROR`. The first reason stays.
+- **A technical failure** is `TEMPORARILY_UNAVAILABLE`, and a resend is safe. If CP gives up, the expiry job still frees the rooms.
+- **Runs on `orderPool`,** because `quotePool` can be full of quotes that wait for CP.
+
+Shown by `HoldReleaseTest` (every state, the races) and `QuoteKafkaTest` (a payment after a release, 20 payments and releases at the same time).
 
 ## Run and test
 
@@ -60,9 +268,29 @@ After the cause is fixed, apply an event again by sending its `payload` to `pp.r
 
 ## Known limits
 
-- **A booking-service that is new (or has an empty directory) learns only the rooms whose events Kafka still has.** `pp.room.events` is keyed by `roomId`, so it should be created with `cleanup.policy=compact` (the latest event of every room is kept for ever); `compose.yaml` does this. Whoever creates the topic on Machine 4 needs to do the same. Without it, a room that has not changed for longer than the retention is missing until it is edited. `--create --if-not-exists` does not change a topic that already exists, so an existing topic keeps its old retention; switch it on with `kafka-configs.sh --bootstrap-server <broker> [--command-config <file>] --alter --entity-type topics --entity-name pp.room.events --add-config cleanup.policy=compact`.
-- **An archived room stays bookable.** The Room Service's archive event is not handled yet (its type is not defined in the Room Service README); it comes with the PP-08 task.
-- **An existing Postgres volume has no booking databases.** The init script runs only when a volume is created. Without deleting the volume, create them once:
-  `docker exec provider-portal-postgres-1 psql -U pp -d postgres -c 'CREATE DATABASE booking_directory' -c 'CREATE DATABASE booking_shard_1' -c 'CREATE DATABASE booking_shard_2'`
+- **Room history depends on Kafka retention.** Booking rebuilds an empty directory from `pp.room.events`, keyed by `roomId`. Compaction keeps the latest value per key. Enabling it cannot restore records Kafka already deleted.
+- **Archive propagation depends on Room Service.** Booking stores `bookable=true` only for an `ACTIVE` full `room.upserted` snapshot with the flag set. Room Service currently publishes only active snapshots. Until it publishes an archive update and Booking consumes it, an archived room can retain its previous active snapshot. Track the event contract in #119 and #124.
 
-`compose.yaml` runs a local Kafka as a stand-in for Machine 4. `Project/Infra` runs the same service with three databases (`booking_directory`, `booking_shard_1`, `booking_shard_2`) on its one PostgreSQL server; they are created when the postgres volume is first created, so recreate the volume after pulling this change.
+### Existing PostgreSQL volume
+
+`Project/Infra/postgres/init-databases.sql` runs only on a fresh volume. Keep the existing volume. From `Project/Infra`, with the Compose `postgres` service running, connect to the maintenance database and create only missing Booking databases. This is safe to rerun.
+
+```bash
+docker compose exec -T postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres' <<'SQL'
+SELECT format('CREATE DATABASE %I', name)
+FROM (VALUES ('booking_directory'), ('booking_shard_1'), ('booking_shard_2')) AS required(name)
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = name)
+\gexec
+SQL
+```
+
+### Existing room topic
+
+The local `compose.yaml` creates a compacted topic on a fresh broker. Kafka's `--create --if-not-exists` leaves existing settings unchanged. For an existing topic on Machine 4, the authorized broker operator should set `BROKER` to the bootstrap address and `ADMIN_CONFIG` to the path of the operator's Kafka client properties file. Run the following with Kafka CLI tools on PATH and confirm the output includes `cleanup.policy=compact`.
+
+```bash
+kafka-configs.sh --bootstrap-server "$BROKER" --command-config "$ADMIN_CONFIG" \
+  --entity-type topics --entity-name pp.room.events --alter --add-config cleanup.policy=compact
+kafka-configs.sh --bootstrap-server "$BROKER" --command-config "$ADMIN_CONFIG" \
+  --entity-type topics --entity-name pp.room.events --describe
+```

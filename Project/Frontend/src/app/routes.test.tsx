@@ -46,6 +46,14 @@ describe('app routes', () => {
     expect(within(mainNav()).getByRole('link', { name: 'Profile' }).getAttribute('aria-current')).toBe('page');
   });
 
+  it('opens Password and sign-in and keeps Profile and More highlighted', async () => {
+    renderAt('/profile/password');
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Password and sign-in' })).toBeTruthy();
+    expect(within(mainNav()).getByRole('link', { name: 'Profile' }).getAttribute('aria-current')).toBe('page');
+    expect(within(tabBar()).getByRole('link', { name: 'More' }).getAttribute('aria-current')).toBe('page');
+  });
+
   it.each([
     ['/rooms/new', 'Add a room'],
     ['/rooms/properties/new', 'Add a property'],
@@ -56,6 +64,16 @@ describe('app routes', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: title }, { timeout: 3000 })).toBeTruthy();
     expect(within(mainNav()).getByRole('link', { name: 'Rooms' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('opens Guest view from the old search address and keeps the search', async () => {
+    const router = renderAt('/search?category=HOTEL');
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Guest view' })).toBeTruthy();
+    expect(router.state.location.pathname + router.state.location.search).toBe('/guest-view?category=HOTEL');
+    expect(within(mainNav()).getByRole('link', { name: 'Guest view' }).getAttribute('aria-current')).toBe('page');
+    expect(within(mainNav()).queryByRole('link', { name: 'Search' })).toBeNull();
+    expect(within(tabBar()).getByRole('link', { name: 'Search' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('shows Not found for unknown paths, still inside the layout', async () => {

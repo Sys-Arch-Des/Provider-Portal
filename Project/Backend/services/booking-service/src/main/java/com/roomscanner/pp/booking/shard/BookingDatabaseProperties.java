@@ -31,10 +31,13 @@ public record BookingDatabaseProperties(Connection directory, List<ShardConnecti
         pool = pool == null ? Pool.DEFAULT : pool;
     }
 
-    /** Settings of every connection pool. The wait for a connection stays below the 5 s reply timeout (decision D1). */
-    public record Pool(int maxSize, Duration connectionTimeout) {
+    /**
+     * Settings of every connection pool. Both waits are short, so a stuck database is reported within CP's 5 s (D1):
+     * {@code connectionTimeout} for a free connection, {@code socketTimeout} for the database's answer to a statement.
+     */
+    public record Pool(int maxSize, Duration connectionTimeout, Duration socketTimeout) {
 
-        static final Pool DEFAULT = new Pool(5, Duration.ofSeconds(5));
+        static final Pool DEFAULT = new Pool(5, Duration.ofSeconds(1), Duration.ofSeconds(2));
 
         public Pool {
             if (maxSize < 1) {
@@ -43,6 +46,10 @@ public record BookingDatabaseProperties(Connection directory, List<ShardConnecti
             Objects.requireNonNull(connectionTimeout, "booking.databases.pool.connection-timeout");
             if (connectionTimeout.compareTo(Duration.ofMillis(250)) < 0) {
                 throw new IllegalArgumentException("booking.databases.pool.connection-timeout must be at least 250 ms");
+            }
+            Objects.requireNonNull(socketTimeout, "booking.databases.pool.socket-timeout");
+            if (socketTimeout.toSeconds() < 1) { // the driver counts whole seconds, and 0 means no limit
+                throw new IllegalArgumentException("booking.databases.pool.socket-timeout must be at least 1 s");
             }
         }
     }

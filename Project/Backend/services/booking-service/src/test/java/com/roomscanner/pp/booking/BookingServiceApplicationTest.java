@@ -8,6 +8,7 @@ import java.util.Set;
 import com.roomscanner.pp.booking.shard.BookingDatabaseProperties;
 import com.roomscanner.pp.booking.shard.BookingDatabases;
 import com.roomscanner.pp.booking.shard.ShardId;
+import com.roomscanner.pp.messaging.requestreply.RequestResponder;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.actuate.health.HealthEndpoint;
@@ -17,7 +18,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-@SpringBootTest(properties = {"spring.kafka.listener.auto-startup=false", "eureka.client.enabled=false"})
+@SpringBootTest(properties = {"spring.kafka.listener.auto-startup=false", "eureka.client.enabled=false",
+        "pp.messaging.reply-topics=",
+        "spring.kafka.bootstrap-servers=localhost:1"}) // the PP-08 listener starts; never read a developer's own Kafka
 class BookingServiceApplicationTest extends BookingDatabasesTestSupport {
 
     @Autowired
@@ -25,6 +28,9 @@ class BookingServiceApplicationTest extends BookingDatabasesTestSupport {
 
     @Autowired
     private HealthEndpoint health;
+
+    @Autowired
+    private RequestResponder responder;
 
     @DynamicPropertySource
     static void databases(DynamicPropertyRegistry registry) {
@@ -60,6 +66,11 @@ class BookingServiceApplicationTest extends BookingDatabasesTestSupport {
             assertThat(tables(databases.shard(shard))).contains("outbox_event", "inbox_message");
         }
         assertThat(tables(databases.directory())).doesNotContain("outbox_event");
+    }
+
+    @Test
+    void readsTheBookingRequestTopic() {
+        assertThat(responder.requestTopics()).containsExactly("rs.pp.booking.request");
     }
 
     private static Set<String> tables(JdbcTemplate database) {

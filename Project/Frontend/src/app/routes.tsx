@@ -1,28 +1,45 @@
-// Route table. Every page renders inside AppLayout. Keep paths in step with app/navigation.ts.
+// Route table. Keep portal paths in step with app/navigation.ts.
 import { Navigate, type RouteObject } from 'react-router';
 import { AppLayout } from './AppLayout';
+import { AccountLayout } from '../features/account';
+import { RegisterPage } from '../pages/RegisterPage';
+import { ActivationPage } from '../pages/ActivationPage';
+import { SignInPage } from '../pages/SignInPage';
 import { BookingsPage } from '../pages/BookingsPage';
+import { BookingDetailPage } from '../pages/BookingDetailPage';
 import { GuestViewPage } from '../pages/GuestViewPage';
+import { GuestRoomPage } from '../pages/GuestRoomPage';
 import { RoomsPage } from '../pages/RoomsPage';
 import { RoomEditPage } from '../pages/RoomEditPage';
 import { ArchivedRoomPage } from '../pages/ArchivedRoomPage';
 import { RoomNewPage } from '../pages/RoomNewPage';
 import { PropertyNewPage } from '../pages/PropertyNewPage';
 import { SearchPage } from '../pages/SearchPage';
-import { ReviewsPage } from '../pages/ReviewsPage';
+import { AllReviewsRoute, ReviewsPage } from '../pages/ReviewsPage';
 import { PromotionsPage } from '../pages/PromotionsPage';
 import { EventsPage } from '../pages/EventsPage';
 import { ProfilePage } from '../pages/ProfilePage';
+import { PasswordSignInPage } from '../pages/PasswordSignInPage';
 import { MorePage } from '../pages/MorePage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 
 export const routes: RouteObject[] = [
   {
+    element: <AccountLayout />,
+    children: [
+      { path: 'register', element: <RegisterPage /> },
+      { path: 'activate', element: <ActivationPage /> },
+      { path: 'sign-in', element: <SignInPage /> },
+    ],
+  },
+  {
     element: <AppLayout />,
     children: [
       { index: true, element: <Navigate to="/bookings" replace /> },
       { path: 'bookings', element: <BookingsPage /> },
+      { path: 'bookings/:bookingId', element: <BookingDetailPage /> },
       { path: 'guest-view', element: <GuestViewPage /> },
+      { path: 'guest-view/rooms/:roomId', element: <GuestRoomPage /> },
       { path: 'rooms', element: <RoomsPage /> },
       { path: 'rooms/new', element: <RoomNewPage /> },
       { path: 'rooms/properties/new', element: <PropertyNewPage /> },
@@ -30,9 +47,11 @@ export const routes: RouteObject[] = [
       { path: 'rooms/archived/:roomId', element: <ArchivedRoomPage /> },
       { path: 'search', element: <SearchPage /> },
       { path: 'reviews', element: <ReviewsPage /> },
+      { path: 'reviews/all', element: <AllReviewsRoute /> },
       { path: 'promotions', element: <PromotionsPage /> },
       { path: 'events', element: <EventsPage /> },
       { path: 'profile', element: <ProfilePage /> },
+      { path: 'profile/password', element: <PasswordSignInPage /> },
       { path: 'more', element: <MorePage /> },
       { path: '*', element: <NotFoundPage /> },
     ],

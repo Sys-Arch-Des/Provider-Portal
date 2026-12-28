@@ -34,20 +34,22 @@ Set these in `.env.local` for `npm run dev`, or as Docker build args. They are r
 
 ## Routes
 
-Every page renders inside `app/AppLayout.tsx`: the header (burger menu on phones), the page, and the phone
+Every page except the signed-out ones (`/register`, `/activate`, `/sign-in`) renders inside `app/AppLayout.tsx`: the header (burger menu on phones), the page, and the phone
 tab bar (Figma 63:149). Routes are in `app/routes.tsx`; the header and tab bar items are in `app/navigation.ts`.
 
 | Path | Page | Feature |
 |---|---|---|
 | `/` | redirects to `/bookings` | |
 | `/bookings` | `BookingsPage` (placeholder) | 2.6 Booking |
-| `/guest-view` | `GuestViewPage` (placeholder) | 2.3 Profile |
+| `/guest-view` | `GuestViewPage` (search as a guest, `features/search`) | 2.5 Search |
+| `/guest-view/rooms/:roomId` | `GuestRoomPage` (one room as guests see it) | 2.5 Search |
 | `/rooms` | `RoomsPage` (placeholder) | 2.4 Rooms |
-| `/search` | `SearchPage` (placeholder) | 2.5 Search |
+| `/search` | `SearchPage` (redirects to `/guest-view`) | 2.5 Search |
 | `/reviews` | `ReviewsPage` (placeholder) | 2.7 Ratings |
 | `/promotions` | `PromotionsPage` (placeholder) | 2.8 Discounts |
 | `/events` | `EventsPage` (placeholder) | 2.10 Regional events |
 | `/profile` | `ProfilePage` → `features/profile` | 2.3 Profile |
+| `/register`, `/activate`, `/sign-in` | `features/account`, in their own `AccountLayout` without the portal header | 2.1 Registration, 2.2 Sign in |
 | `/more` | `MorePage`: phone list of the pages not in the tab bar | |
 | anything else | `NotFoundPage` | |
 

@@ -1,0 +1,13 @@
+{
+  "correlationId": "quote-{{quoteRequestId}}", "type": "booking.quote.response", "attempt": {{attempt}},
+  "payload": { "data": {
+    "quoteId": "*", "quoteRequestId": "{{quoteRequestId}}", "platformId": "platform-14",
+    "providerId": "*", "branchId": "*", "roomId": "{{roomId}}",
+    "checkIn": "{{checkIn}}", "checkOut": "{{checkOut}}", "quantity": 1, "adults": 2, "children": 0,
+    "membership": "STANDARD",
+    "subtotalAmount": { "amount": 13334, "currency": "USD" },
+    "discountAmount": { "amount": 0, "currency": "USD" },
+    "totalAmount": { "amount": 13334, "currency": "USD" },
+    "expiresAt": "*", "inventoryHoldStatus": "HELD"
+  } }
+}

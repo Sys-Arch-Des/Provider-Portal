@@ -109,15 +109,27 @@ public final class RequestReplyClient implements AutoCloseable {
     public <T> CompletableFuture<RequestOutcome<T>> request(KafkaOperation operation, String key, Object payload,
                                                             Class<T> replyDataType, String correlationId) {
         Objects.requireNonNull(replyDataType, "replyDataType");
-        return typed(register(operation, key, payload, correlationId), replyDataType);
+        return typed(register(operation, key, payload, correlationId, policy), replyDataType);
+    }
+
+    /**
+     * Starts a new logical request with its own policy instead of the service's, for a call that must fit a time
+     * budget (D24: CP-04 gets one 2 s attempt inside PP-08). The policy does not cover the wait for the reply
+     * listener before the first send, so a caller with a hard limit also bounds its wait on the future.
+     */
+    public <T> CompletableFuture<RequestOutcome<T>> request(KafkaOperation operation, String key, Object payload,
+                                                            Class<T> replyDataType, RetryPolicy requestPolicy) {
+        Objects.requireNonNull(replyDataType, "replyDataType");
+        Objects.requireNonNull(requestPolicy, "requestPolicy");
+        return typed(register(operation, key, payload, UUID.randomUUID().toString(), requestPolicy), replyDataType);
     }
 
     private CompletableFuture<RequestOutcome<JsonNode>> register(KafkaOperation operation, String key, Object payload,
-                                                             String correlationId) {
+                                                             String correlationId, RetryPolicy requestPolicy) {
         requireOpen(operation);
         MessageEnvelope<Object> first = MessageEnvelope.request(operation.requestType(), correlationId, payload);
         codec.encode(first); // a payload that cannot be serialised is the caller's bug: fail before registering
-        InFlight request = new InFlight(operation, key);
+        InFlight request = new InFlight(operation, key, requestPolicy);
         CompletableFuture<RequestOutcome<JsonNode>> outcome =
                 correlator.register(correlationId, operation.replyType(), request.attemptsSent::get);
         inFlight.put(correlationId, request);
@@ -201,7 +213,7 @@ public final class RequestReplyClient implements AutoCloseable {
         try {
             workers.execute(() -> publish(request.operation, request.key, envelope));
             request.timeout = timer.schedule(() -> dispatchTimeout(request, envelope),
-                    policy.replyTimeout().toMillis(), TimeUnit.MILLISECONDS);
+                    request.policy.replyTimeout().toMillis(), TimeUnit.MILLISECONDS);
         } catch (RejectedExecutionException e) {
             return; // closing: close() settles the request as UNKNOWN
         }
@@ -235,7 +247,7 @@ public final class RequestReplyClient implements AutoCloseable {
         if (!inFlight.containsKey(envelope.correlationId())) {
             return;
         }
-        if (policy.canResend(envelope.attempt())) {
+        if (request.policy.canResend(envelope.attempt())) {
             log.info("{} attempt {} timed out; resending (correlationId {})",
                     request.operation.id(), envelope.attempt(), envelope.correlationId());
             transmit(request, envelope.resend());
@@ -264,12 +276,14 @@ public final class RequestReplyClient implements AutoCloseable {
     private static final class InFlight {
         final KafkaOperation operation;
         final String key;
+        final RetryPolicy policy;
         final AtomicInteger attemptsSent = new AtomicInteger();
         volatile ScheduledFuture<?> timeout;
 
-        InFlight(KafkaOperation operation, String key) {
+        InFlight(KafkaOperation operation, String key, RetryPolicy policy) {
             this.operation = operation;
             this.key = key;
+            this.policy = policy;
         }
     }
 }

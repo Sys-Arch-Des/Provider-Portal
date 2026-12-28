@@ -110,10 +110,11 @@ class SchemaConstraintTest extends BookingDatabasesTestSupport {
         shard.update("""
                 INSERT INTO booking_quote (quote_id, platform_code, quote_request_id, request_hash, customer_id,
                     branch_id, room_id, check_in, check_out, quantity, adults, children, membership,
-                    subtotal_amount, total_amount, currency, hold_status, expires_at)
+                    subtotal_amount, total_amount, currency, hold_status, expires_at, provider_id)
                 VALUES (?, 'CP', ?, repeat('a', 64), ?, ?, ?, ?, ?, 1, 2, 0, 'STANDARD',
-                    1200000, 1200000, 'VND', ?, now() + interval '15 minutes')
-                """, quote, quoteRequestId, customer, UUID.randomUUID(), roomId, CHECK_IN, CHECK_OUT, holdStatus);
+                    1200000, 1200000, 'VND', ?, now() + interval '15 minutes',
+                    (SELECT provider_id FROM room_snapshot WHERE room_id = ?))
+                """, quote, quoteRequestId, customer, UUID.randomUUID(), roomId, CHECK_IN, CHECK_OUT, holdStatus, roomId);
         return quote;
     }
 

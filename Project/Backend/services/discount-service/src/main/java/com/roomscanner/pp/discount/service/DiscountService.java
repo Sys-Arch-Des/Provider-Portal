@@ -6,6 +6,7 @@ import com.roomscanner.pp.discount.domain.RoomPolicy;
 import com.roomscanner.pp.discount.messaging.DiscountQuote;
 import com.roomscanner.pp.discount.repository.DiscountPackageRepository;
 import com.roomscanner.pp.discount.repository.RoomPolicyRepository;
+import com.roomscanner.pp.discount.room.RoomOwners;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -31,11 +32,14 @@ public class DiscountService {
 
     private final DiscountPackageRepository packages;
     private final RoomPolicyRepository policies;
+    private final RoomOwners rooms;
     private final Clock clock;
 
-    public DiscountService(DiscountPackageRepository packages, RoomPolicyRepository policies, Clock clock) {
+    public DiscountService(DiscountPackageRepository packages, RoomPolicyRepository policies, RoomOwners rooms,
+                           Clock clock) {
         this.packages = packages;
         this.policies = policies;
+        this.rooms = rooms;
         this.clock = clock;
     }
 
@@ -92,13 +96,20 @@ public class DiscountService {
     }
 
     /**
-     * Give a room an active package of the same provider. A room has at most one package,
-     * so this replaces the package it had before.
+     * Give one of the provider's own rooms an active package of the same provider. A room has at most one package,
+     * so this replaces the package it had before. The owner comes from the Room Service's room events (#106):
+     * 404 while no event has arrived for the room, 403 if it is another provider's room, even when it has no
+     * package yet.
      */
     public RoomPolicy assignPackage(UUID providerId, UUID roomId, UUID packageId) {
         DiscountPackage pkg = lockOwnedPackage(providerId, packageId);
         if (!pkg.isActive()) {
             throw DiscountException.conflict("PACKAGE_NOT_ACTIVE", "Only an active package can be given to a room");
+        }
+        UUID owner = rooms.lockOwnerOf(roomId)
+                .orElseThrow(() -> DiscountException.notFound("Room not found"));
+        if (!owner.equals(providerId)) {
+            throw DiscountException.forbidden("This room belongs to another provider");
         }
         int changed = policies.upsertForProvider(roomId, packageId, providerId, now());
         if (changed == 0) {
@@ -109,10 +120,14 @@ public class DiscountService {
 
     /**
      * Remove the package from a room. The delete checks the provider in the same statement, so a double click gives
-     * {@code 204} then {@code 404} instead of a lock error. If nothing was removed, the reason decides the status:
-     * 403 if another provider's room still has a package, otherwise 404.
+     * {@code 204} then {@code 404} instead of a lock error. Another provider's room (room events, #106) is 403 at
+     * once. If nothing was removed, the reason decides the status: 403 if another provider's policy is on the room,
+     * otherwise 404.
      */
     public void unassignPackage(UUID providerId, UUID roomId) {
+        if (rooms.ownerOf(roomId).filter(owner -> !owner.equals(providerId)).isPresent()) {
+            throw DiscountException.forbidden("This room belongs to another provider");
+        }
         if (policies.deleteForProvider(roomId, providerId) == 0) {
             if (policies.existsById(roomId)) {
                 throw DiscountException.forbidden("This room belongs to another provider");
@@ -125,14 +140,16 @@ public class DiscountService {
 
     /**
      * The package and percentage Booking freezes into a quote for this room. No discount when the room has no
-     * package, when its package is not ACTIVE, or when the room's policy belongs to another provider than the one
-     * Booking quotes for: one provider's percentage is never applied to another provider's room.
+     * package, when its package is not ACTIVE, or when the room's policy or the room itself (room events, #106)
+     * belongs to another provider than the one Booking quotes for: one provider's percentage is never applied to
+     * another provider's room.
      * Premium eligibility (CP-04) and the amounts are Booking's job.
      */
     @Transactional(readOnly = true)
     public DiscountQuote quoteDiscount(UUID providerId, UUID roomId) {
+        boolean ownRoom = rooms.ownerOf(roomId).filter(providerId::equals).isPresent();
         return policies.findById(roomId)
-                .filter(policy -> policy.getProviderId().equals(providerId))
+                .filter(policy -> ownRoom && policy.getProviderId().equals(providerId))
                 .flatMap(policy -> packages.findById(policy.getPackageId()))
                 .filter(DiscountPackage::isActive)
                 .map(pkg -> new DiscountQuote(roomId, providerId, pkg.getPackageId(), pkg.getDiscountPercent()))

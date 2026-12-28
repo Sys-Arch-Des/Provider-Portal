@@ -1,5 +1,7 @@
-import { PagePlaceholder } from '../components/common/PageHeading';
+import { Navigate, useLocation } from 'react-router';
 
+/** Search and Guest view are one page in Figma, so the old address opens Guest view with the same search. */
 export function SearchPage() {
-  return <PagePlaceholder title="Search" feature="2.5 Search" />;
+  const { search } = useLocation();
+  return <Navigate to={`/guest-view${search}`} replace />;
 }
