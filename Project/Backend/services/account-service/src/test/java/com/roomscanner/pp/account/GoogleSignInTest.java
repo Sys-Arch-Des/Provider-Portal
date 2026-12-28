@@ -487,6 +487,20 @@ class GoogleSignInTest {
     }
 
     @Test
+    void codeSurvivesAPlacementReadJustBeforeAMoveEnds() {
+        String subject = subject();
+        Account account = accounts.googleAccount(2, subject);
+        Attempt attempt = browser.attempt();
+        String code = GoogleBrowser.code(browser.callback(attempt, browser.approve(attempt, subject, account.email())));
+
+        // What a request sees that read the old shard just before the move changed it: the account is no longer there.
+        accounts.recordShard(account, 1);
+        assertThat(browser.exchange(attempt, code).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        accounts.recordShard(account, 2);
+        assertThat(browser.exchange(attempt, code).getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
     void googleAccountThatChangesCountrySignsInOnItsNewShard() {
         String subject = subject();
         Account account = accounts.googleAccount(1, subject);

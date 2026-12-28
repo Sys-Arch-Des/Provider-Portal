@@ -33,6 +33,11 @@ class AccountFixtures {
 
     record Account(UUID id, String email, String phone, JdbcTemplate shard) {}
 
+    /** Changes only the directory, as a request sees it that read the shard just before a move changed it. */
+    void recordShard(Account account, int shardId) {
+        directory.update("UPDATE account_placement SET shard_id = ? WHERE account_id = ?", shardId, account.id());
+    }
+
     Account activeAccount(int shardId) {
         UUID attempt = UUID.randomUUID();
         UUID id = UUID.randomUUID();
