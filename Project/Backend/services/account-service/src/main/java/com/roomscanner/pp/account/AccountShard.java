@@ -42,17 +42,7 @@ final class AccountShard {
 
     void create(UUID attemptId, UUID accountId, RegistrationForm form) {
         tx.executeWithoutResult(transaction -> {
-            int inserted = jdbc.update("""
-                    INSERT INTO shard_registration_outcome (attempt_id, account_id, outcome)
-                    VALUES (?, ?, 'CREATED') ON CONFLICT (attempt_id) DO NOTHING
-                    """, attemptId, accountId);
-            if (inserted == 0) {
-                if (registrationOutcome(attemptId, accountId) == RegistrationOutcome.CANCELLED) {
-                    throw RegistrationFailure.expiredAttempt();
-                }
-                return;
-            }
-
+            if (!recordCreated(attemptId, accountId)) return;
             jdbc.update("""
                     INSERT INTO provider_account (account_id, company_name, address, country_of_residence, email,
                                                   phone, auth_method, password_hash, account_status)
@@ -63,6 +53,32 @@ final class AccountShard {
             createChallenge(accountId, 1);
             queue(accountId, 1, attemptId);
         });
+    }
+
+    /** Google already confirmed the email, so the account is active at once. It has no password and gets no email. */
+    void createExternal(UUID attemptId, UUID accountId, String email, GoogleRegistrationForm.Details details) {
+        tx.executeWithoutResult(transaction -> {
+            if (!recordCreated(attemptId, accountId)) return;
+            jdbc.update("""
+                    INSERT INTO provider_account (account_id, company_name, address, country_of_residence, email,
+                                                  phone, auth_method, account_status)
+                    VALUES (?, ?, ?, ?, ?, ?, 'SSO', 'ACTIVE')
+                    """, accountId, details.companyName(), details.address(), details.countryOfResidence(), email,
+                    details.phone());
+            jdbc.update("INSERT INTO shard_account_guard (account_id, mode) VALUES (?, 'SERVING')", accountId);
+        });
+    }
+
+    /** False if an earlier try already created the account. */
+    private boolean recordCreated(UUID attemptId, UUID accountId) {
+        int inserted = jdbc.update("""
+                INSERT INTO shard_registration_outcome (attempt_id, account_id, outcome)
+                VALUES (?, ?, 'CREATED') ON CONFLICT (attempt_id) DO NOTHING
+                """, attemptId, accountId);
+        if (inserted == 0 && registrationOutcome(attemptId, accountId) == RegistrationOutcome.CANCELLED) {
+            throw RegistrationFailure.expiredAttempt();
+        }
+        return inserted == 1;
     }
 
     RegistrationOutcome reconcileRegistration(UUID attemptId, UUID accountId) {

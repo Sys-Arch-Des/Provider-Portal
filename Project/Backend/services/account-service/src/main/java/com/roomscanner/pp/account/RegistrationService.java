@@ -4,6 +4,8 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Clock;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -38,12 +40,13 @@ final class RegistrationService {
     private final TransactionTemplate directoryTx;
     private final Map<String, AccountShard> shards;
     private final RegistrationSecrets secrets;
+    private final Clock clock;
     private UUID recoveryCursor;
     private final Map<String, UUID> deliveryCursors = new HashMap<>();
 
     RegistrationService(@Qualifier("directoryDataSource") DataSource directory,
                         AccountShardDataSources accountShards,
-                        RegistrationSecrets secrets, JavaMailSender smtp,
+                        RegistrationSecrets secrets, JavaMailSender smtp, Clock clock,
                         @Value("${account.registration.activation-base-url}") URI activationBaseUrl,
                         @Value("${account.registration.mail-from}") String mailFrom) {
         if (activationBaseUrl.getHost() == null || activationBaseUrl.getRawUserInfo() != null
@@ -58,6 +61,7 @@ final class RegistrationService {
                 stores.put(destination, new AccountShard(source, secrets, smtp, activationBaseUrl, mailFrom)));
         shards = Map.copyOf(stores);
         this.secrets = secrets;
+        this.clock = clock;
     }
 
     RegistrationResult register(UUID key, RegistrationForm form) {
@@ -82,7 +86,7 @@ final class RegistrationService {
                   FROM account_placement p
                   JOIN registration_attempt a ON a.attempt_id = p.registration_attempt_id
                   JOIN shard s ON s.shard_id = p.shard_id
-                 WHERE p.status = 'RESERVED' AND a.status = 'PENDING' AND a.auth_method = 'LOCAL'
+                 WHERE p.status = 'RESERVED' AND a.status = 'PENDING'
                    AND p.reserved_at <= now() - interval '15 minutes'
                    AND (CAST(? AS uuid) IS NULL OR p.account_id > ?)
                  ORDER BY p.account_id LIMIT ?
@@ -198,6 +202,14 @@ final class RegistrationService {
             return previous.placement();
         }
 
+        Reservation place = reservePlace(attemptId, form.countryOfResidence());
+        claim(place.accountId(), "EMAIL", "email", form.email());
+        claim(place.accountId(), "PHONE", "phone", form.phone());
+        return new Placement(place.accountId(), place.destination(), false, keyHash, fingerprint);
+    }
+
+    /** Runs in the caller's directory transaction, together with its claims. */
+    Reservation reservePlace(UUID attemptId, String countryOfResidence) {
         Route route = directory.query("""
                 SELECT s.shard_id, s.destination_ref
                   FROM country c
@@ -205,7 +217,7 @@ final class RegistrationService {
                   LEFT JOIN shard s ON s.shard_id = m.shard_id OR (m.shard_id IS NULL AND s.is_default)
                  WHERE c.country_code = ?
                 """, (rs, row) -> new Route(rs.getInt("shard_id"), rs.getString("destination_ref")),
-                form.countryOfResidence()).stream().findFirst().orElseThrow(() -> RegistrationFailure.validation(
+                countryOfResidence).stream().findFirst().orElseThrow(() -> RegistrationFailure.validation(
                         List.of(new FieldError("countryOfResidence", "Choose a country of residence from the list."))));
         shard(route.destination());
 
@@ -214,24 +226,25 @@ final class RegistrationService {
                 INSERT INTO account_placement (account_id, shard_id, registration_attempt_id, status)
                 VALUES (?, ?, ?, 'RESERVED')
                 """, accountId, route.shardId(), attemptId);
-        claim(accountId, "EMAIL", "email", form.email());
-        claim(accountId, "PHONE", "phone", form.phone());
-        return new Placement(accountId, route.destination(), false, keyHash, fingerprint);
+        return new Reservation(accountId, route.destination());
     }
 
     private void claim(UUID accountId, String type, String field, String value) {
-        int inserted = directory.update("""
-                INSERT INTO login_directory_entry (account_id, identifier_type, identifier_value, state)
-                VALUES (?, ?, ?, 'RESERVED')
-                ON CONFLICT (identifier_type, identifier_value) DO NOTHING
-                """, accountId, type, value);
-        if (inserted == 0) {
+        if (!tryClaim(accountId, type, value)) {
             throw new RegistrationFailure(HttpStatus.CONFLICT, "IDENTIFIER_IN_USE", "A sign-in identifier is already in use.",
                     List.of(new FieldError(field, "This " + field + " is already registered.")));
         }
     }
 
-    private void finish(UUID attemptId, UUID accountId) {
+    boolean tryClaim(UUID accountId, String type, String value) {
+        return directory.update("""
+                INSERT INTO login_directory_entry (account_id, identifier_type, identifier_value, state)
+                VALUES (?, ?, ?, 'RESERVED')
+                ON CONFLICT (identifier_type, identifier_value) DO NOTHING
+                """, accountId, type, value) == 1;
+    }
+
+    void finish(UUID attemptId, UUID accountId) {
         if (directory.update("""
                 UPDATE account_placement SET status = 'PLACED'
                  WHERE account_id = ? AND registration_attempt_id = ? AND status = 'RESERVED'
@@ -240,8 +253,10 @@ final class RegistrationService {
                     UPDATE login_directory_entry SET state = 'CURRENT' WHERE account_id = ? AND state = 'RESERVED'
                     """, accountId);
             directory.update("""
-                    UPDATE registration_attempt SET status = 'COMPLETE', pending_password_hash = NULL WHERE attempt_id = ?
-                    """, attemptId);
+                    UPDATE registration_attempt SET status = 'COMPLETE', completed_at = ?, pending_password_hash = NULL,
+                           accepted_fields = CASE WHEN auth_method = 'LOCAL' THEN accepted_fields END
+                     WHERE attempt_id = ?
+                    """, Timestamp.from(clock.instant()), attemptId);
         }
     }
 
@@ -254,6 +269,7 @@ final class RegistrationService {
 
         directory.update("DELETE FROM login_directory_entry WHERE account_id = ? AND state = 'RESERVED'",
                 placement.accountId());
+        directory.update("DELETE FROM sso_identity WHERE account_id = ?", placement.accountId());
         directory.update("DELETE FROM account_placement WHERE account_id = ?", placement.accountId());
         directory.update("""
                 UPDATE registration_attempt
@@ -274,7 +290,7 @@ final class RegistrationService {
                 .orElseThrow(RegistrationFailure::invalidLink);
     }
 
-    private AccountShard shard(String destination) {
+    AccountShard shard(String destination) {
         AccountShard shard = destination == null ? null : shards.get(destination);
         if (shard == null) throw RegistrationFailure.unavailable();
         return shard;
@@ -287,6 +303,7 @@ final class RegistrationService {
     }
 
     record RegistrationResult(UUID accountId, String status) {}
+    record Reservation(UUID accountId, String destination) {}
     record ResendResult(String status, UUID sendId) {}
     record ActivationLink(UUID accountId, int version, String token) {}
     enum ActivationResult { ACTIVE, ALREADY_ACTIVE, EXPIRED }

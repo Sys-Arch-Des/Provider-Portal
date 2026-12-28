@@ -58,23 +58,27 @@ Send requests to the Gateway.
 
 Validation returns `400` with `{ "error": { "code", "message", "retryable", "fieldErrors": [{ "field", "message" }] } }`. An email or phone already claimed in the directory returns `409` with the field in conflict.
 
-The directory commits the identifier reservations and shard placement first. The shard commits the pending account, the registration outcome, and the queued email together. A retry can finish the same placement if a write is interrupted. Every minute a recovery task checks local reservations at least 15 minutes old. A committed shard account completes its directory placement. A cancellation recorded on the shard releases the email and phone and fences delayed creates. If a shard is unreachable, its reservations remain in place for a later run. A retry of a cancelled attempt returns `409 REGISTRATION_ATTEMPT_EXPIRED`. Use a new key to start again.
+The directory commits the identifier reservations and shard placement first. The shard commits the pending account, the registration outcome, and the queued email together. A retry can finish the same placement if a write is interrupted. Every minute a recovery task checks reservations at least 15 minutes old. A committed shard account completes its directory placement. A cancellation recorded on the shard releases the email and phone and fences delayed creates. If a shard is unreachable, its reservations remain in place for a later run. A retry of a cancelled attempt returns `409 REGISTRATION_ATTEMPT_EXPIRED`. Use a new key to start again.
 
 If SMTP fails, the API returns a retryable `503`. Retrying the same request reuses the queued challenge. The recovery task also processes pending initial emails for placed accounts while the link remains valid, up to three total send attempts. An ambiguous SMTP result can deliver the same link twice. The link requires confirmation, expires after 24 hours, and activates the account once.
 
-## Profile and countries (M2-28a, M2-28b, M2-28c)
+## Profile, logo and countries (M2-28a, M2-28b, M2-28c, M2-28d)
 
-Send requests to the Gateway. The account comes from the `X-Provider-Id` header that the Gateway sets from the access token. For local development it can be `DEV_PROVIDER_ID` instead, which needs both the `dev` profile and `DEV_IDENTITY_ENABLED=true`. The service never reads it from the path or body.
+Send requests to the Gateway. The account comes from the `X-Provider-Id` header that the Gateway sets from the access token. For local development it can be `DEV_PROVIDER_ID` instead, which needs both the `dev` profile and `DEV_IDENTITY_ENABLED=true`. The service never reads it from the path or body. The one exception is the public logo image, which listings load with a plain `<img>`.
 
 | Request | Result |
 | --- | --- |
 | `GET /api/v1/providers/me/profile` | `200` with `accountId`, `version`, `authType`, `ssoProvider`, `email`, `companyName`, `phoneCountryCode`, `phoneNumber`, `countryOfResidence`, `addressLine`, `city`, `category`, `displayName`, `logo` (`{ url, width, height, sizeBytes }`) and `editableFields`, read from the shard the directory names. Registration does not collect `city`, `category` or `logo`, so they are `null` until the provider sets them; `displayName` falls back to `companyName`. No or malformed header: `401 UNAUTHENTICATED`. Unknown, not yet active or moved-away account: `404 PROFILE_NOT_FOUND`. Database down: retryable `503 TEMPORARILY_UNAVAILABLE`. |
 | `PATCH /api/v1/providers/me/profile` | Edits any of `companyName`, `phoneCountryCode` + `phoneNumber` (sent together), `countryOfResidence`, `addressLine`, `city`, `category`. Send `If-Match` with the `version` from GET and an `Idempotency-Key` UUID, and keep the key on retries. `200` with the saved profile and the next `version`. A repeat with the same key and body returns the first response without saving again; a different body under that key is `409 IDEMPOTENCY_CONFLICT`. Other errors: no `If-Match` `428 VERSION_REQUIRED`; stale version `409 VERSION_CONFLICT`; invalid value `400 VALIDATION_ERROR` with `fieldErrors`; a read-only field such as `email` `403 FIELD_NOT_EDITABLE`; a phone held by another account `409 PHONE_ALREADY_USED`; account being moved `423 ACCOUNT_MIGRATING` (retryable); a failed move `503 TEMPORARILY_UNAVAILABLE` (retryable) with the account unchanged. A country served by another shard moves the account there before the `200` (see below). |
+| `PUT /api/v1/providers/me/logo` | Multipart, field `file`: a JPEG, PNG or WebP up to 5 MB. `200` with `{ url, width, height, sizeBytes }` of the stored logo, which `GET .../profile` then returns as `logo`. The profile `version` does not change. Errors: no file or a multipart body that can't be read `400 VALIDATION_ERROR`; over 5 MB `413 IMAGE_TOO_LARGE` (also over the 6 MB multipart limit); not a JPEG, PNG or WebP by its content `415 UNSUPPORTED_IMAGE_TYPE`; damaged, over 50 megapixels, a JPEG with more than 20 scans or more than 1,000 `APP1`/`APP2` metadata segments, or an animated WebP `422 IMAGE_UNREADABLE`; account being moved `423 ACCOUNT_MIGRATING`; busy or database down `503 TEMPORARILY_UNAVAILABLE` (both retryable). Every refusal or failure keeps the current logo. |
+| `GET /api/v1/providers/{accountId}/logo/{logoId}.webp` | The stored WebP, `image/webp`, cached for a year (`public, immutable`): each upload gets a new ID. No sign-in needed. An unknown or replaced logo is `404`. |
 | `GET /api/v1/reference/countries` | `200` with `[{ "code", "name", "dialCode" }]` from the directory's country table, sorted by name. No sign-in needed. Cached for one hour. |
 
-A repeated `Idempotency-Key` is answered from the stored response before the directory is touched, so a repeat never reserves, frees or restores a phone number. A new phone number is reserved in the directory before the shard saves it, so two accounts can never claim it. After the shard step, the reservation replaces the old number for phone sign-in only if the shard now holds the reserved number; otherwise it is released. If a request stops in between, a task that runs every minute finishes reservations older than five minutes when the shard holds the number, and releases them when it does not.
+A repeated `Idempotency-Key` is answered from the stored response before the directory is touched, so a repeat never reserves, frees or restores a phone number. A new phone number of a password account is reserved in the directory before the shard saves it, so two accounts can never claim it. After the shard step, the reservation replaces the old number for phone sign-in only if the shard now holds the reserved number; otherwise it is released. If a request stops in between, a task that runs every minute finishes reservations older than five minutes when the shard holds the number, and releases them when it does not.
 
-**Country transfer (M2-28c).** When `countryOfResidence` maps to another shard, the PATCH moves the whole account there and then returns the saved profile. Every row with the account's ID is copied: the account (with `blocked_until`), activation links and sends, resends, sessions, failed sign-ins, the registration outcome and stored edits. The steps are recorded in `account_move` in the directory:
+**Logo upload (M2-28d).** `LogoImages` checks the type by the file's first bytes, not its name or the type the browser sent. It refuses an image over 50 megapixels, a JPEG with more than 20 scans (a crafted progressive JPEG can repeat a tiny scan and keep the decoder busy for minutes; every scan header in the file is counted, wherever it is, because the decoder reads on past segments that a walk by their lengths would trust), a JPEG with more than 1,000 `APP1` or `APP2` segments (the decoder's time grows with the square of their number, and an empty one is 4 bytes) and an animated WebP before decoding them, turns a JPEG upright from its EXIF orientation, and draws the image again, so no EXIF, GPS or ICC data is kept. The result is a lossy WebP (quality 0.85) that fits in 256 x 256: a wide or tall logo keeps its proportions and transparency, is never cropped, and a smaller one is not enlarged. Images are decoded already shrunk to about four times that size, so thin lines stay whole, and at most two uploads are processed at once; the next waits 3 seconds and then gets the retryable `503`. The WebP is stored on the account's shard in `provider_logo`, one row per account. The new row, the removal of the old one and `provider_account.logo` are saved in one transaction, so a failed upload keeps the current logo. The processing is adapted from room-service's `ImageProcessor`, which stores room photos in MinIO instead.
+
+**Country transfer (M2-28c).** When `countryOfResidence` maps to another shard, the PATCH moves the whole account there and then returns the saved profile. Every row with the account's ID is copied: the account (with `blocked_until`), its logo, activation links and sends, resends, sessions, failed sign-ins, the registration outcome and stored edits. The steps are recorded in `account_move` in the directory:
 
 1. `REQUESTED`: only one unfinished move per account; another request gets `423 ACCOUNT_MIGRATING`.
 2. `FENCED`: the source guard stops edits, sign-in and sessions, and the rows are read in the same transaction. Reads of the profile keep working. Sign-in with the correct password gets the same `401` as a wrong one, so a move does not reveal the account.
@@ -91,6 +95,8 @@ Run the module's tests from `Project/Backend` with Java 21 and Docker. The tests
 ```sh
 ./mvnw -B -pl services/account-service -am verify
 ```
+
+`ProfileMoveRegressionTest` (M2-49b) checks a change of country of residence from the outside, over HTTP only. It plays the Gateway: it signs in, checks the token at `/api/v1/auth/session`, and calls the profile as the provider the session names. Each case runs for a same-shard move (VN to TH, a test-only country on shard 1) and a cross-shard move (VN to US). After the move it checks a fresh profile read that keeps every other field (display name and logo included), the same provider ID, email and phone sign-in, a session opened before the move, a wrong password, a repeated edit (made after the move, and made before it), a new phone and the next edit. `setUp` checks that TH and VN are on shard 1 and US on shard 2, so each move is the kind its name says. Sign-in uses the routing Redis of the suite's own container, so a stale route after a move fails the suite instead of falling back to the directory. It does not replace the live Gateway check.
 
 ## Local credential lookup
 
@@ -119,7 +125,7 @@ An unknown account, a wrong password, a blocked account and an account that cann
 
 A missing, expired, altered or revoked token returns `401 INVALID_SESSION`. When a store cannot be checked, or the account is being moved between shards, the result is a retryable `503 TEMPORARILY_UNAVAILABLE`. Errors use the same envelope as registration.
 
-**Tokens.** Both tokens are JWEs with `alg` `dir` and `enc` `A256GCM`. Access lasts 15 minutes, or until the refresh deadline if that is sooner. The refresh deadline is seven days after sign-in and does not move. The access token has the claims `iss`, `sub` (account ID), `role`, `sid`, `jti`, `iat` and `exp`. `ACCOUNT_ACCESS_TOKEN_KEY` and `ACCOUNT_REFRESH_TOKEN_KEY` must be two different 32-byte Base64 keys. Whoever holds a key can also create tokens with it, so share only the access key, and only with a service that must read access tokens. There is one active key of each kind, so changing it ends all sessions.
+**Tokens.** Both tokens are JWEs with `alg` `dir` and `enc` `A256GCM`. Access lasts 15 minutes, or until the refresh deadline if that is sooner. The refresh deadline is seven days after sign-in and does not move. The access token has the claims `iss`, `sub` (account ID), `role`, `sid`, `jti`, `iat` and `exp`. An account created with Google also has `idp_iss` and `idp_sub`, Google's issuer and user ID, before and after a refresh. `ACCOUNT_ACCESS_TOKEN_KEY` and `ACCOUNT_REFRESH_TOKEN_KEY` must be two different 32-byte Base64 keys. Whoever holds a key can also create tokens with it, so share only the access key, and only with a service that must read access tokens. There is one active key of each kind, so changing it ends all sessions.
 
 **Rotation.** A refresh token works once. `app_session` stores only the SHA-256 hash of its ID. Using a rotated token again ends the whole session, because someone holds a copy. A client must therefore send one refresh at a time. If a refresh response is lost, the provider signs in again.
 
@@ -132,3 +138,62 @@ A missing, expired, altered or revoked token returns `401 INVALID_SESSION`. When
 Redis calls time out after 300 ms, because a refresh waits for Redis while it holds a database connection.
 
 Redis is not part of the service health check, so registration and activation keep working when it is down.
+
+## Google sign-in
+
+| Request | Input | Result |
+| --- | --- | --- |
+| `POST /api/v1/auth/google/start` | None | `200` with `authorizationUrl` and a cookie for this browser. The web app sends the browser to that address. |
+| `GET /api/v1/auth/google/callback` | Google's `state` with `code` or `error`, and the cookie | `302` to `/sign-in/google` on the web app, with `#code=<code>` or `#error=<error code>` |
+| `POST /api/v1/auth/google/session` | JSON with `code`, and the cookie | `200` with the same body as `/login`. For a new user, `202` with `registrationToken`, `email` and `expiresAt`. |
+| `POST /api/v1/auth/google/registration` | JSON with `registrationToken`, `companyName`, `address`, `countryOfResidence` and `phone`, under the same rules as password registration. Any other field, such as `password` or `email`, is refused. | `200` with the same body as `/login`. The account is active at once. |
+
+```mermaid
+sequenceDiagram
+    participant B as Browser (web app)
+    participant A as Account Service
+    participant G as Google
+    B->>A: POST /google/start
+    A-->>B: Google address, cookie
+    B->>G: Sign in
+    G-->>B: Redirect to /google/callback
+    B->>A: Google's code, state, cookie
+    A->>G: Exchange the code (server to server)
+    G-->>A: ID token
+    A-->>B: Redirect to /sign-in/google#code
+    B->>A: POST /google/session with code, cookie
+    alt The Google account has a provider account
+        A-->>B: 200, access and refresh tokens
+    else New user
+        A-->>B: 202, registration token and verified email
+        B->>A: POST /google/registration with the token and business details
+        A-->>B: 200, access and refresh tokens
+    end
+```
+
+| Error code | Meaning |
+| --- | --- |
+| `GOOGLE_SIGN_IN_CANCELLED` | The user cancelled at Google. |
+| `GOOGLE_SIGN_IN_EXPIRED` | The attempt, code or registration token is too old, was already used, or belongs to another browser. Start again. |
+| `GOOGLE_SIGN_IN_FAILED` | Google's ID token was refused, or a new user has no email that Google verified. |
+| `GOOGLE_SIGN_IN_UNAVAILABLE` | Google sign-in is not set up, or Google cannot be reached. |
+| `GOOGLE_EMAIL_IN_USE` | `409`: an account with this email already exists, with a password or another Google account. |
+| `IDEMPOTENCY_CONFLICT` | `409` from `/registration`: other details for this registration are already being saved. Continue with Google again to finish with those. |
+
+Errors use `401`, `409` or `503`, and `400` with `fieldErrors` for invalid details. After a `503` the same request can be sent again while its code or registration token is valid.
+
+**Browser binding.** The cookie holds one random secret for ten minutes (`HttpOnly`, `SameSite=Lax`, and `Secure` when the callback uses HTTPS). The state, nonce and PKCE verifier are derived from it, so the service stores nothing until Google confirms the user. Starting again in another tab replaces the cookie, and only the latest attempt can finish.
+
+**ID token.** It is accepted only with Google's RS256 signature, a Google issuer, our client ID as audience, the nonce of this attempt and an expiry that has not passed. As in the library's default, clocks may differ by up to 60 seconds.
+
+**Account.** The account is found by issuer and subject in `sso_identity`. An account with the same email is never opened or linked.
+
+**Registration.** When Google confirms a new user, the service opens a `registration_attempt` that holds only the verified email. The token for its form lasts 30 minutes, and only its hash is stored. Each new return from Google replaces the token. A form that is never sent is deleted after those 30 minutes.
+
+Sending the form saves the details with the attempt and reserves the shard, the email and the Google identity in one directory transaction. The shard then creates the active account, without a password or an activation email, and the directory completes the registration and drops the saved details. If a write is interrupted, sending the same form or returning through Google finishes the same account. Otherwise the recovery task described under registration finishes it, or releases the email and the Google identity. For two minutes after the account is created, sending the same form again only signs in, in case the first answer was lost. After that the token returns `GOOGLE_SIGN_IN_EXPIRED`, so it cannot open a session long after a logout. `completed_at` holds the time.
+
+**Phone.** The phone of a Google account is a contact detail. It is checked like any other phone but never claimed for sign-in, at registration or in a later profile edit, so it does not block another account from using that number.
+
+**One-time code.** The code lasts one minute and works once, only in the browser that started. It is used up before the shard is asked, so a slow shard holds no directory connection. If signing in then fails, the code is saved again with its old expiry and can be sent again. The directory table `sso_sign_in_code` stores its hash, so the requests can reach different copies of the service. It travels after `#`, which browsers do not send to servers. No token appears in an address.
+
+**Setup.** Set `ACCOUNT_GOOGLE_CLIENT_ID`, `ACCOUNT_GOOGLE_CLIENT_SECRET` and `ACCOUNT_GOOGLE_CALLBACK_URL` in `Project/Infra/.env`. The callback must be on the web app's own address, because the cookie and the way back to the web app depend on it. With any of the three blank, Google sign-in returns `503` and password sign-in still works.
