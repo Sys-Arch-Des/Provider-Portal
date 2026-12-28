@@ -171,9 +171,9 @@ class CustomerCancellationTest extends BookingDatabasesTestSupport {
                 outcomes, new BookingCancellation(new MoneyReturn(codec), outcomes));
         List<String> results = together(() -> send(request()).at("/data/bookingStatus").asText(), () -> {
             try {
-                return receptionist.cancel(seeded.provider(), seeded.booking(), "Closed").bookingStatus();
+                return receptionist.cancel(seeded.provider(), seeded.booking(), "Closed", "PENDING").bookingStatus();
             } catch (BookingRefused refusal) {
-                assertThat(refusal.code()).isEqualTo("BOOKING_NOT_CANCELLABLE");
+                assertThat(refusal.code()).isEqualTo("BOOKING_CHANGED");
                 return "";
             }
         });

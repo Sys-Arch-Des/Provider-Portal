@@ -147,18 +147,20 @@ Tests: `ApproveBookingTest` (every answer, two instances, rollback).
 
 ## Cancel a booking (#263)
 
-`POST /api/v1/bookings/{bookingId}/cancel` with `{"reason": "..."}`, through the Gateway, for the receptionist. The booking becomes `CANCELLED_BY_PROVIDER` with the next version. In the same transaction its nights become free, and the history row, the request to return the money (PP-09) and the message to CP (CP-01) are stored (`BookingCancellation`).
+`POST /api/v1/bookings/{bookingId}/cancel` with `{"reason": "...", "expectedStatus": "PENDING"}`, through the Gateway, for the receptionist. The booking becomes `CANCELLED_BY_PROVIDER` with the next version. In the same transaction its nights become free, and the history row, the request to return the money (PP-09) and the message to CP (CP-01) are stored (`BookingCancellation`).
 
 | Answer | When |
 |---|---|
 | `200` `{bookingId, bookingStatus, reservationVersion}` | Cancelled now |
-| `400 VALIDATION_ERROR` | No reason, or more than 500 characters |
+| `400 VALIDATION_ERROR` | No reason, more than 500 characters, or no `expectedStatus` |
 | `404 BOOKING_NOT_FOUND` | No such booking, or it belongs to another provider |
-| `409 BOOKING_NOT_CANCELLABLE` | Already cancelled or completed, or the check-in day has started. A repeated cancel ends here |
+| `409 BOOKING_CHANGED` | The booking no longer has the `expectedStatus`. A repeated cancel ends here |
+| `409 BOOKING_NOT_CANCELLABLE` | The check-in day has started, or the receptionist already saw a cancelled or completed booking |
 | `401 UNAUTHORIZED` / `503 TEMPORARILY_UNAVAILABLE` | As for approve |
 
 - **Cutoff:** until the check-in day starts in the property's time zone. This is our proposal for contract D18, which is still open with CP.
-- **Cancel and approve at once** wait for each other on the booking row. A cancelled booking can never be approved.
+- **`expectedStatus`** is the status on the receptionist's screen (#336). Decline and Cancel are the same request. Without it, a Decline from an old list would cancel a booking that a colleague has just approved. It is the status and not the version, because the version also goes up when only the payment changes.
+- **Cancel and approve at once** wait for each other on the booking row. When both started from a new request, only the first one succeeds.
 
 ### The customer cancels (PP-05)
 

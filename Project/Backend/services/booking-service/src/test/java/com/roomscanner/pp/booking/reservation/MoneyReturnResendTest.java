@@ -218,7 +218,8 @@ class MoneyReturnResendTest extends BookingDatabasesTestSupport {
         shard.update("UPDATE payment SET status = ? WHERE booking_id = ?", paymentStatus, seeded.booking());
         var outcomes = new BookingOutcomes(DATABASES_UNDER_TEST, new EnvelopeCodec());
         new ReceptionistBookingService(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST), outcomes,
-                new BookingCancellation(moneyReturn, outcomes)).cancel(seeded.provider(), seeded.booking(), "Closed");
+                new BookingCancellation(moneyReturn, outcomes))
+                .cancel(seeded.provider(), seeded.booking(), "Closed", "PENDING");
     }
 
     /** The first request reached Kafka, and that was so long ago. */

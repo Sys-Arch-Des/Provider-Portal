@@ -15,7 +15,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/bookings")
 class BookingController {
 
-    record CancelRequest(String reason) {}
+    /** @param expectedStatus the booking's status on the receptionist's screen */
+    record CancelRequest(String reason, String expectedStatus) {}
 
     private static final String PROVIDER_HEADER = "X-Provider-Id";
 
@@ -33,6 +34,6 @@ class BookingController {
     @PostMapping("/{bookingId}/cancel")
     BookingChange cancel(@RequestHeader(PROVIDER_HEADER) UUID providerId, @PathVariable UUID bookingId,
             @RequestBody CancelRequest request) {
-        return bookings.cancel(providerId, bookingId, request.reason());
+        return bookings.cancel(providerId, bookingId, request.reason(), request.expectedStatus());
     }
 }

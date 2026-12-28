@@ -64,7 +64,7 @@ class CancelBookingTest extends BookingDatabasesTestSupport {
     void cancellingChangesTheBookingFreesItsNightsAndTellsCpOnce(String from) throws Exception {
         shard.update("UPDATE booking SET status = ?", from);
 
-        Answer answer = cancel(seeded.provider(), seeded.booking(), "  A pipe burst.  ");
+        Answer answer = cancel(seeded.provider(), seeded.booking(), "  A pipe burst.  ", from);
 
         assertThat(answer.status()).isEqualTo(200);
         assertThat(answer.body()).isEqualTo(JSON.readTree("""
@@ -149,7 +149,7 @@ class CancelBookingTest extends BookingDatabasesTestSupport {
         Answer second = cancel(seeded.provider(), seeded.booking(), "Closed");
 
         assertThat(second.status()).isEqualTo(409);
-        assertThat(second.error()).isEqualTo("BOOKING_NOT_CANCELLABLE");
+        assertThat(second.error()).isEqualTo("BOOKING_CHANGED");
         assertCancelledOnce(2);
     }
 
@@ -160,14 +160,32 @@ class CancelBookingTest extends BookingDatabasesTestSupport {
         assertCancelledOnce(2);
     }
 
-    /** Approving first and cancelling after it is fine. Approving a cancelled booking is not. */
+    /** The receptionist's list still shows a new request, but a colleague has approved it. */
+    @Test
+    void decliningFromAnOldListDoesNotCancelAnApprovedBooking() throws Exception {
+        shard.update("UPDATE booking SET status = 'APPROVED'");
+
+        Answer answer = cancel(seeded.provider(), seeded.booking(), "Full", "PENDING");
+
+        assertThat(answer.status()).isEqualTo(409);
+        assertThat(answer.error()).isEqualTo("BOOKING_CHANGED");
+        assertUnchanged("APPROVED");
+    }
+
+    /** Both saw a new request. The one that comes second finds a booking that has changed. */
     @RepeatedTest(5)
-    void anApprovalAtTheSameTimeNeverBringsTheBookingBack() throws Exception {
+    void ofADeclineAndAnApprovalAtTheSameTimeOnlyOneSucceeds() throws Exception {
         List<Integer> answers = together(() -> cancel(instance(), "Closed"), () -> approve(instance()));
 
-        assertThat(answers.getFirst()).isEqualTo(200);
-        assertThat(answers.getLast()).isIn(200, 409);
-        assertCancelledOnce(answers.getLast() == 200 ? 3 : 2);
+        assertThat(answers).containsExactlyInAnyOrder(200, 409);
+        if (answers.getFirst() == 200) {
+            assertCancelledOnce(2);
+        } else {
+            assertThat(shard.queryForMap("SELECT status, version FROM booking"))
+                    .isEqualTo(Map.of("status", "APPROVED", "version", 2));
+            assertThat(count("payment_operation")).isZero();
+            assertThat(reserved()).containsExactly(1, 3, 3, 3, 1);
+        }
     }
 
     @ParameterizedTest
@@ -175,7 +193,7 @@ class CancelBookingTest extends BookingDatabasesTestSupport {
     void aBookingThatIsOverIsRefused(String status) throws Exception {
         shard.update("UPDATE booking SET status = ?", status);
 
-        Answer answer = cancel(seeded.provider(), seeded.booking(), "Closed");
+        Answer answer = cancel(seeded.provider(), seeded.booking(), "Closed", status);
 
         assertThat(answer.status()).isEqualTo(409);
         assertThat(answer.error()).isEqualTo("BOOKING_NOT_CANCELLABLE");
@@ -216,13 +234,16 @@ class CancelBookingTest extends BookingDatabasesTestSupport {
     }
 
     static List<String> invalidBodies() {
-        return List.of("", "not json", "{}", "{\"reason\": null}", "{\"reason\": \"  \"}", "{\"reason\": \"a\\u0000b\"}",
-                "{\"reason\": \"" + "x".repeat(501) + "\"}");
+        return List.of("", "not json", "{}", "{\"reason\": null, \"expectedStatus\": \"PENDING\"}",
+                "{\"reason\": \"  \", \"expectedStatus\": \"PENDING\"}",
+                "{\"reason\": \"a\\u0000b\", \"expectedStatus\": \"PENDING\"}",
+                "{\"reason\": \"" + "x".repeat(501) + "\", \"expectedStatus\": \"PENDING\"}",
+                "{\"reason\": \"Closed\"}", "{\"reason\": \"Closed\", \"expectedStatus\": null}");
     }
 
     @ParameterizedTest
     @MethodSource("invalidBodies")
-    void aCancelWithoutAValidReasonIsRefused(String body) throws Exception {
+    void aCancelWithoutAValidReasonAndTheExpectedStatusIsRefused(String body) throws Exception {
         Answer answer = send(http, seeded.provider(), seeded.booking(), body);
 
         assertThat(answer.status()).isEqualTo(400);
@@ -269,11 +290,19 @@ class CancelBookingTest extends BookingDatabasesTestSupport {
     }
 
     private Answer cancel(UUID provider, UUID booking, String reason) throws Exception {
-        return send(http, provider, booking, JSON.writeValueAsString(Map.of("reason", reason)));
+        return cancel(provider, booking, reason, "PENDING");
+    }
+
+    private Answer cancel(UUID provider, UUID booking, String reason, String expectedStatus) throws Exception {
+        return send(http, provider, booking, body(reason, expectedStatus));
     }
 
     private int cancel(MockMvc instance, String reason) throws Exception {
-        return send(instance, seeded.provider(), seeded.booking(), JSON.writeValueAsString(Map.of("reason", reason))).status();
+        return send(instance, seeded.provider(), seeded.booking(), body(reason, "PENDING")).status();
+    }
+
+    private static String body(String reason, String expectedStatus) throws Exception {
+        return JSON.writeValueAsString(Map.of("reason", reason, "expectedStatus", expectedStatus));
     }
 
     private int approve(MockMvc instance) throws Exception {

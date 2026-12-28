@@ -77,7 +77,7 @@ class MoneyReturnKafkaTest extends BookingDatabasesTestSupport {
         var outcomes = new BookingOutcomes(DATABASES_UNDER_TEST, new EnvelopeCodec());
         new ReceptionistBookingService(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST), outcomes,
                 new BookingCancellation(new MoneyReturn(new EnvelopeCodec()), outcomes))
-                .cancel(cancelled.provider(), cancelled.booking(), "Closed");
+                .cancel(cancelled.provider(), cancelled.booking(), "Closed", "PENDING");
         operation = shard.queryForObject("SELECT operation_id::text FROM payment_operation", String.class);
     }
 
