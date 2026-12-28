@@ -2,6 +2,7 @@ package com.roomscanner.pp.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -76,16 +77,22 @@ class SlowCommitTest {
     void aPhoneStaysReservedWhileTheCommitIsStillOpen() throws Exception {
         Account account = accounts.activeAccount(1);
 
-        withCommitsTaking(8, "account_shard_1", "provider_account", account,
+        withCommitsTaking(15, "account_shard_1", "provider_account", account,
                 () -> edit(account, UUID.randomUUID(), phone("901000402")));
 
-        assertThat(phones(account)).containsExactlyInAnyOrder(account.phone() + ":CURRENT", "+84901000402:RESERVED");
-        assertTaken("901000402");
-        Thread.sleep(3_000); // the commit ends
-        accounts.directory.update("UPDATE login_directory_entry SET reserved_at = now() - interval '10 minutes'"
-                + " WHERE account_id = ? AND state = 'RESERVED'", account.id());
-        profiles.recoverPhoneChanges();
-        assertThat(phones(account)).containsExactly("+84901000402:CURRENT");
+        assertRecoveryWaitsAndThenFinishes(account, "901000402");
+    }
+
+    /** The placement still names the old shard, which holds the old phone, until the commit ends. */
+    @Test
+    void aPhoneStaysReservedWhileTheCommitOfAMoveIsStillOpen() throws Exception {
+        Account account = accounts.activeAccount(1);
+
+        withCommitsTaking(25, "account_directory", "account_placement", account,
+                () -> edit(account, UUID.randomUUID(), """
+                        {"countryOfResidence": "US", "phoneCountryCode": "+84", "phoneNumber": "901000404"}"""));
+
+        assertRecoveryWaitsAndThenFinishes(account, "901000404");
     }
 
     /** The account moves to the other shard, and saving its new place is what takes long. */
@@ -102,6 +109,22 @@ class SlowCommitTest {
                 String.class, account.id())).isEqualTo("+84901000403");
         assertThat(phones(account)).containsExactly("+84901000403:CURRENT");
         assertTaken("901000403");
+    }
+
+    private void assertRecoveryWaitsAndThenFinishes(Account account, String number) throws InterruptedException {
+        accounts.directory.update("UPDATE login_directory_entry SET reserved_at = now() - interval '10 minutes'"
+                + " WHERE account_id = ? AND state = 'RESERVED'", account.id());
+        profiles.recoverPhoneChanges();
+        assertThat(phones(account)).containsExactlyInAnyOrder(account.phone() + ":CURRENT", "+84" + number + ":RESERVED");
+        assertTaken(number);
+
+        long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+        while (phones(account).size() > 1 && System.nanoTime() < deadline) {
+            Thread.sleep(500);
+            profiles.recoverPhoneChanges();
+        }
+        assertThat(phones(account)).containsExactly("+84" + number + ":CURRENT");
+        assertTaken(number);
     }
 
     private void assertTaken(String number) {

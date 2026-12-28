@@ -135,7 +135,7 @@ final class ProfileService {
             throw e;
         } finally {
             // Also after a failure. After a move the account's shard is the new one.
-            if (reserved) settlePhoneOrLeaveForRecovery(accountId, changeId, phone, destination);
+            if (reserved) settlePhoneOrLeaveForRecovery(accountId, changeId, phone);
         }
     }
 
@@ -151,15 +151,10 @@ final class ProfileService {
         return read(previous.get()[1], ProfileView.class);
     }
 
-    private void settlePhoneOrLeaveForRecovery(UUID accountId, UUID changeId, String phone, String before) {
+    private void settlePhoneOrLeaveForRecovery(UUID accountId, UUID changeId, String phone) {
         try {
-            // A subquery and not a join: after waiting for the lock, a join would still compare with the old shard.
-            String destination = directory.query("""
-                    SELECT (SELECT s.destination_ref FROM shard s WHERE s.shard_id = p.shard_id) AS destination_ref
-                      FROM account_placement p WHERE p.account_id = ? FOR SHARE
-                    """, (rs, row) -> rs.getString("destination_ref"), accountId).stream().findFirst().orElse(before);
-            settlePhone(destination, accountId, changeId, phone);
-        } catch (DataAccessException | TransactionException e) {
+            settlePhone(accountId, changeId, phone);
+        } catch (DataAccessException | TransactionException | ProfileFailure e) {
             log.warn("Phone change {} is left for the recovery job", changeId);
         }
     }
@@ -169,10 +164,17 @@ final class ProfileService {
      * replayed or refused request reserved is never made current, so an old number cannot come back.
      *
      * <p>A commit can outlast the time this service waits for it, and is then saved after the request has failed. It
-     * holds its row lock until then, so {@code FOR SHARE} waits for the final answer. If that takes too long, the
-     * reservation stays for {@link #recoverPhoneChanges()}.
+     * holds its row lock until then, so {@code FOR SHARE} waits for the final answer: first for the shard, which a
+     * move may be changing, then for the account. If that takes too long, the reservation stays for the next run of
+     * {@link #recoverPhoneChanges()}.
      */
-    private void settlePhone(String destination, UUID accountId, UUID changeId, String phone) {
+    private void settlePhone(UUID accountId, UUID changeId, String phone) {
+        // A subquery and not a join: after waiting for the lock, a join would still compare with the old shard.
+        String destination = directory.query("""
+                SELECT (SELECT s.destination_ref FROM shard s WHERE s.shard_id = p.shard_id) AS destination_ref
+                  FROM account_placement p WHERE p.account_id = ? FOR SHARE
+                """, (rs, row) -> rs.getString("destination_ref"), accountId).stream().findFirst()
+                .orElseThrow(ProfileFailure::notFound);
         String saved = shard(destination).query("SELECT phone FROM provider_account WHERE account_id = ? FOR SHARE",
                 (rs, row) -> rs.getString("phone"), accountId).stream().findFirst().orElse(null);
         if (phone.equals(saved)) {
@@ -304,23 +306,20 @@ final class ProfileService {
         List<OpenChange> open;
         try {
             open = directory.query("""
-                    SELECT e.account_id, e.change_id, e.identifier_value, s.destination_ref
-                      FROM login_directory_entry e
-                      JOIN account_placement p ON p.account_id = e.account_id
-                      JOIN shard s ON s.shard_id = p.shard_id
-                     WHERE e.identifier_type = 'PHONE' AND e.state = 'RESERVED' AND e.change_id IS NOT NULL
-                       AND e.reserved_at <= now() - interval '5 minutes'
-                     ORDER BY e.reserved_at LIMIT ?
+                    SELECT account_id, change_id, identifier_value FROM login_directory_entry
+                     WHERE identifier_type = 'PHONE' AND state = 'RESERVED' AND change_id IS NOT NULL
+                       AND reserved_at <= now() - interval '5 minutes'
+                     ORDER BY reserved_at LIMIT ?
                     """, (rs, row) -> new OpenChange(rs.getObject("account_id", UUID.class),
-                            rs.getObject("change_id", UUID.class), rs.getString("identifier_value"),
-                            rs.getString("destination_ref")), RECOVERY_BATCH_SIZE);
+                            rs.getObject("change_id", UUID.class), rs.getString("identifier_value")),
+                    RECOVERY_BATCH_SIZE);
         } catch (DataAccessException e) {
             log.warn("Phone change recovery could not read the directory");
             return;
         }
         for (OpenChange change : open) {
             try {
-                settlePhone(change.destination(), change.accountId(), change.changeId(), change.phone());
+                settlePhone(change.accountId(), change.changeId(), change.phone());
             } catch (DataAccessException | TransactionException | ProfileFailure e) {
                 log.warn("Phone change {} is still pending", change.changeId());
             }
@@ -443,7 +442,7 @@ final class ProfileService {
     /** The account is fenced for a move; the edit is applied on the destination. */
     private record Fenced(AccountRow current, AccountMover.Snapshot snapshot) implements Outcome {}
     private record PhoneHolder(UUID accountId, String state, UUID changeId) {}
-    private record OpenChange(UUID accountId, UUID changeId, String phone, String destination) {}
+    private record OpenChange(UUID accountId, UUID changeId, String phone) {}
 
     /** GET /api/v1/providers/me/profile. city, category and logo are null until the provider sets them. */
     record ProfileView(UUID accountId, long version, String authType, String ssoProvider, String email,
