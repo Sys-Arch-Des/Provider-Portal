@@ -108,7 +108,9 @@ final class ProfileService {
         if (repeat != null) return repeat;
 
         String phone = edit.phone();
-        boolean reserved = phone != null && directoryTx.execute(status -> reservePhone(accountId, phone, changeId));
+        // A Google account's phone is only a contact detail. Claiming it would take the number from a password account.
+        boolean reserved = phone != null && ssoProvider == null
+                && directoryTx.execute(status -> reservePhone(accountId, phone, changeId));
         AccountMover.Move move = null;
         try {
             // A country served by another shard moves the whole account there (M2-28c).
@@ -523,6 +525,51 @@ final class ProfileService {
         static ProfileFailure migrating() {
             return new ProfileFailure(HttpStatus.LOCKED, "ACCOUNT_MIGRATING",
                     "Your account is being moved to its new region. Try again in a few seconds.", true, List.of());
+        }
+
+        /** Logo upload (M2-28d): the same codes and messages as the frontend's own checks. */
+        static ProfileFailure imageTooLarge() {
+            return new ProfileFailure(HttpStatus.PAYLOAD_TOO_LARGE, "IMAGE_TOO_LARGE", "The image must be 5 MB or smaller.");
+        }
+
+        static ProfileFailure unsupportedImage() {
+            return new ProfileFailure(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_IMAGE_TYPE",
+                    "Use a JPEG, PNG or WebP image.");
+        }
+
+        static ProfileFailure unreadableImage() {
+            return new ProfileFailure(HttpStatus.UNPROCESSABLE_ENTITY, "IMAGE_UNREADABLE",
+                    "The image could not be read. Use a JPEG, PNG or WebP image.");
+        }
+
+        static ProfileFailure imageTooManyPixels() {
+            return new ProfileFailure(HttpStatus.UNPROCESSABLE_ENTITY, "IMAGE_UNREADABLE",
+                    "The image is too large to process. Use one under 50 megapixels.");
+        }
+
+        static ProfileFailure tooManyJpegSegments() {
+            return new ProfileFailure(HttpStatus.UNPROCESSABLE_ENTITY, "IMAGE_UNREADABLE",
+                    "The JPEG has too many metadata segments to process. Save it again without its metadata, "
+                            + "or use a PNG.");
+        }
+
+        static ProfileFailure tooManyJpegScans() {
+            return new ProfileFailure(HttpStatus.UNPROCESSABLE_ENTITY, "IMAGE_UNREADABLE",
+                    "The JPEG has too many scans to process. Save it again as a standard JPEG, or use a PNG.");
+        }
+
+        static ProfileFailure animatedImage() {
+            return new ProfileFailure(HttpStatus.UNPROCESSABLE_ENTITY, "IMAGE_UNREADABLE",
+                    "Animated images are not supported. Use a still JPEG, PNG or WebP image.");
+        }
+
+        static ProfileFailure logoBusy() {
+            return new ProfileFailure(HttpStatus.SERVICE_UNAVAILABLE, "TEMPORARILY_UNAVAILABLE",
+                    "Logo uploads are busy right now. Try again.", true, List.of());
+        }
+
+        static ProfileFailure logoMissing() {
+            return validation(List.of(new FieldError("file", "Choose an image to upload.")));
         }
 
     }

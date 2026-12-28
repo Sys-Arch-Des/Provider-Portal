@@ -322,6 +322,22 @@ class SessionFlowTest {
     }
 
     @Test
+    void googleSignInIsUnavailableWithoutItsSettingsWhilePasswordSignInWorks() {
+        var start = post("/api/v1/auth/google/start", Map.of());
+        assertThat(start.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(start.getBody().at("/error/code").asText()).isEqualTo("GOOGLE_SIGN_IN_UNAVAILABLE");
+        assertThat(start.getHeaders().get(HttpHeaders.SET_COOKIE)).isNull();
+        assertThat(rest.getForEntity("/api/v1/auth/google/callback?state=a&code=b", JsonNode.class).getStatusCode())
+                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        var headers = new HttpHeaders();
+        headers.set(HttpHeaders.COOKIE, "pp_google_sign_in=" + "a".repeat(43));
+        assertThat(rest.exchange("/api/v1/auth/google/session", HttpMethod.POST,
+                new HttpEntity<>(Map.of("code", "a"), headers), JsonNode.class).getStatusCode())
+                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        signIn(accounts.activeAccount(1));
+    }
+
+    @Test
     void unsupportedAcceptHeaderIsRefusedBeforeASessionIsSaved() {
         Account account = accounts.activeAccount(1);
         for (String password : List.of(AccountFixtures.PASSWORD, "Wrong7!")) {
@@ -356,6 +372,18 @@ class SessionFlowTest {
         assertUnavailable(session(tokens.access()));
         assertUnavailable(refresh(tokens.refresh()));
         account.shard().update("UPDATE shard_account_guard SET mode = 'SERVING' WHERE account_id = ?", account.id());
+        assertThat(refresh(tokens.refresh()).getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
+    void placementReadJustBeforeAMoveEndsDoesNotEndTheSession() {
+        Account account = accounts.activeAccount(2);
+        Tokens tokens = signIn(account);
+        accounts.recordShard(account, 1);
+        assertUnavailable(session(tokens.access()));
+        assertUnavailable(refresh(tokens.refresh()));
+        assertThat(logout(tokens.refresh()).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        accounts.recordShard(account, 2);
         assertThat(refresh(tokens.refresh()).getStatusCode()).isEqualTo(HttpStatus.OK);
     }
 
