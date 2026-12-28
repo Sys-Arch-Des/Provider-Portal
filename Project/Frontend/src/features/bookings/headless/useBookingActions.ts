@@ -72,7 +72,7 @@ export function useBookingActions({ apply, refresh }: UseBookingActionsOptions) 
   /** All resolve to null when an action on the same booking is still running. */
   const confirm = useCallback((b: BookingListItem) => run(b, hasStatus('APPROVED'), () => service.approve(b.bookingId)), [run, service]);
   const cancel = useCallback(
-    (b: BookingListItem, message: string) => run(b, hasStatus('CANCELLED_BY_PROVIDER'), () => service.cancel(b.bookingId, message)),
+    (b: BookingListItem, reason: string) => run(b, hasStatus('CANCELLED_BY_PROVIDER'), () => service.cancel(b.bookingId, reason)),
     [run, service],
   );
 

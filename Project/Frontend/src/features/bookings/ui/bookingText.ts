@@ -81,12 +81,15 @@ export function guestName(booking: Pick<BookingListItem, 'customerName'>) {
   return booking.customerName?.trim() || 'Guest';
 }
 
-/** What declining or cancelling does, and the message the guest must get. Both dialogs say the same (Figma 60:1691, 9:1144). */
+/**
+ * What declining or cancelling does, and why. Both dialogs say the same (Figma 60:1691, 9:1144). Figma calls the reason a
+ * message that the guest gets by email, but CP-01 has no field for it, so it never leaves the Provider Portal.
+ */
 function giveBackDialog(booking: BookingListItem) {
   const rooms = booking.quantity > 1 ? `${booking.quantity} × ${booking.roomName}. The rooms become` : `${booking.roomName}. The room becomes`;
   return {
     message: `${datesText(booking)} · ${rooms} free again, and the guest gets ${formatMoney(booking.totalAmount)} back as a separate transfer from your account.`,
-    reason: { label: 'Message to the guest', required: true, maxLength: 500, hint: 'The guest sees this in the email we send.' },
+    reason: { label: 'Reason', required: true, maxLength: 500, hint: 'We save this with the booking. The guest doesn’t see it.' },
     tone: 'danger' as const,
   };
 }
