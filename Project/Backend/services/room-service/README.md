@@ -47,7 +47,7 @@ Through the Gateway. Every request needs `X-Provider-Id` (a UUID, set by the Gat
 | `413 IMAGE_TOO_LARGE` | The upload is over 10 MB |
 | `422 CITY_OUTSIDE_SUBREGION` | The city is not in `service_city` |
 | `428 VERSION_REQUIRED` | An update without `If-Match` |
-| `503 TEMPORARILY_UNAVAILABLE` | A Room database or the image storage is down; retry |
+| `503 TEMPORARILY_UNAVAILABLE` | A Room database or the image storage is down, or does not answer. Retry a read; after a write, first check whether it was saved (see "A database that is down or hangs") |
 
 Errors use the contract's shape: `{ "error": { "code", "message", "retryable" } }`. A `VALIDATION_ERROR` about body fields adds `"fieldErrors": [{ "field", "message" }]`, as in Account Service.
 
