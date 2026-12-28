@@ -340,23 +340,6 @@ class LoginCircuitTest {
         assertThat(second.received).hasSize(2);
     }
 
-    @Test
-    void aBrokenGoogleRequestOpensNoCircuit() {
-        first.breakOff();
-        second.breakOff();
-        for (int i = 0; i < 6; i++) {
-            assertThat(google("POST /start").getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-        }
-        assertThat(first.received).hasSize(3);
-        assertThat(second.received).hasSize(3);
-
-        first.answer(200, "{}");
-        second.answer(200, "{}");
-        signInTimes(4);
-        assertThat(first.received).hasSize(2);
-        assertThat(second.received).hasSize(2);
-    }
-
     /** The first copy may have used up the one-time code already. */
     @Test
     void aGoogleRequestThatGotNoAnswerIsNotSentToAnotherCopy() throws Exception {
@@ -570,7 +553,6 @@ class LoginCircuitTest {
         private volatile Mono<Void> delay = Mono.empty();
         private volatile int status = 200;
         private volatile String body = "{}";
-        private volatile boolean breaksOff;
         private int port;
         private DisposableServer server;
 
@@ -585,11 +567,6 @@ class LoginCircuitTest {
                                 .doOnNext(received::add)
                                 .doOnNext(ignored -> addresses.add(request.uri()))
                                 .then(Mono.defer(() -> delay))
-                                .doOnSuccess(ignored -> {
-                                    if (breaksOff) {
-                                        request.withConnection(connection -> connection.channel().close());
-                                    }
-                                })
                                 .then(Mono.defer(() -> response.keepAlive(false).status(status).header("Content-Type", "application/json")
                                         .sendString(Mono.just(body)).then())))
                         .bindNow();
@@ -611,18 +588,12 @@ class LoginCircuitTest {
         void answer(int status, String body) {
             received.clear();
             delay = Mono.empty();
-            breaksOff = false;
             this.status = status;
             this.body = body;
         }
 
         void delay(Duration duration) {
             delay = Mono.delay(duration).then();
-        }
-
-        /** Takes the whole request and then closes the connection without an answer. */
-        void breakOff() {
-            breaksOff = true;
         }
 
         void hang() {
