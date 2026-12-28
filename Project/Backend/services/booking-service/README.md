@@ -38,6 +38,18 @@ Rules:
 - `RoomEventsRedeliveryTest` shows all three: an event that fails 12 times (more than Spring's default of 10) is still handled; a refused event and a bug each leave one row in `room_event_failure` and the next event is handled.
 - `source_version` is a `bigint`, like the Room Service's version.
 
+## May this room be archived? (PP-BOOKING-CHECK, M2-66)
+
+Before the Room Service archives a room, it sends `booking.check.request` on `pp.booking.check.request` (key `roomId`, payload `{ roomId, sourceVersion }`). `RoomArchiveResponder` answers on `pp.booking.check.response` with `{ roomId, sourceVersion, closed, activeBookings, activeHolds }`.
+
+- **What blocks:** `PENDING` and `APPROVED` bookings up to and including their check-out day at the property, and every quote that is still `HELD`.
+- **Nothing blocks:** `RoomArchiveCheck` sets `bookable = false` on `room_snapshot` in the same transaction and answers `closed: true`. It locks the snapshot row that a quote reads with a shared lock, so a quote is either counted or finds the room closed.
+- **Another version of the room is stored,** or a database is down: `TEMPORARILY_UNAVAILABLE`. The Room Service asks again, and does not archive without an answer.
+- **The room opens again** with its next `room.upserted`, which the Room Service publishes when it does not archive.
+- **Old bookings keep the room's name:** it is copied into `booking` when the booking is made.
+
+`booking.room-check.enabled` (`BOOKING_ROOM_CHECK_ENABLED`) is off by default and on in Compose. All requests share one Kafka listener, so a topic that the broker refuses would also stop CP's orders. Turn it on at Machine 4 only after both topics exist and `pp` may use them.
+
 ## Nightly availability (PP-08, #139)
 
 Call `InventoryService.forStay(roomId, checkIn, checkOut)` for an ordered stream of local nights, including check-in and excluding checkout. Both sale-window bounds are inclusive when present. Inactive, unbookable and out-of-window nights return zero.
@@ -306,7 +318,6 @@ The table also keeps CP's answers to money returns; `topic` tells them apart. Af
 ## Known limits
 
 - **Room history depends on Kafka retention.** Booking rebuilds an empty directory from `pp.room.events`, keyed by `roomId`. Compaction keeps the latest value per key. Enabling it cannot restore records Kafka already deleted.
-- **Archive propagation depends on Room Service.** Booking stores `bookable=true` only for an `ACTIVE` full `room.upserted` snapshot with the flag set. Room Service currently publishes only active snapshots. Until it publishes an archive update and Booking consumes it, an archived room can retain its previous active snapshot. Track the event contract in #119 and #124.
 
 ### Existing PostgreSQL volume
 

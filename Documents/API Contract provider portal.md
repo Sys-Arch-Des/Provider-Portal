@@ -92,6 +92,8 @@ Same IDs, topics and types as CP v0.5 §3. The "PP service" column shows which P
 
 **PP-internal request/reply.** Not used by CP; listed here so Booking and Discount use the same names. `PP-DISCOUNT-QUOTE`, Booking → Discount: `pp.discount.request` · `discount.quote.request` → `pp.discount.response` · `discount.quote.response`, key `roomId`, consumer group `rs.pp.discount`. Both topics were provisioned on Machine 4 on 16 Dec (one partition, one replica each); `pp` has Read and Write on both and CP is denied. The `rs.pp.discount` group is covered by the `rs.pp.` group grant. Team 14 maintains the provisioning script in `Customer-Portal/deploy/machine4` (D2). Request `{ roomId, providerId }`; reply `{ roomId, providerId, discountPackageId, discountPercent }`, with `null` and `0` when the room has no active package of that provider. Booking uses it in §4.3 step 3.
 
+`PP-BOOKING-CHECK`, Room → Booking, asked before a room is archived: `pp.booking.check.request` · `booking.check.request` → `pp.booking.check.response` · `booking.check.response`, key `roomId`. Request `{ roomId, sourceVersion }`; reply `{ roomId, sourceVersion, closed, activeBookings, activeHolds }`. `closed: true` means the room has no active booking or hold, and Booking takes no new quote for it. Neither topic is provisioned on Machine 4 yet.
+
 **Removed from PP v0.2.** `event.favorite.request` with `notifyFrom`, and PP-07b `event.suggestions.published`: CP now owns the schedule and asks PP when a favourite is due (PP-07a).
 
 ## 3. Search (PP-01, PP-02, PP-03)
@@ -413,7 +415,7 @@ IDs follow CP v0.5 §12.
 | ID | Topic | PP position |
 |---|---|---|
 | D1 | Retries and idempotency retention | Agree: first send + 3 resends, 5 s each; a timed-out write is `UNKNOWN`. Keep order decisions and command claims for the agreed reconciliation period. |
-| D2 | Broker identities, ACLs, topics | Agree. PP provisions `rs.pp.*` topics; CP provisions `rs.cp.*`. PP's internal `pp.discount.request` / `pp.discount.response` (§2) were provisioned on Machine 4 on 16 Dec; `pp` has Read and Write, CP is denied, and the `rs.pp.` group grant covers `rs.pp.discount`. The provisioning script is maintained by Team 14 in `Customer-Portal/deploy/machine4`. |
+| D2 | Broker identities, ACLs, topics | Agree. PP provisions `rs.pp.*` topics; CP provisions `rs.cp.*`. PP's internal `pp.discount.request` / `pp.discount.response` (§2) were provisioned on Machine 4 on 16 Dec; `pp` has Read and Write, CP is denied, and the `rs.pp.` group grant covers `rs.pp.discount`. The provisioning script is maintained by Team 14 in `Customer-Portal/deploy/machine4`. `pp.booking.check.request` / `pp.booking.check.response` (§2) still need the same setup. |
 | D3 / D5 (search) | Search matching | Open. PP proposal in §3.1; agree fixtures first. |
 | D4 | Gateways and currency | CP's decision; PP mirrors `paymentProvider`, base and gateway amounts. |
 | D5 | Quote price and hold | Agree: hold per night until `expiresAt` (proposed 10 min), idempotent `quoteRequestId`, atomic hold → booking, PP-10 early release, expiry job always releases. |

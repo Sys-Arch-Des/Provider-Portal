@@ -7,7 +7,7 @@ Owns the provider's branches and rooms, and publishes every change on `pp.room.e
 | Database | Holds |
 |---|---|
 | `room_directory` | `branch_route` and `room_route`: the country and owner of each ID |
-| `room_vn`, `room_us` | One shard per squad country, same schema: `branch`, `room`, `room_image`, `amenity`, `room_amenity`, `branch_archive`, `room_archive`, `provider_snapshot`, `service_city`, plus `outbox_event` and `inbox_message` from `pp-messaging` |
+| `room_vn`, `room_us` | One shard per squad country, same schema: `branch`, `room`, `room_image`, `amenity`, `room_amenity`, `branch_archive`, `room_archive`, `room_archive_request` (archives that are not finished), `provider_snapshot`, `service_city`, plus `outbox_event` and `inbox_message` from `pp-messaging` |
 
 - **Migrations:** `db/directory` and `db/shard` (Flyway), run by the service on every database at startup. `pp-messaging` adds its own outbox and inbox tables to each shard (`MessagingSchema.migrate`, its own history table). Hibernate changes nothing; at startup it validates the entities against the first shard (VN) only. The other shards are not checked at startup, on purpose: every shard runs the same `db/shard` scripts, and Flyway stops the service if a migration fails or a script was changed, so the shards can only differ after a change made by hand. `RoomShardsTest` checks in the build that every shard has the same columns (names, types, lengths, precision, nullability).
 - **Writes:** the city gives the country, and the country gives the shard. A CHECK on each shard refuses the other country's branches.
@@ -17,7 +17,7 @@ Owns the provider's branches and rooms, and publishes every change on `pp.room.e
 
 ## REST API
 
-Through the Gateway. Every request needs `X-Provider-Id` (a UUID, set by the Gateway). Archiving a room is not built yet (it waits for Booking Service's active-booking check, PP-ROOM-S04); archived rooms can be read.
+Through the Gateway. Every request needs `X-Provider-Id` (a UUID, set by the Gateway).
 
 | Method and path | Body | Result |
 |---|---|---|
@@ -30,6 +30,7 @@ Through the Gateway. Every request needs `X-Provider-Id` (a UUID, set by the Gat
 | `PUT /api/v1/rooms/{roomId}` | the same as to create a room, but `bookable` and `amenities` are required; header `If-Match: <version>` | `200` with the room and its next `version`. Replaces every field: a date or description left out is cleared. The branch and currency stay |
 | `POST /api/v1/rooms/{roomId}/images` | multipart, field `file`: a JPEG, PNG or WebP up to 10 MB | `201` with the room. The image goes after the others; the first one is the cover |
 | `DELETE /api/v1/rooms/{roomId}/images/{imageId}` | | `200` with the room. The images after it move up |
+| `POST /api/v1/rooms/{roomId}/archive` | optional `{ reason }`, up to 300 characters | `200` with the archived room, as `GET /api/v1/rooms/archived/{roomId}` shows it. A repeat returns the same room and keeps the first reason. Takes up to about 8 s when Booking Service does not answer. See [Archiving a room](#archiving-a-room-pp-room-s04) |
 | `GET /api/v1/branches/{branchId}/rooms/archived` | | The branch's archived rooms, most recently archived first: `roomId, branchId, name, roomType, pricePerNight, archivedAt` |
 | `GET /api/v1/rooms/archived/{roomId}` | | One archived room, read-only: `{ room, archivedAt, reason }`. `room` is `room_archive.snapshot`: the room as `GET /api/v1/rooms/{roomId}` showed it when it was archived |
 | `GET /api/v1/cities` | | The cities a branch can be in: `cityCode, name, countryCode, currency`, by country and name. The service itself needs no `X-Provider-Id`, but the Gateway asks for a signed-in caller |
@@ -41,11 +42,14 @@ Through the Gateway. Every request needs `X-Provider-Id` (a UUID, set by the Gat
 | `403 FORBIDDEN` | The branch or room belongs to another provider |
 | `404 NOT_FOUND` | No such branch, room or image |
 | `409 VERSION_CONFLICT` | The room was changed after the version in `If-Match`, or by another request at the same moment; nothing was saved |
+| `409 ROOM_HAS_BOOKINGS` | Archive: the room has pending or approved bookings that have not ended |
+| `409 ROOM_BEING_BOOKED` | Archive: a quote still holds the room, so a paid order may follow (at most about ten minutes) |
+| `409 ARCHIVE_IN_PROGRESS` | Archive: another archive of this room has not finished |
 | `409 IMAGE_LIMIT_REACHED` | The room has 10 images already |
 | `413 IMAGE_TOO_LARGE` | The upload is over 10 MB |
 | `422 CITY_OUTSIDE_SUBREGION` | The city is not in `service_city` |
 | `428 VERSION_REQUIRED` | An update without `If-Match` |
-| `503 TEMPORARILY_UNAVAILABLE` | A Room database or the image storage is down; retry |
+| `503 TEMPORARILY_UNAVAILABLE` | A Room database or the image storage is down, or Booking Service did not say whether the room can be archived; retry |
 
 Errors use the contract's shape: `{ "error": { "code", "message", "retryable" } }`. A `VALIDATION_ERROR` about body fields adds `"fieldErrors": [{ "field", "message" }]`, as in Account Service.
 
@@ -58,6 +62,23 @@ Errors use the contract's shape: `{ "error": { "code", "message", "retryable" } 
 Memory: a 10 MB file can hold a 50-megapixel image, about 200 MB decoded. So images are decoded already shrunk (JPEG and PNG by source subsampling, WebP by libwebp's scaling) to about twice the stored width and at most 8 megapixels. At most `room.images.max-concurrent` uploads (default 2) are processed at once; the next waits `room.images.busy-wait` (default 3 s), then gets `503` with `Retry-After: 5`. `MinioImageStorage` puts both in MinIO (S3 API) under `rooms/{roomId}/{imageId}.webp` and `...-thumb.webp`. It makes the bucket on the first upload and lets anyone read `rooms/*`, so browsers and Search's listings load the URLs directly; listing the bucket stays closed.
 
 The files are stored first, then the `room_image` row, the room's new version and its `room.upserted` are saved in one shard transaction. If that transaction fails, the files are deleted again. A removed image's files are deleted after its row. Without `ROOM_IMAGES_ACCESS_KEY` and `ROOM_IMAGES_SECRET_KEY` the service still starts, and uploads answer `503`.
+
+## Archiving a room (PP-ROOM-S04)
+
+`RoomArchiver` moves the room from `room` to `room_archive` under the same ID. Booking Service has its own databases, so it takes four steps:
+
+1. Save the room's ID and `version` in `room_archive_request`.
+2. Ask Booking Service on Kafka (`PP-BOOKING-CHECK`: `pp.booking.check.request` → `pp.booking.check.response`). If the room has no active bookings and no live holds, Booking closes that version for new quotes before it answers. So no booking can start after a yes.
+3. In one shard transaction, if the room still has that `version`: write `room_archive` with the room as it was, delete the room, and save its last `room.upserted` with status `ARCHIVED`.
+4. Mark the route as archived in the directory and delete the request.
+
+Without a usable answer the room is not archived. Booking may be a moment behind the room's last change, so it is asked again for up to 6 s.
+
+**A room that is not archived gets its next `version`,** also after a refusal or a missing answer. A late or repeated question can still close the room in Booking, and only a newer version opens it again. An edit page that was already open therefore gets `409 VERSION_CONFLICT` on its next save and has to read the room again, as after an image change.
+
+If the service stops in the middle, `RoomArchiver.settleOldRequests` finishes step 4 or opens the room again. It runs every 30 s (`room.archive.recovery-interval`) for requests older than a minute.
+
+Both topics must exist, and Booking Service must run with `BOOKING_ROOM_CHECK_ENABLED=true` (Compose does). Otherwise every archive answers `503`. For Machine 4, see `Project/Infra/scripts/machine4-readiness.md`.
 
 ## Events on `pp.room.events`
 
@@ -72,6 +93,7 @@ For consumers:
 
 - **Skip duplicates** by `messageId`. Delivery is at least once, and a repeat keeps its `messageId`.
 - **Skip old versions:** keep the highest `sourceVersion` per room or branch. It starts at 1. An update, and adding or removing an image, is a new version.
+- **An archived room** sends one last `room.upserted` with `status: "ARCHIVED"` and `bookable: false`. Until then the status is `ACTIVE`.
 - **Don't wait for the branch event.** Its key is different, so `room.upserted` can arrive first. It carries the branch fields you need.
 - **Dates and limits:** a null `availableFrom` or `availableUntil` means no limit.
 
