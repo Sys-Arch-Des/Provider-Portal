@@ -172,11 +172,11 @@ class LoginCircuitFilter implements GlobalFilter, Ordered {
         }
         ServiceInstance copy = copies.next();
         choose(copy, exchange);
-        return chain.filter(exchange).onErrorResume(LoginCircuitFilter::neverConnected, error -> {
-            log.warn("Account Service at {}:{} did not accept a Google sign-in request: {}", copy.getHost(),
+        return chain.filter(exchange).onErrorResume(LoginCircuitFilter::isNoAnswer, error -> {
+            log.warn("Account Service at {}:{} did not answer a Google sign-in request: {}", copy.getHost(),
                     copy.getPort(), error.toString());
             ServerWebExchangeUtils.reset(exchange);
-            return sendGoogleToNext(copies, exchange, chain);
+            return neverConnected(error) ? sendGoogleToNext(copies, exchange, chain) : unavailable(exchange);
         });
     }
 

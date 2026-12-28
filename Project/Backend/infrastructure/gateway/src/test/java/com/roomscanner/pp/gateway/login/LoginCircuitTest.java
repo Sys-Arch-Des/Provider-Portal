@@ -325,6 +325,21 @@ class LoginCircuitTest {
         assertThat(second.received).hasSize(2);
     }
 
+    @Test
+    void aRefusedGoogleRequestOpensNoCircuit() {
+        first.stop();
+        second.stop();
+        for (int i = 0; i < 6; i++) {
+            assertThat(google("POST /start").getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        first.start();
+        second.start();
+
+        signInTimes(4);
+        assertThat(first.received).hasSize(2);
+        assertThat(second.received).hasSize(2);
+    }
+
     /** The first copy may have used up the one-time code already. */
     @Test
     void aGoogleRequestThatGotNoAnswerIsNotSentToAnotherCopy() throws Exception {
@@ -332,10 +347,15 @@ class LoginCircuitTest {
         try (var breaksOff = new ServerSocket(first.port, 1, InetAddress.getByName("127.0.0.1"))) {
             var received = CompletableFuture.runAsync(() -> answerOnce(breaksOff, ""));
 
-            var statuses = List.of(google("POST /session").getStatusCode(), google("POST /session").getStatusCode());
+            var answers = List.of(google("POST /session"), google("POST /session")); // the copies take turns
 
             assertThat(received).succeedsWithin(Duration.ofSeconds(5));
-            assertThat(statuses).filteredOn(HttpStatus.OK::equals).hasSize(1);
+            assertThat(answers).filteredOn(answer -> answer.getStatusCode() == HttpStatus.OK).hasSize(1);
+            for (var answer : answers) {
+                if (answer.getStatusCode() != HttpStatus.OK) {
+                    assertUnavailable(answer);
+                }
+            }
         }
         assertThat(second.received).hasSize(1);
     }

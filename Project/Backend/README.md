@@ -84,7 +84,7 @@ Every HTTP answer counts as working. A wrong password (`401`) never opens a circ
 Google sign-in (everything under `/api/v1/auth/google/`) does not use the circuits in the same way, because Account Service waits for Google during these requests, and a slow Google says nothing about the copy:
 
 - A copy that refuses the connection, or accepts none within 2 seconds, is passed over for the next one, as for a password sign-in. If every copy does, the answer is the same `503`.
-- A request that reached a copy is never sent to another one, because its one-time code may be used up already. It has no 5-second limit.
+- A request that reached a copy is never sent to another one, because its one-time code may be used up already. If the connection breaks, the answer is the same `503`. There is no 5-second limit.
 - These requests never open or close a circuit. A copy whose circuit is open is tried last, but it is still tried.
 - The 16 KB body limit applies here too.
 
