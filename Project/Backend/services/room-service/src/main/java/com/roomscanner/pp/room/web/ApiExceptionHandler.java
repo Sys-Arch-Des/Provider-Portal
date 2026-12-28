@@ -4,10 +4,14 @@ import com.fasterxml.jackson.databind.JsonMappingException;
 import com.roomscanner.pp.common.error.ErrorCode;
 import com.roomscanner.pp.room.image.ImageProcessingBusyException;
 import com.roomscanner.pp.room.image.ImageStorageException;
+import com.roomscanner.pp.room.web.ErrorResponse.FieldError;
+import java.util.Comparator;
+import java.util.List;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -29,7 +33,13 @@ class ApiExceptionHandler {
 
     @ExceptionHandler(RoomServiceException.class)
     ResponseEntity<ErrorResponse> business(RoomServiceException e) {
-        return ResponseEntity.status(e.getStatus()).body(ErrorResponse.of(e.getCode(), e.getMessage(), false));
+        return ResponseEntity.status(e.getStatus()).body(ErrorResponse.of(e.getCode(), e.getMessage(), false, e.getFieldErrors()));
+    }
+
+    /** Two changes of one room at the same moment: the other one was saved, and this one changed nothing. */
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    ResponseEntity<ErrorResponse> changedMeanwhile(OptimisticLockingFailureException e) {
+        return business(RoomServiceException.versionConflict());
     }
 
     /** No provider identity: the request did not come through the Gateway. */
@@ -41,10 +51,12 @@ class ApiExceptionHandler {
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<ErrorResponse> invalidBody(MethodArgumentNotValidException e) {
-        return badRequest(e.getBindingResult().getFieldErrors().stream()
-                .map(f -> f.getField() + " " + f.getDefaultMessage())
-                .sorted()
-                .collect(Collectors.joining("; ")));
+        List<FieldError> errors = e.getBindingResult().getFieldErrors().stream()
+                .map(f -> new FieldError(f.getField().replaceFirst("\\[.*", ""), f.getDefaultMessage())) // amenities[]
+                .sorted(Comparator.comparing(FieldError::field).thenComparing(FieldError::message))
+                .toList();
+        return badRequest(errors.stream().map(f -> f.field() + " " + f.message()).collect(Collectors.joining("; ")),
+                errors);
     }
 
     /** A path or header value that is not a UUID. */
@@ -57,7 +69,8 @@ class ApiExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ResponseEntity<ErrorResponse> unreadable(HttpMessageNotReadableException e) {
         if (e.getCause() instanceof JsonMappingException mapping && !mapping.getPath().isEmpty()) {
-            return badRequest(mapping.getPath().get(0).getFieldName() + " is not valid");
+            String field = mapping.getPath().get(0).getFieldName();
+            return badRequest(field + " is not valid", List.of(new FieldError(field, "is not valid")));
         }
         return badRequest("Request body is not valid JSON");
     }
@@ -102,6 +115,11 @@ class ApiExceptionHandler {
     }
 
     private static ResponseEntity<ErrorResponse> badRequest(String message) {
-        return ResponseEntity.badRequest().body(ErrorResponse.of(ErrorCode.VALIDATION_ERROR.name(), message, false));
+        return badRequest(message, List.of());
+    }
+
+    private static ResponseEntity<ErrorResponse> badRequest(String message, List<FieldError> fieldErrors) {
+        return ResponseEntity.badRequest()
+                .body(ErrorResponse.of(ErrorCode.VALIDATION_ERROR.name(), message, false, fieldErrors));
     }
 }
