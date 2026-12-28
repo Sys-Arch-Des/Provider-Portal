@@ -124,13 +124,11 @@ class StoppedCopyTest {
     @Test
     void aCopyThatSwallowsConnectionsLeavesTimeForTheOtherOne() throws Exception {
         try (var swallows = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
-             var one = SocketChannel.open(); var two = SocketChannel.open()) {
+             var one = SocketChannel.open(swallows.getLocalSocketAddress()); var two = SocketChannel.open()) {
             // Nobody accepts these two, so the queue is full and further connections wait. On macOS the second one
-            // already waits, so neither may block the test.
-            for (var waiting : List.of(one, two)) {
-                waiting.configureBlocking(false);
-                waiting.connect(swallows.getLocalSocketAddress());
-            }
+            // already waits, so it must not block the test.
+            two.configureBlocking(false);
+            two.connect(swallows.getLocalSocketAddress());
             register(copyAt(swallows));
             assertThat(statusesOf(4, HttpMethod.GET, "/api/v1/branches", null)).containsOnly(HttpStatus.OK);
         }
