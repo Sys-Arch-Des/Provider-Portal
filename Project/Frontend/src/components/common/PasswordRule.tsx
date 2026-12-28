@@ -9,8 +9,9 @@ export interface PasswordRuleProps {
 }
 
 export function PasswordRule({ password, id }: PasswordRuleProps) {
+  // No aria-label: in a field's description, Chrome would read the label instead of the rules.
   return (
-    <ul id={id} className={styles.rules} role="list" aria-label="Password requirements">
+    <ul id={id} className={styles.rules} role="list">
       {getPasswordRules(password).map(({ id: ruleId, label, met }) => (
         <li className={met ? `${styles.rule} ${styles.met}` : styles.rule} key={ruleId}>
           {label}<span className="ui-visually-hidden">{met ? ' (met)' : ' (not met)'}</span>
