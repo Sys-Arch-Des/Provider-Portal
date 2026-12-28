@@ -14,12 +14,15 @@ import javax.sql.DataSource;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -59,10 +62,12 @@ class AccountMoveTest {
     @Container
     static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
 
+    private static LettuceConnectionFactory patientConnection;
+    private static StringRedisTemplate routes;
+
     @Autowired TestRestTemplate rest;
     @Autowired CredentialLookup credentials;
     @Autowired AccountMover mover;
-    @Autowired @Qualifier("routingRedis") StringRedisTemplate routes;
     @Autowired @Qualifier("directoryDataSource") DataSource directory;
     @Autowired @Qualifier("shard1DataSource") DataSource shard1;
     @Autowired @Qualifier("shard2DataSource") DataSource shard2;
@@ -80,6 +85,17 @@ class AccountMoveTest {
                 });
         registry.add("account.routing.redis.host", REDIS::getHost);
         registry.add("account.routing.redis.port", () -> REDIS.getMappedPort(6379));
+    }
+
+    @BeforeAll
+    static void connectPatiently() {
+        patientConnection = AccountFixtures.patientRedis(REDIS, "");
+        routes = new StringRedisTemplate(patientConnection);
+    }
+
+    @AfterAll
+    static void disconnect() {
+        patientConnection.destroy();
     }
 
     @BeforeEach
