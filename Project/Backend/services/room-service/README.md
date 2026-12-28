@@ -17,7 +17,7 @@ Owns the provider's branches and rooms, and publishes every change on `pp.room.e
 
 ## REST API
 
-Through the Gateway. Every request needs `X-Provider-Id` (a UUID, set by the Gateway). Editing and archiving a room are not built yet (archiving waits for Booking Service's active-booking check, PP-ROOM-S04); archived rooms can be read.
+Through the Gateway. Every request needs `X-Provider-Id` (a UUID, set by the Gateway). Archiving a room is not built yet (it waits for Booking Service's active-booking check, PP-ROOM-S04); archived rooms can be read.
 
 | Method and path | Body | Result |
 |---|---|---|
@@ -27,6 +27,7 @@ Through the Gateway. Every request needs `X-Provider-Id` (a UUID, set by the Gat
 | `POST /api/v1/branches/{branchId}/rooms` | `{ name, description?, roomType, maxGuests, quantity, pricePerNightMinor, availableFrom?, availableUntil?, bookable?, amenities? }` | `201`. The currency comes from the city |
 | `GET /api/v1/branches/{branchId}/rooms` | | The branch's rooms, newest first |
 | `GET /api/v1/rooms/{roomId}` | | One room with its amenities and images (`images[{ imageId, url, thumbUrl, sortOrder, altText }]`, cover first) |
+| `PUT /api/v1/rooms/{roomId}` | the same as to create a room, but `bookable` and `amenities` are required; header `If-Match: <version>` | `200` with the room and its next `version`. Replaces every field: a date or description left out is cleared. The branch and currency stay |
 | `POST /api/v1/rooms/{roomId}/images` | multipart, field `file`: a JPEG, PNG or WebP up to 10 MB | `201` with the room. The image goes after the others; the first one is the cover |
 | `DELETE /api/v1/rooms/{roomId}/images/{imageId}` | | `200` with the room. The images after it move up |
 | `GET /api/v1/branches/{branchId}/rooms/archived` | | The branch's archived rooms, most recently archived first: `roomId, branchId, name, roomType, pricePerNight, archivedAt` |
@@ -35,16 +36,20 @@ Through the Gateway. Every request needs `X-Provider-Id` (a UUID, set by the Gat
 
 | Status | When |
 |---|---|
-| `400 VALIDATION_ERROR` | A field is missing or wrong, or an ID (`X-Provider-Id` included) is not a UUID; the message names it |
+| `400 VALIDATION_ERROR` | A field is missing or wrong, or an ID (`X-Provider-Id` included) is not a UUID; the message names it, and `fieldErrors` lists the wrong body fields |
 | `401 UNAUTHORIZED` | No `X-Provider-Id` |
 | `403 FORBIDDEN` | The branch or room belongs to another provider |
 | `404 NOT_FOUND` | No such branch, room or image |
+| `409 VERSION_CONFLICT` | The room was changed after the version in `If-Match`, or by another request at the same moment; nothing was saved |
 | `409 IMAGE_LIMIT_REACHED` | The room has 10 images already |
 | `413 IMAGE_TOO_LARGE` | The upload is over 10 MB |
 | `422 CITY_OUTSIDE_SUBREGION` | The city is not in `service_city` |
+| `428 VERSION_REQUIRED` | An update without `If-Match` |
 | `503 TEMPORARILY_UNAVAILABLE` | A Room database or the image storage is down; retry |
 
-Errors use the contract's shape: `{ "error": { "code", "message", "retryable" } }`.
+Errors use the contract's shape: `{ "error": { "code", "message", "retryable" } }`. A `VALIDATION_ERROR` about body fields adds `"fieldErrors": [{ "field", "message" }]`, as in Account Service.
+
+**Two people editing one room (M2-65):** an update needs `If-Match` with the `version` from the last read, and is refused with `409 VERSION_CONFLICT` when the room has moved on. Adding or removing an image also makes a new version, so a caller that gets the `409` should read the room again: if only its images or version differ from what it started with, it can send the same update with the new version.
 
 ## Room images (PP-ROOM-S05)
 
@@ -66,7 +71,7 @@ The event row is saved in the same transaction as the change, in the shard's `ou
 For consumers:
 
 - **Skip duplicates** by `messageId`. Delivery is at least once, and a repeat keeps its `messageId`.
-- **Skip old versions:** keep the highest `sourceVersion` per room or branch. It starts at 1. Adding or removing an image is a new version too.
+- **Skip old versions:** keep the highest `sourceVersion` per room or branch. It starts at 1. An update, and adding or removing an image, is a new version.
 - **Don't wait for the branch event.** Its key is different, so `room.upserted` can arrive first. It carries the branch fields you need.
 - **Dates and limits:** a null `availableFrom` or `availableUntil` means no limit.
 
