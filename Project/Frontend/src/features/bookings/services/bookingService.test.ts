@@ -90,6 +90,21 @@ describe('http booking service', () => {
     expect((await service.listBookings())[0].branchAddress).toBe('Riverside, Da Nang');
   });
 
+  it('lets the names call run past the wait, and stops it only when the page goes', async () => {
+    const { fetchMock, service } = setUp({
+      '/api/v1/bookings': () => answer(200, [ROW]),
+      '/api/v1/branches': () => new Promise<Response>(() => {}), // never answers
+    });
+    const page = new AbortController();
+
+    await service.listBookings(page.signal);
+    const names = call(fetchMock, '/api/v1/branches')?.signal;
+
+    expect(names?.aborted).toBe(false); // a late answer can still fill the names for the next load
+    page.abort();
+    expect(names?.aborted).toBe(true);
+  });
+
   it('keeps the names that loaded when a later call for them fails, so a property does not lose its name', async () => {
     let branchesUp = true;
     const { service } = setUp({
@@ -152,7 +167,7 @@ describe('http booking service', () => {
     expect((error as HttpError).code).toBe('BOOKING_NOT_PENDING');
   });
 
-  it('cancels with the message to the guest as the reason', async () => {
+  it('cancels with the provider’s reason, which Booking saves and the guest does not see', async () => {
     const change = { bookingId: 'b', bookingStatus: 'CANCELLED_BY_PROVIDER', reservationVersion: 3 };
     const { fetchMock, service } = setUp({ '/api/v1/bookings/b/cancel': () => answer(200, change) });
 
