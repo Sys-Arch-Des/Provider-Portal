@@ -55,6 +55,8 @@ describe('useCreateRoom', () => {
     [new HttpError(404, null), 'This property is no longer yours or no longer exists.'],
     [new HttpError(403, null), 'This property is no longer yours or no longer exists.'],
     [new HttpError(400, null), 'Some details are not valid. Check the fields and try again.'],
+    [new HttpError(503, null), 'The room may have been saved. Check the rooms of this property before you try again.'],
+    [new HttpError(504, null), 'The room may have been saved. Check the rooms of this property before you try again.'],
     [new Error('network'), 'The room could not be saved. Try again.'],
   ])('turns %s into a message and returns null', async (error, message) => {
     const { result } = renderHook(() => useCreateRoom(), {
