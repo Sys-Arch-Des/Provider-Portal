@@ -195,7 +195,7 @@ class TestRoomSetupTest extends RoomServiceTestSupport {
     @Test
     void aRoomThatNoLongerMatchesIsReportedInsteadOfDuplicated() throws Exception {
         Result first = setUp(alice);
-        // The Rooms API cannot edit a room, so change it in the shard as a manual change would.
+        // Changed in the shard, as a manual change would.
         shard("US").update("UPDATE room SET quantity = 5 WHERE room_id = ?", first.rooms().get("multi").fixture().id());
 
         assertThatThrownBy(() -> setUp(alice))

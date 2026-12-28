@@ -100,6 +100,15 @@ public abstract class RoomServiceTestSupport {
         return rest.exchange(path, HttpMethod.POST, new HttpEntity<>(body, headers(provider)), JsonNode.class);
     }
 
+    /** {@code ifMatch} is the version the caller edited, or null to leave the header out. */
+    protected ResponseEntity<JsonNode> put(UUID provider, String path, String ifMatch, Map<String, Object> body) {
+        HttpHeaders headers = headers(provider);
+        if (ifMatch != null) {
+            headers.set(HttpHeaders.IF_MATCH, ifMatch);
+        }
+        return rest.exchange(path, HttpMethod.PUT, new HttpEntity<>(body, headers), JsonNode.class);
+    }
+
     protected String createBranch(UUID provider, String cityCode) {
         return post(provider, "/api/v1/branches", branchIn(cityCode)).getBody().get("branchId").asText();
     }

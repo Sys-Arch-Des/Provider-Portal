@@ -48,7 +48,7 @@ Project/Infra/scripts/setup-test-rooms.sh --base-url http://<host>:8080 --allow-
 - **`--dry-run`** reads and creates nothing (`MISSING` marks what a real run would create). It works against any host. A reply that is not a JSON list (a wrong URL that answers an HTML page, for example) fails with exit code `1` instead of looking like "no fixtures".
 - **Output.** It prints a table of the case, room ID and dates to paste into the live record and send to CP. `--out` also writes them as JSON. It does not print the token or the provider ID. A token with a line break or a space inside is refused (exit code `2`) without being shown.
 - **Exit codes.** `0` done. `1` an API call failed (it names the call and the error code). `2` wrong options or a refused host. `3` the fixtures differ from this file (quantity, currency, bookable, guests or sale window), or are duplicated.
-- **A fixture that differs** (for example another quantity, currency or a sale window), or a duplicated one, is reported, not fixed: the Rooms API cannot edit or archive a room or a branch yet. Run with another test provider account, which gets its own fixtures, or agree the change with the team.
+- **A fixture that differs** (for example another quantity, currency or a sale window), or a duplicated one, is reported, not fixed: the setup never edits a room or a branch that exists. Run with another test provider account, which gets its own fixtures, or agree the change with the team.
 - **Booking sees the rooms after the event.** Booking learns about a new room from `room.upserted` on `pp.room.events`. Wait for it before the first PP-08, or the quote fails because Booking does not know the room yet.
 
 ## Tests

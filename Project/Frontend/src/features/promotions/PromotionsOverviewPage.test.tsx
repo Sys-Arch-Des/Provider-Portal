@@ -281,6 +281,7 @@ describe('PromotionsOverviewPage', () => {
     await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'End promotion' }));
 
     await waitFor(() => expect(card('10% off every night').textContent).toContain('Ended'));
-    expect(document.activeElement).toBe(card('10% off every night'));
+    // An effect moves the focus, just after the list is on the page.
+    await waitFor(() => expect(document.activeElement).toBe(card('10% off every night')));
   });
 });

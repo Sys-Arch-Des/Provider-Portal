@@ -157,7 +157,7 @@ class CustomerCancellationTest extends BookingDatabasesTestSupport {
     void escrowMoneyThatCpStillHoldsIsRefunded() throws Exception {
         shard.update("UPDATE payment SET status = 'CAPTURED_HELD'");
 
-        assertThat(send(request()).at("/data/payment/status").asText()).isEqualTo("CAPTURED_HELD");
+        assertThat(send(request()).at("/data/payment/status").asText()).isEqualTo("REFUND_PENDING");
         assertThat(shard.queryForMap("SELECT type, reason_code FROM payment_operation"))
                 .isEqualTo(Map.of("type", "REFUND", "reason_code", "CUSTOMER_CANCELLED"));
     }

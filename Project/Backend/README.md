@@ -31,11 +31,17 @@ Every route needs `Authorization: Bearer <access token>`, except `/api/account/*
 |---|---|
 | Usable token | The request goes to the service with `X-Provider-Id` set to the account ID. A value sent by the client is always removed. |
 | No token, or an expired, altered or revoked one | `401 INVALID_SESSION`. The request does not reach the service. |
-| Account Service or one of its stores cannot answer within 2 seconds | `503 TEMPORARILY_UNAVAILABLE` with `Retry-After`. The request does not reach the service, so it is safe to send again. |
+| No copy of Account Service gives an answer within 2 seconds, or one of its stores is down | `503 TEMPORARILY_UNAVAILABLE` with `Retry-After`. The request does not reach the service, so it is safe to send again. |
+
+When the connection to one copy of Account Service fails, the gateway asks the next copy, within the same 2 seconds. A copy that accepts no connection is given up after 1 second.
 
 A new route is protected by default. To open one, set `metadata: { public: true }` on it in the gateway's `application.yml`.
 
-For local development the gateway can skip the token check and treat every request as coming from `DEV_PROVIDER_ID`. That needs both the `dev` profile and `DEV_IDENTITY_ENABLED=true`; with only one of them, tokens are checked as usual. `docker-compose.dev.yml` sets both and `docker-compose.yml` sets neither, so never use the dev file on staging, Machine 4 or another shared machine.
+For local development the gateway can skip the token check and treat every request as coming from `DEV_PROVIDER_ID`. That needs both the `dev` profile and `DEV_IDENTITY_ENABLED=true`; with only one of them, tokens are checked as usual. `docker-compose.dev.yml` sets both and `docker-compose.yml` sets neither, so never use the dev file on staging, Machine 4 or another shared machine. After a deployment, `curl -s -o /dev/null -w '%{http_code}' <gateway>/api/v1/branches` without a token must print `401`; `200` means the test provider is on.
+
+### When a service does not answer
+
+A service has 35 seconds to answer once it has the whole request (`pp.gateway.response-timeout`). The time a browser needs to send a large photo does not count. Then the caller gets `504 GATEWAY_TIMEOUT`. The service may have done what it was asked, so `retryable` is `true` only for a `GET` or a request with an `Idempotency-Key`. The limit has to stay longer than the longest wait of any service, which is 30 seconds in Rating Service. The session check and sign-in have shorter limits of their own.
 
 ## Build and test
 
@@ -66,6 +72,22 @@ EUREKA_USERNAME=pp EUREKA_PASSWORD=<letters-and-digits> ./mvnw -pl infrastructur
 
 Each service reads these environment variables (with local defaults): `PORT`, `EUREKA_URL` (`http://localhost:8761/eureka`, add the login as above), `KAFKA_BOOTSTRAP_SERVERS` (`localhost:9092`). Kafka is only contacted once a service sends or listens.
 
+## Database connections
+
+All services share one PostgreSQL in Compose, and each keeps its connections open. The limit is `max_connections=200` in `Project/Infra/docker-compose.yml`. Three of those are kept for superusers, so Account Service, which has an ordinary account, is the first to be refused when they run out.
+
+| Service | Databases | Connections for one copy |
+|---|---|---|
+| `account-service` | 3 | 30 |
+| `room-service` | 3 | 30 |
+| `search-service` | 3 | 15 |
+| `booking-service` | 3 | 15 |
+| `rating-service` | 1 | 10 |
+| `discount-service` | 1 | 10 |
+| **Total** | | **110** |
+
+A second copy of `account-service` makes it 140. A service opens up to 3 more for a short time while it migrates its databases. Two copies of every service would need 220, so before you add a database, a larger pool or more copies, add it up again. On another PostgreSQL, set its own limit in the same way.
+
 ## Sign-in when a copy of Account Service is down
 
 The gateway keeps one circuit breaker for each registered copy of `account-service`, for `POST /api/v1/auth/login` only (PP-LOGIN-U06, BE-U08). Settings are under `pp.gateway.login-circuit`.
@@ -88,6 +110,8 @@ Google sign-in (everything under `/api/v1/auth/google/`) does not use the circui
 - The limit for an answer is 25 seconds (`google-response-timeout`) instead of 5. When Google and then a database do not answer, Account Service itself gives up after 20 seconds: 7 for Google's token, 7 for Google's keys and 6 for the database. So its own answer normally arrives first, and the gateway's `503` usually means that the copy hangs. Several slow database answers in a row can still add up to more.
 - These requests never open or close a circuit. A copy whose circuit is open is tried last, but it is still tried.
 - The 16 KB body limit applies here too.
+
+Every other request for Account Service, such as refresh, logout or a profile change, also goes to the next copy when one refuses the connection or accepts none within 2 seconds. If every copy does, the answer is `503` with `Retry-After: 5`. A request that reached a copy is not sent again, because the copy may have done what it asked. These requests never open or close a circuit, and a copy whose circuit is open is tried last.
 
 ## Adding a service
 

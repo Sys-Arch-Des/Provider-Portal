@@ -57,6 +57,14 @@ describe('the message after an action', () => {
     );
   });
 
+  it('says a request can’t be declined on its check-in day, instead of "Please try again"', () => {
+    const toast = outcomeToast('decline', booking(), { kind: 'failed', reason: 'not-cancellable' });
+
+    expect(toast.message).toBe('This booking can’t be cancelled any more, because the check-in day has started.');
+    expect(toast).toMatchObject({ tone: 'danger', durationMs: 0 });
+    expect(cancelToast(booking(), { kind: 'failed', reason: 'not-cancellable' }).message).toBe(toast.message);
+  });
+
   it('reads well without a name', () => {
     const noName = booking({ customerName: null });
 

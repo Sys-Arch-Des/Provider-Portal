@@ -48,6 +48,18 @@ class SearchServiceApplicationTest extends SearchDatabasesTestSupport {
         assertThat(databases.countries()).containsExactlyInAnyOrder("VN", "US");
     }
 
+    /** The whole service over HTTP, as the Gateway calls it. */
+    @Test
+    void theGuestViewCanSearch() {
+        addRoom(ROUTER.forCountry("VN"), "VN", "Lotus");
+
+        ResponseEntity<String> response = rest.getForEntity("/api/v1/search/providers?country=VN&city=da-nang"
+                + "&checkIn=2027-01-10&checkOut=2027-01-12&adults=2&amenities=FREE_WIFI,KITCHEN", String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).contains("\"name\":\"Lotus\"");
+    }
+
     @Test
     void readsOnlyTheTopicsOfTheCustomerPortalByDefault() {
         assertThat(responder.requestTopics()).containsExactlyInAnyOrder("rs.pp.search.request", "rs.pp.rooms.request");

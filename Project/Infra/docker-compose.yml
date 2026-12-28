@@ -57,6 +57,9 @@ services:
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
+    # The services keep up to 110 connections open, and each extra copy of Account Service 30 more. The default limit is
+    # 100, so a second copy could not start (#294). See "Database connections" in Project/Backend/README.md.
+    command: ["postgres", "-c", "max_connections=200"]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -146,6 +149,8 @@ services:
       ACCOUNT_DATABASE_SHARD2_URL: jdbc:postgresql://postgres:5432/account_shard_2
       ACCOUNT_DATABASE_SHARD2_USERNAME: ${ACCOUNT_DB_USER:-pp_account}
       ACCOUNT_DATABASE_SHARD2_PASSWORD: ${ACCOUNT_DB_PASSWORD:?set ACCOUNT_DB_PASSWORD in .env}
+      ACCOUNT_ROUTING_REDIS_HOST: redis
+      ACCOUNT_ROUTING_REDIS_PASSWORD: ${REDIS_PASSWORD}
       ACCOUNT_SMTP_HOST: ${ACCOUNT_SMTP_HOST:-mailhog}
       ACCOUNT_SMTP_PORT: ${ACCOUNT_SMTP_PORT:-1025}
       ACCOUNT_REGISTRATION_KEY: ${ACCOUNT_REGISTRATION_KEY:-}
@@ -163,6 +168,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      redis:
+        condition: service_started # Only a cache here. Sign-in reads the directory without it.
       postgres:
         condition: service_healthy
       account-revocation-redis:

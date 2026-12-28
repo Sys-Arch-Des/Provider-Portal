@@ -479,11 +479,11 @@ class LoginCircuitTest {
     /** A container that was killed refuses nothing: connecting to its address ends in one of the other two. */
     @Test
     void onlyASignInThatNeverConnectedMayGoToAnotherCopy(@Autowired HttpClientProperties http) {
-        assertThat(LoginCircuitFilter.neverConnected(new ConnectException("refused"))).isTrue();
-        assertThat(LoginCircuitFilter.neverConnected(new ConnectTimeoutException("timed out"))).isTrue();
-        assertThat(LoginCircuitFilter.neverConnected(new NoRouteToHostException("gone"))).isTrue();
-        assertThat(LoginCircuitFilter.neverConnected(new TimeoutException("no answer"))).isFalse();
-        assertThat(LoginCircuitFilter.neverConnected(new IOException("connection reset"))).isFalse();
+        assertThat(AccountServiceCopies.neverConnected(new ConnectException("refused"))).isTrue();
+        assertThat(AccountServiceCopies.neverConnected(new ConnectTimeoutException("timed out"))).isTrue();
+        assertThat(AccountServiceCopies.neverConnected(new NoRouteToHostException("gone"))).isTrue();
+        assertThat(AccountServiceCopies.neverConnected(new TimeoutException("no answer"))).isFalse();
+        assertThat(AccountServiceCopies.neverConnected(new IOException("connection reset"))).isFalse();
         // has to end well before the 5 seconds for an answer, or a dead address looks like a slow copy
         assertThat(http.getConnectTimeout()).isEqualTo(2_000);
     }
@@ -497,6 +497,20 @@ class LoginCircuitTest {
 
         assertThat(signIn().getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         assertThat(post(path, "{}").getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
+    void theOtherRequestsAlsoTryACopyWithAnOpenCircuitLast() {
+        first.stop();
+        signInTimes(6); // the first copy fails three times
+        first.start();
+        second.received.clear();
+
+        for (int i = 0; i < 4; i++) {
+            assertThat(post("/api/v1/auth/refresh", "{}").getStatusCode()).isEqualTo(HttpStatus.OK);
+        }
+        assertThat(first.received).isEmpty();
+        assertThat(second.received).hasSize(4);
     }
 
     private void openBothCircuitsByStopping() {

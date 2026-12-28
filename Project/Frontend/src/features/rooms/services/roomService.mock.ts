@@ -1,6 +1,7 @@
 // In-memory RoomService with the data of the Figma frame "2.4 Rooms".
 // Hoi An is in the design only: room-service doesn't list it as a city.
 import type { ArchivedRoomDetail, ArchivedRoomView, BranchView, CityView, NightStatus, Occupancy, RoomImageView, RoomType, RoomView, Tonight } from '../types';
+import { HttpError } from '../../../services/http/httpClient';
 import type { RoomService } from './roomService';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -209,6 +210,30 @@ export function createMockRoomService(latencyMs = 400): RoomService {
       await sleep(latencyMs);
       const found = rooms.find((r) => r.roomId === roomId);
       if (!found) throw new Error(`No room ${roomId}`);
+      return structuredClone(found);
+    },
+    async updateRoom(roomId, version, request) {
+      await sleep(latencyMs);
+      const found = rooms.find((r) => r.roomId === roomId);
+      if (!found) throw new Error(`No room ${roomId}`);
+      if (found.version !== version) {
+        throw new HttpError(409, {
+          code: 'VERSION_CONFLICT', message: 'The room was changed somewhere else.', retryable: false,
+        });
+      }
+      Object.assign(found, {
+        name: request.name.trim(),
+        description: request.description?.trim() ?? '',
+        roomType: request.roomType,
+        maxGuests: request.maxGuests,
+        quantity: request.quantity,
+        pricePerNight: { ...found.pricePerNight, amount: request.pricePerNightMinor },
+        availableFrom: request.availableFrom ?? null,
+        availableUntil: request.availableUntil ?? null,
+        bookable: request.bookable,
+        amenities: [...request.amenities].sort(),
+      } satisfies Partial<RoomView>);
+      touch(found);
       return structuredClone(found);
     },
     async uploadRoomImage(roomId, file) {

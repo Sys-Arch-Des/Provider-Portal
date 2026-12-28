@@ -1,20 +1,15 @@
 package com.roomscanner.pp.gateway.login;
 
+import static com.roomscanner.pp.gateway.login.AccountServiceCopies.neverConnected;
+
 import com.roomscanner.pp.gateway.error.ErrorResponses;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.io.IOException;
-import java.net.ConnectException;
-import java.net.NoRouteToHostException;
 import java.net.URI;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
 import java.util.Iterator;
-import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cloud.client.ServiceInstance;
@@ -23,8 +18,6 @@ import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.cloud.gateway.filter.ReactiveLoadBalancerClientFilter;
 import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
-import org.springframework.cloud.loadbalancer.core.ServiceInstanceListSupplier;
-import org.springframework.cloud.loadbalancer.support.LoadBalancerClientFactory;
 import org.springframework.core.Ordered;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferLimitException;
@@ -47,6 +40,9 @@ import reactor.core.publisher.Mono;
  * <p>A sign-in that could not connect goes on to the next copy, because it reached nobody. One that connected and got no
  * answer does not: the copy may have counted a wrong password already, and a second copy would count it again.
  *
+ * <p>Every other request for Account Service goes on to the next copy in the same way, with no body limit and no circuit.
+ * When it connected and got no answer, the error is passed on, because the copy may have done what it asked.
+ *
  * <p>Google sign-in also goes on to the next copy when it could not connect, and tries copies with an open circuit last.
  * It has a longer response timeout and never changes a circuit, because Account Service waits for Google meanwhile.
  */
@@ -60,17 +56,16 @@ class LoginCircuitFilter implements GlobalFilter, Ordered {
     private static final int MAX_BODY_BYTES = 16 * 1024;
 
     private final LoginCircuits circuits;
-    private final LoadBalancerClientFactory loadBalancers;
+    private final AccountServiceCopies copies;
     private final ErrorResponses errors;
     private final Duration responseTimeout;
     private final Duration googleResponseTimeout;
     private final Duration openFor;
-    private final AtomicInteger turn = new AtomicInteger();
 
-    LoginCircuitFilter(LoginCircuits circuits, LoadBalancerClientFactory loadBalancers, ErrorResponses errors,
+    LoginCircuitFilter(LoginCircuits circuits, AccountServiceCopies copies, ErrorResponses errors,
                        LoginCircuitProperties properties) {
         this.circuits = circuits;
-        this.loadBalancers = loadBalancers;
+        this.copies = copies;
         this.errors = errors;
         this.responseTimeout = properties.responseTimeout();
         this.googleResponseTimeout = properties.googleResponseTimeout();
@@ -80,13 +75,17 @@ class LoginCircuitFilter implements GlobalFilter, Ordered {
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         URI target = exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_REQUEST_URL_ATTR);
-        boolean google = exchange.getRequest().getPath().value().startsWith(GOOGLE);
-        if (!(google || isSignIn(exchange)) || target == null || !"lb".equals(target.getScheme())) {
+        if (target == null || !"lb".equals(target.getScheme())
+                || !AccountServiceCopies.SERVICE_ID.equals(target.getHost())) {
             return chain.filter(exchange);
         }
-        return withWholeBody(exchange).flatMap(ready -> copiesOf(target.getHost()).flatMap(copies -> google
-                        ? sendGoogleToNext(openCircuitsLast(copies), ready, chain)
-                        : sendToNext(copies.iterator(), ready, chain)))
+        boolean google = exchange.getRequest().getPath().value().startsWith(GOOGLE);
+        if (!google && !isSignIn(exchange)) {
+            return copies.openCircuitsLast().flatMap(all -> sendUntilConnected(all.iterator(), exchange, chain));
+        }
+        return withWholeBody(exchange).flatMap(ready -> google
+                        ? copies.openCircuitsLast().flatMap(all -> sendGoogleToNext(all.iterator(), ready, chain))
+                        : copies.inTurn().flatMap(all -> sendToNext(all.iterator(), ready, chain)))
                 .onErrorResume(DataBufferLimitException.class, tooLarge -> errors.bodyTooLarge(exchange));
     }
 
@@ -117,17 +116,6 @@ class LoginCircuitFilter implements GlobalFilter, Ordered {
         buffer.read(bytes);
         DataBufferUtils.release(buffer);
         return bytes;
-    }
-
-    /** The registered copies, starting with a different one each time. */
-    private Mono<List<ServiceInstance>> copiesOf(String serviceId) {
-        return loadBalancers.getInstance(serviceId, ServiceInstanceListSupplier.class).get().next().map(registered -> {
-            var copies = new ArrayList<>(registered);
-            if (!copies.isEmpty()) {
-                Collections.rotate(copies, Math.floorMod(turn.getAndIncrement(), copies.size()));
-            }
-            return copies;
-        });
     }
 
     private Mono<Void> sendToNext(Iterator<ServiceInstance> copies, ServerWebExchange exchange, GatewayFilterChain chain) {
@@ -161,12 +149,6 @@ class LoginCircuitFilter implements GlobalFilter, Ordered {
                 });
     }
 
-    private Iterator<ServiceInstance> openCircuitsLast(List<ServiceInstance> copies) {
-        return copies.stream()
-                .sorted(Comparator.comparing(copy -> circuits.of(copy).getState() == CircuitBreaker.State.OPEN))
-                .iterator();
-    }
-
     private Mono<Void> sendGoogleToNext(Iterator<ServiceInstance> copies, ServerWebExchange exchange,
                                         GatewayFilterChain chain) {
         if (!copies.hasNext()) {
@@ -182,14 +164,24 @@ class LoginCircuitFilter implements GlobalFilter, Ordered {
         });
     }
 
+    /** The body is sent only once a connection is open, so a refused one leaves it unread for the next copy. */
+    private Mono<Void> sendUntilConnected(Iterator<ServiceInstance> copies, ServerWebExchange exchange,
+                                          GatewayFilterChain chain) {
+        if (!copies.hasNext()) {
+            return errors.unavailable(exchange);
+        }
+        ServiceInstance copy = copies.next();
+        choose(copy, exchange);
+        return chain.filter(exchange).onErrorResume(AccountServiceCopies::neverConnected, error -> {
+            log.warn("Account Service at {}:{} could not be reached: {}", copy.getHost(), copy.getPort(), error.toString());
+            ServerWebExchangeUtils.reset(exchange);
+            return sendUntilConnected(copies, exchange, chain);
+        });
+    }
+
     private static void choose(ServiceInstance copy, ServerWebExchange exchange) {
         exchange.getAttributes().put(ServerWebExchangeUtils.GATEWAY_REQUEST_URL_ATTR,
                 LoadBalancerUriTools.reconstructURI(copy, exchange.getRequest().getURI()));
-    }
-
-    /** The copy has not seen the sign-in: it refused the connection, or nothing at its address accepted one. */
-    static boolean neverConnected(Throwable error) {
-        return error instanceof ConnectException || error instanceof NoRouteToHostException;
     }
 
     private static boolean isNoAnswer(Throwable error) {

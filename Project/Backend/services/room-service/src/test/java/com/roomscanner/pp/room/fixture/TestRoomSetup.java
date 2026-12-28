@@ -50,8 +50,8 @@ public final class TestRoomSetup {
     static final RoomSpec SINGLE = new RoomSpec("single", "M2-49a single unit (last-room race)", 1, 5_000L);
     static final RoomSpec MULTI = new RoomSpec("multi", "M2-49a multi unit (direct checkout)", 3, 5_000L);
 
-    /** What to do when the fixtures differ: the Rooms API can neither edit nor archive a room or a branch yet. */
-    static final String WAY_OUT = "The Rooms API cannot edit or archive a room or a branch yet: run with another test"
+    /** What to do when the fixtures differ: this setup never changes a room or a branch that exists. */
+    static final String WAY_OUT = "This setup never edits an existing room or branch: run with another test"
             + " provider account, which gets its own fixtures, or agree the change";
 
     private static final Pattern LOOPBACK_IPV4 = Pattern.compile("127(\\.(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3}");
