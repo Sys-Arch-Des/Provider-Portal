@@ -4,8 +4,8 @@
 // else changed them meanwhile, nothing is saved and the page offers the latest version (see useUpdateRoom).
 // Photos are separate: each one is uploaded or removed at once (POST/DELETE /api/v1/rooms/{roomId}/images).
 // "Open for booking" (bookable) is not in the Figma frame; it is the switch of Add a room.
-// Archive asks for confirmation (Figma "2.4 Archive a room"), then says it is waiting for Booking Service: Room may
-// only archive after Booking confirms the room has no active bookings (PP-ROOM-S04), and Booking has no such check yet.
+// Archive asks for confirmation (Figma "2.4 Archive a room"), then archives the room and returns to the property's rooms.
+// It is refused while the room has active bookings (PP-ROOM-S04, M2-66); the page then says why.
 import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Button } from '../../../components/common/Button';
@@ -17,6 +17,7 @@ import { TextField } from '../../../components/common/TextField';
 import { useConfirmDialog } from '../../../components/headless/useConfirmDialog';
 import { formatMoney, minorDigitsOf, parseMinorUnits, toAmountText } from '../../../utils/money';
 import { AMENITIES, ROOM_TYPE_LABELS, type RoomType, type RoomView } from '../types';
+import { useArchiveRoom } from '../hooks/useArchiveRoom';
 import { useRoom } from '../hooks/useRoom';
 import { useRoomPhotos } from '../hooks/useRoomPhotos';
 import { useUpdateRoom, type RoomField } from '../hooks/useUpdateRoom';
@@ -65,8 +66,9 @@ function EditForm({ room, onReload }: { room: RoomView; onReload: () => void }) 
   const photos = useRoomPhotos(room);
   const updating = useUpdateRoom(room);
   const saving = updating.status === 'saving';
+  const archiving = useArchiveRoom(room.roomId);
+  const busyArchiving = archiving.status === 'archiving';
   const backTo = `/rooms?property=${encodeURIComponent(room.branchId)}`;
-  const [archiveWaiting, setArchiveWaiting] = useState(false);
   const [name, setName] = useState(room.name);
   const [roomType, setRoomType] = useState<RoomType>(room.roomType);
   const [maxGuests, setMaxGuests] = useState(String(room.maxGuests));
@@ -101,7 +103,7 @@ function EditForm({ room, onReload }: { room: RoomView; onReload: () => void }) 
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (invalid || priceMinor === null || saving || photos.busy) return;
+    if (invalid || priceMinor === null || saving || busyArchiving || photos.busy) return;
     const saved = await updating.save({
       name: name.trim(),
       description: description.trim() || undefined,
@@ -127,7 +129,7 @@ function EditForm({ room, onReload }: { room: RoomView; onReload: () => void }) 
       cancelLabel: 'Keep room',
       tone: 'danger',
     });
-    if (answer.confirmed) setArchiveWaiting(true);
+    if (answer.confirmed && await archiving.archive()) navigate(backTo);
   }
 
   const toggleAmenity = (code: string, on: boolean) =>
@@ -143,15 +145,18 @@ function EditForm({ room, onReload }: { room: RoomView; onReload: () => void }) 
           <p className="re-sub">{room.quantity} rooms · last changed {formatDay(room.updatedAt)}</p>
         </div>
         <div className="re-actions">
-          <Button variant="secondary" className="re-archive" onClick={onArchive}>Archive room</Button>
+          <Button variant="secondary" className="re-archive" onClick={onArchive} busy={busyArchiving}
+            disabled={saving || photos.busy}>Archive room</Button>
           <Button variant="secondary" onClick={() => navigate(backTo)}>Cancel</Button>
-          <Button variant="primary" type="submit" form={FORM_ID} busy={saving} disabled={invalid || photos.busy}>
+          <Button variant="primary" type="submit" form={FORM_ID} busy={saving}
+            disabled={invalid || busyArchiving || photos.busy}>
             Save room
           </Button>
         </div>
       </header>
 
       {notice && <p className="re-notice" role="alert">{notice}</p>}
+      {archiving.status === 'error' && <p className="re-notice" role="alert">{archiving.message}</p>}
       {updating.status === 'error' && <p className="re-notice" role="alert">{updating.message}</p>}
       {updating.status === 'conflict' && (
         <div className="re-conflict" role="alert">
@@ -163,9 +168,8 @@ function EditForm({ room, onReload }: { room: RoomView; onReload: () => void }) 
         </div>
       )}
       <p className="re-note" role="status">
-        {archiveWaiting
-          ? 'The room was not archived: archiving is waiting for Booking Service, which must first confirm the room '
-            + 'has no active bookings.'
+        {busyArchiving
+          ? 'Checking the room’s bookings, then archiving it. This can take a few seconds.'
           : 'Photos are saved as soon as you add or remove them. A lower number of rooms or a new price does not change '
             + 'existing quotes and bookings.'}
       </p>

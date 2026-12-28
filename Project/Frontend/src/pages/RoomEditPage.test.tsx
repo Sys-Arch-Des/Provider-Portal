@@ -209,7 +209,8 @@ describe('RoomEditPage', () => {
 
   it('asks before archiving, and Keep room changes nothing', async () => {
     const user = userEvent.setup();
-    renderPage();
+    const archiveRoom = vi.fn();
+    renderPage({ archiveRoom });
     await user.click(await screen.findByRole('button', { name: 'Archive room' }));
 
     const dialog = screen.getByRole('alertdialog', { name: 'Archive Deluxe Double?' });
@@ -217,17 +218,47 @@ describe('RoomEditPage', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Keep room' }));
 
     expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(screen.queryByText(/waiting for Booking Service/)).toBeNull();
+    expect(archiveRoom).not.toHaveBeenCalled();
   });
 
-  it('says archiving is waiting for Booking Service after Archive room is confirmed', async () => {
-    const user = userEvent.setup();
-    const router = renderPage();
+  const archiveAndConfirm = async (user: ReturnType<typeof userEvent.setup>) => {
     await user.click(await screen.findByRole('button', { name: 'Archive room' }));
     await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Archive room' }));
+  };
 
-    expect(await screen.findByText(/archiving is waiting for Booking Service/)).toBeTruthy();
+  it('archives the room once and returns to the rooms of the property', async () => {
+    const user = userEvent.setup();
+    let finish = () => {};
+    const archiveRoom = vi.fn(() => new Promise<never>((resolve) => { finish = resolve as () => void; }));
+    const router = renderPage({ archiveRoom });
+    await archiveAndConfirm(user);
+
+    expect(await screen.findByText(/Checking the room’s bookings/)).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save room' }).disabled).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Archive room' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    finish();
+
+    await screen.findByText('rooms page');
+    expect(router.state.location.search).toBe('?property=riverside');
+    expect(archiveRoom).toHaveBeenCalledExactlyOnceWith('deluxe-double');
+  });
+
+  it.each([
+    [409, 'ROOM_HAS_BOOKINGS', /it has bookings that have not ended/],
+    [409, 'ROOM_BEING_BOOKED', /a guest is booking it right now/],
+    [409, 'VERSION_CONFLICT', /someone changed it at the same moment/],
+    [503, 'TEMPORARILY_UNAVAILABLE', /its bookings can’t be checked right now/],
+    [504, 'GATEWAY_TIMEOUT', /We don’t know if the room was archived/],
+  ])('stays on the page and says why when archiving answers %i %s', async (status, code, text) => {
+    const user = userEvent.setup();
+    const archiveRoom = vi.fn().mockRejectedValue(new HttpError(status, { code, message: 'no', retryable: false }));
+    const router = renderPage({ archiveRoom });
+    await archiveAndConfirm(user);
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(text);
     expect(router.state.location.pathname).toBe('/rooms/deluxe-double/edit');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save room' }).disabled).toBe(false);
   });
 
   it('uploads picked photos at once, after the ones the room has', async () => {
