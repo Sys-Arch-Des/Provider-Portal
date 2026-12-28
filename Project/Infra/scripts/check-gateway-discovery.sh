@@ -5,7 +5,7 @@
 # and the development identity is off with docker-compose.yml alone.
 #
 # Never run it on staging, Machine 4 or another shared machine: until it ends, the stub gets a share of the real
-# requests and accepts the made-up token. It stops when a real account-service or booking-service is registered.
+# requests and accepts the made-up token. It stops when anything other than the gateway is registered.
 #
 # Start only discovery and the gateway, so no real service is registered, then run this from Project/Infra:
 #   docker compose up -d --build discovery gateway
@@ -98,18 +98,25 @@ wait_for() {
   done
 }
 
-# The per-app list is up to 30 s old, so a service that was just stopped, or this script's last run, gets time to go.
-no_real_service() {
-  local service
-  for service in $STUB_SERVICES; do
-    [[ "$(registry_status "$service")" == 404 ]] || return 1
-  done
-}
-if ! wait_for 40 no_real_service; then
-  echo "STOP  account-service or booking-service is registered, or discovery does not answer." >&2
+stop() {
+  printf 'STOP  %s\n' "$1" >&2
   echo "      Run this with only discovery and the gateway started, never on a shared machine." >&2
   exit 2
+}
+
+# The dashboard shows the live registry; /eureka/apps/<name> can still say 404 up to 30 s after a service registers.
+dashboard="$(curl -s --max-time 10 -w '\n%{http_code}' -u "$EUREKA_USERNAME:$EUREKA_PASSWORD" "$EUREKA/")"
+case "${dashboard##*$'\n'}" in
+  200) ;;
+  401) stop "discovery refuses EUREKA_USERNAME and EUREKA_PASSWORD." ;;
+  *) stop "discovery does not answer at $EUREKA." ;;
+esac
+registered="$(sed -n 's/.*<td><b>\([^<]*\)<\/b><\/td>.*/\1/p' <<<"$dashboard")"
+if [[ -z "$registered" && "$dashboard" != *"No instances available"* ]]; then
+  stop "the list of registered services on $EUREKA/ cannot be read."
 fi
+others="$(grep -vx GATEWAY <<<"$registered" | paste -sd ' ' -)"
+[[ -z "$others" ]] || stop "other services are registered: $others."
 
 echo "== Discovery login (BE-U06) =="
 check "register without a login" 401 "$(register '')"
