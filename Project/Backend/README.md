@@ -31,7 +31,9 @@ Every route needs `Authorization: Bearer <access token>`, except `/api/account/*
 |---|---|
 | Usable token | The request goes to the service with `X-Provider-Id` set to the account ID. A value sent by the client is always removed. |
 | No token, or an expired, altered or revoked one | `401 INVALID_SESSION`. The request does not reach the service. |
-| Account Service or one of its stores cannot answer within 2 seconds | `503 TEMPORARILY_UNAVAILABLE` with `Retry-After`. The request does not reach the service, so it is safe to send again. |
+| No copy of Account Service gives an answer within 2 seconds, or one of its stores is down | `503 TEMPORARILY_UNAVAILABLE` with `Retry-After`. The request does not reach the service, so it is safe to send again. |
+
+When the connection to one copy of Account Service fails, the gateway asks the next copy, within the same 2 seconds. A copy that accepts no connection is given up after 1 second.
 
 A new route is protected by default. To open one, set `metadata: { public: true }` on it in the gateway's `application.yml`.
 
@@ -87,6 +89,8 @@ Google sign-in (everything under `/api/v1/auth/google/`) does not use the circui
 - A request that reached a copy is never sent to another one, because its one-time code may be used up already. If the connection breaks, the answer is the same `503`. There is no 5-second limit.
 - These requests never open or close a circuit. A copy whose circuit is open is tried last, but it is still tried.
 - The 16 KB body limit applies here too.
+
+Every other request for Account Service, such as refresh, logout or a profile change, also goes to the next copy when one refuses the connection or accepts none within 2 seconds. If every copy does, the answer is `503` with `Retry-After: 5`. A request that reached a copy is not sent again, because the copy may have done what it asked. These requests never open or close a circuit, and a copy whose circuit is open is tried last.
 
 ## Adding a service
 
