@@ -1,5 +1,6 @@
 package com.roomscanner.pp.room.listing;
 
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -23,9 +24,15 @@ public record RoomRequest(
         @NotNull RoomType roomType,
         @NotNull @Positive Integer maxGuests,
         @NotNull @Positive Integer quantity,
-        @NotNull @Positive Long pricePerNightMinor,
+        @NotNull @Positive @Max(MAX_PRICE_MINOR) Long pricePerNightMinor,
         LocalDate availableFrom,
         LocalDate availableUntil,
         Boolean bookable,
         Set<@NotNull String> amenities) {
+
+    /**
+     * 10 billion: 10 billion VND or 100 million USD a night. Booking multiplies the price by the nights (30 at most)
+     * and the rooms, and a total over 64 bits can never be quoted (#308, point 23). This fits up to 30 million rooms.
+     */
+    static final long MAX_PRICE_MINOR = 10_000_000_000L;
 }
