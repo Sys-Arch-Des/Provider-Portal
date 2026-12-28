@@ -61,6 +61,36 @@ class AccountFixtures {
         return new Account(id, email, phone, shard);
     }
 
+    /** An account created with Google. It has no password, and its contact phone is not a sign-in identifier. */
+    Account googleAccount(int shardId, String subject) {
+        UUID attempt = UUID.randomUUID();
+        UUID id = UUID.randomUUID();
+        String email = "guest.house+" + id + "@example.test";
+        String phone = shardId == 1 ? "+84912345678" : "+14155550123";
+        JdbcTemplate shard = shardId == 1 ? shard1 : shard2;
+        directory.update("""
+                INSERT INTO registration_attempt (attempt_id, attempt_token_hash, auth_method, status, sso_issuer, sso_subject)
+                VALUES (?, 'fixture', 'SSO', 'COMPLETE', ?, ?)
+                """, attempt, FakeGoogle.ISSUER, subject);
+        directory.update("""
+                INSERT INTO account_placement (account_id, shard_id, registration_attempt_id, status)
+                VALUES (?, ?, ?, 'PLACED')
+                """, id, shardId, attempt);
+        directory.update("""
+                INSERT INTO login_directory_entry (identifier_type, identifier_value, account_id, state)
+                VALUES ('EMAIL', ?, ?, 'CURRENT')
+                """, email, id);
+        directory.update("INSERT INTO sso_identity (issuer, subject, account_id) VALUES (?, ?, ?)",
+                FakeGoogle.ISSUER, subject, id);
+        shard.update("""
+                INSERT INTO provider_account (account_id, company_name, address, country_of_residence,
+                    email, phone, auth_method, account_status)
+                VALUES (?, 'Google Lodge', '2 Fixture Road', ?, ?, ?, 'SSO', 'ACTIVE')
+                """, id, shardId == 1 ? "VN" : "US", email, phone);
+        shard.update("INSERT INTO shard_account_guard (account_id, mode) VALUES (?, 'SERVING')", id);
+        return new Account(id, email, phone, shard);
+    }
+
     static void registerDatabases(DynamicPropertyRegistry registry, PostgreSQLContainer<?> postgres) {
         for (String target : new String[] {"directory", "shard1", "shard2"}) {
             String database = target.equals("directory") ? "account_directory" : "account_shard_" + target.charAt(5);

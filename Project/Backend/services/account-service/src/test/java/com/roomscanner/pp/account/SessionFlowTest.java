@@ -322,6 +322,22 @@ class SessionFlowTest {
     }
 
     @Test
+    void googleSignInIsUnavailableWithoutItsSettingsWhilePasswordSignInWorks() {
+        var start = post("/api/v1/auth/google/start", Map.of());
+        assertThat(start.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(start.getBody().at("/error/code").asText()).isEqualTo("GOOGLE_SIGN_IN_UNAVAILABLE");
+        assertThat(start.getHeaders().get(HttpHeaders.SET_COOKIE)).isNull();
+        assertThat(rest.getForEntity("/api/v1/auth/google/callback?state=a&code=b", JsonNode.class).getStatusCode())
+                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        var headers = new HttpHeaders();
+        headers.set(HttpHeaders.COOKIE, "pp_google_sign_in=" + "a".repeat(43));
+        assertThat(rest.exchange("/api/v1/auth/google/session", HttpMethod.POST,
+                new HttpEntity<>(Map.of("code", "a"), headers), JsonNode.class).getStatusCode())
+                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        signIn(accounts.activeAccount(1));
+    }
+
+    @Test
     void unsupportedAcceptHeaderIsRefusedBeforeASessionIsSaved() {
         Account account = accounts.activeAccount(1);
         for (String password : List.of(AccountFixtures.PASSWORD, "Wrong7!")) {
