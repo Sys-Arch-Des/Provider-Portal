@@ -151,7 +151,8 @@ final class AccountMover {
                     """, move.accountId(), move.moveId());
             advance(move, List.of("ROLLING_BACK"), "ROLLED_BACK");
         } catch (DataAccessException | TransactionException e) {
-            log.warn("Account move {} is left for the recovery job to roll back", move.moveId());
+            log.warn("Account move {} is left for the recovery job to roll back: {}", move.moveId(),
+                    e.getClass().getSimpleName());
         }
     }
 
@@ -181,7 +182,8 @@ final class AccountMover {
             });
             advance(move, List.of("SWITCHED"), "CLEANED");
         } catch (DataAccessException | TransactionException e) {
-            log.warn("Account move {} is switched; the recovery job finishes the clean-up", move.moveId());
+            log.warn("Account move {} is switched; the recovery job finishes the clean-up: {}", move.moveId(),
+                    e.getClass().getSimpleName());
         }
     }
 
@@ -202,7 +204,7 @@ final class AccountMover {
                             rs.getObject("account_id", UUID.class), rs.getLong("generation"), rs.getString("source"),
                             rs.getString("target")), rs.getString("state")), RECOVERY_BATCH_SIZE);
         } catch (DataAccessException e) {
-            log.warn("Account move recovery could not read the directory");
+            log.warn("Account move recovery could not read the directory: {}", e.getClass().getSimpleName());
             return;
         }
         for (OpenMove stopped : open) {
@@ -210,6 +212,16 @@ final class AccountMover {
             if ("SWITCHED".equals(stopped.state())) finish(stopped.move());
             else rollBack(stopped.move());
         }
+    }
+
+    /**
+     * The answer to a change that finds no active account on this shard. The guard stays behind after a move, so an
+     * account that moved after its shard was read gets the retryable 423, and the next try finds the new shard.
+     */
+    static ProfileFailure missing(JdbcTemplate shard, UUID accountId) {
+        return Boolean.TRUE.equals(shard.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM shard_account_guard WHERE account_id = ? AND mode IN ('MOVED', 'RETIRED'))
+                """, Boolean.class, accountId)) ? ProfileFailure.migrating() : ProfileFailure.notFound();
     }
 
     /** Replaces any earlier copy of this account on the destination, behind a STAGED guard. */

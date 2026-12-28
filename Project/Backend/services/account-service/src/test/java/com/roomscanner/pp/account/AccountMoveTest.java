@@ -16,9 +16,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -43,6 +46,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "eureka.client.enabled=false")
 @Testcontainers
+@ExtendWith(OutputCaptureExtension.class)
 class AccountMoveTest {
     private static final String PROFILE = "/api/v1/providers/me/profile";
     private static final String PASSWORD = "Example7!";
@@ -204,7 +208,7 @@ class AccountMoveTest {
     }
 
     @Test
-    void recoveryRollsBackAMoveThatStoppedBeforeTheSwitch() {
+    void recoveryRollsBackAMoveThatStoppedBeforeTheSwitch(CapturedOutput log) {
         Seeded account = seed("+84901000606");
         Map<String, List<String>> before = rows(shard1, account.id());
 
@@ -213,6 +217,7 @@ class AccountMoveTest {
             assertThat(patch(account.id(), "1", UUID.randomUUID(), "{\"countryOfResidence\": \"US\"}")
                     .getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         }
+        assertThat(log.getOut()).containsPattern("Account move \\S+ is left for the recovery job to roll back: \\w+Exception\\R");
         // The request could not undo its copy: the account is fenced, readable, and refuses edits for now.
         assertThat(moveStates(account.id())).containsExactly("ROLLING_BACK");
         assertThat(guard(shard1, account.id())).isEqualTo("FENCED:1");
@@ -232,7 +237,7 @@ class AccountMoveTest {
     }
 
     @Test
-    void recoveryFinishesAMoveThatStoppedAfterTheSwitch() {
+    void recoveryFinishesAMoveThatStoppedAfterTheSwitch(CapturedOutput log) {
         Seeded account = seed("+84901000607");
 
         ResponseEntity<JsonNode> moved;
@@ -240,6 +245,7 @@ class AccountMoveTest {
             moved = patch(account.id(), "1", UUID.randomUUID(), "{\"countryOfResidence\": \"US\"}");
         }
 
+        assertThat(log.getOut()).containsPattern("Account move \\S+ is switched; the recovery job finishes the clean-up: \\w+Exception\\R");
         // The switch is saved, so the edit succeeded; only the clean-up of the old copy is left.
         assertThat(moved.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(placement(account.id())).isEqualTo(2);
@@ -314,6 +320,28 @@ class AccountMoveTest {
         assertThat(moveStates(account.id())).containsExactly("CLEANED");
         assertThat(guard(shard1, account.id())).isEqualTo("MOVED:1");
         assertThat(rows(shard1, account.id()).values()).allMatch(List::isEmpty);
+    }
+
+    /** The edit read the old shard just before the switch, so it finds only the guard that the move left there. */
+    @Test
+    void anEditForAnAccountThatHasJustMovedCanBeRepeated() {
+        Seeded account = seed("+84901000611");
+        assertThat(patch(account.id(), "1", UUID.randomUUID(), "{\"countryOfResidence\": \"US\"}").getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        UUID key = UUID.randomUUID();
+
+        recordShard(account.id(), 1);
+        var refused = patch(account.id(), "2", key, "{\"city\": \"Austin\"}");
+        recordShard(account.id(), 2);
+
+        assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.LOCKED);
+        assertThat(code(refused)).isEqualTo("ACCOUNT_MIGRATING");
+        assertThat(refused.getBody().at("/error/retryable").asBoolean()).isTrue();
+        assertThat(patch(account.id(), "2", key, "{\"city\": \"Austin\"}").getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    private void recordShard(UUID id, int shardId) {
+        new JdbcTemplate(directory).update("UPDATE account_placement SET shard_id = ? WHERE account_id = ?", shardId, id);
     }
 
     @Test

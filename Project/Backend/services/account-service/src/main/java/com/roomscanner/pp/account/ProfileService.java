@@ -193,7 +193,7 @@ final class ProfileService {
                         rs.getString("phone"), rs.getString("auth_method"), rs.getLong("version"),
                         rs.getString("display_name"), rs.getString("city"), rs.getString("category"),
                         rs.getString("logo")), rs.getString("mode")),
-                accountId).stream().findFirst().orElseThrow(ProfileFailure::notFound);
+                accountId).stream().findFirst().orElseThrow(() -> AccountMover.missing(shard, accountId));
 
         // Checked again under the row lock, for a repeat that raced the first request. A repeat is answered
         // before any other check, so a retry after success never fails on the new version.
@@ -201,11 +201,7 @@ final class ProfileService {
         ProfileView repeat = previousResponse(shard, accountId, idempotencyKey, fingerprint);
         if (repeat != null) return new Saved(repeat);
 
-        switch (locked.mode()) {
-            case "SERVING" -> { }
-            case "FENCED", "STAGED" -> throw ProfileFailure.migrating();
-            default -> throw ProfileFailure.notFound();
-        }
+        if (!"SERVING".equals(locked.mode())) throw ProfileFailure.migrating();
         AccountRow current = locked.account();
         if (current.version() != expectedVersion) throw ProfileFailure.versionConflict();
         if (move != null && !edit.countryOfResidence().equals(current.countryOfResidence())) {

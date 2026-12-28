@@ -390,11 +390,12 @@ class SessionFlowTest {
     }
 
     @Test
-    void sessionOfAnAccountBeingMovedIsTemporarilyUnavailable() {
+    void anAccountBeingMovedKeepsItsSessionButCannotChangeIt() {
         Account account = accounts.activeAccount(1);
         Tokens tokens = signIn(account);
         account.shard().update("UPDATE shard_account_guard SET mode = 'FENCED' WHERE account_id = ?", account.id());
-        assertUnavailable(session(tokens.access()));
+        assertThat(session(tokens.access()).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertUnavailable(logout(tokens.refresh()));
         assertUnavailable(refresh(tokens.refresh()));
         account.shard().update("UPDATE shard_account_guard SET mode = 'SERVING' WHERE account_id = ?", account.id());
         assertThat(refresh(tokens.refresh()).getStatusCode()).isEqualTo(HttpStatus.OK);

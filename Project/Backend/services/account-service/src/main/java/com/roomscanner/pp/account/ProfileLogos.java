@@ -71,9 +71,8 @@ final class ProfileLogos {
                      WHERE a.account_id = ? AND a.account_status = 'ACTIVE'
                        FOR UPDATE OF a, g
                     """, (rs, row) -> rs.getString("mode"), accountId).stream().findFirst()
-                    .orElseThrow(ProfileFailure::notFound);
-            if ("FENCED".equals(mode) || "STAGED".equals(mode)) throw ProfileFailure.migrating();
-            if (!"SERVING".equals(mode)) throw ProfileFailure.notFound();
+                    .orElseThrow(() -> AccountMover.missing(shard, accountId));
+            if (!"SERVING".equals(mode)) throw ProfileFailure.migrating();
 
             shard.update("DELETE FROM provider_logo WHERE account_id = ?", accountId);
             shard.update("INSERT INTO provider_logo (logo_id, account_id, content, width, height) VALUES (?, ?, ?, ?, ?)",
