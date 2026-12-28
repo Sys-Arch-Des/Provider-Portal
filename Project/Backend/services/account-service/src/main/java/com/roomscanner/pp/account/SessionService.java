@@ -120,15 +120,19 @@ final class SessionService {
     /** Password blocks do not apply here. The locks keep the account in place until its session is saved. */
     private static Optional<String> lockExternalAccount(JdbcTemplate shard, UUID accountId) {
         return shard.query("""
-                SELECT account.role, guard.mode
+                SELECT account.role, account.auth_method, guard.mode
                   FROM provider_account account
                   JOIN shard_account_guard guard USING (account_id)
-                 WHERE account.account_id = ? AND account.auth_method = 'SSO' AND account.account_status = 'ACTIVE'
+                 WHERE account.account_id = ?
                    FOR SHARE
                 """, (rs, row) -> {
                     if (!"SERVING".equals(rs.getString("mode"))) throw SessionFailures.unavailable();
-                    return rs.getString("role");
-                }, accountId).stream().findFirst();
+                    // A password account is never opened. The shard keeps every SSO account active.
+                    return "SSO".equals(rs.getString("auth_method"))
+                            ? Optional.of(rs.getString("role")) : Optional.<String>empty();
+                }, accountId).stream().findFirst()
+                // The account moved after its shard was read. The next try finds the new shard.
+                .orElseThrow(SessionFailures::unavailable);
     }
 
     private IssuedTokens start(JdbcTemplate shard, UUID accountId, String role, ExternalIdentity identity) {
@@ -214,8 +218,16 @@ final class SessionService {
                 rs.getString("refresh_secret_hash"), rs.getBoolean("revoked"),
                 rs.getTimestamp("latest_access_expires_at").toInstant()), sessionId, accountId).stream().findFirst();
         // An account being moved between shards keeps its session. The caller can retry when the move ends.
-        if (found.isPresent() && !found.get().serving()) throw SessionFailures.unavailable();
+        if (found.isPresent() ? !found.get().serving() : !holdsAccount(shard, accountId)) {
+            throw SessionFailures.unavailable();
+        }
         return found;
+    }
+
+    /** False if the account moved after its shard was read from the directory. The next try finds the new shard. */
+    private static boolean holdsAccount(JdbcTemplate shard, UUID accountId) {
+        return Boolean.TRUE.equals(shard.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM provider_account WHERE account_id = ?)", Boolean.class, accountId));
     }
 
     private void saveRevocation(JdbcTemplate shard, UUID sessionId) {

@@ -375,6 +375,18 @@ class SessionFlowTest {
         assertThat(refresh(tokens.refresh()).getStatusCode()).isEqualTo(HttpStatus.OK);
     }
 
+    @Test
+    void placementReadJustBeforeAMoveEndsDoesNotEndTheSession() {
+        Account account = accounts.activeAccount(2);
+        Tokens tokens = signIn(account);
+        accounts.recordShard(account, 1);
+        assertUnavailable(session(tokens.access()));
+        assertUnavailable(refresh(tokens.refresh()));
+        assertThat(logout(tokens.refresh()).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        accounts.recordShard(account, 2);
+        assertThat(refresh(tokens.refresh()).getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
     private static void whileRedisIsPaused(Runnable checks) {
         var docker = REDIS.getDockerClient();
         docker.pauseContainerCmd(REDIS.getContainerId()).exec();

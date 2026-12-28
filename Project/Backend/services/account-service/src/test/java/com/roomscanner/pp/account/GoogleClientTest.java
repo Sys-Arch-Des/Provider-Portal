@@ -19,10 +19,13 @@ import com.nimbusds.jwt.JWTClaimsSet;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /** Google's two endpoints fail one at a time here. Every client is new, so no signing key is in its cache. */
+// A call without a time limit never returns, so it runs in a thread that JUnit can stop waiting for.
+@Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class GoogleClientTest {
     private static final FakeGoogle GOOGLE = new FakeGoogle();
     private static final String VERIFIER = "a-code-verifier-that-only-this-browser-has";
