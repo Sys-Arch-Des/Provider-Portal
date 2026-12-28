@@ -38,7 +38,7 @@ Run as Kafka user `pp` from a Mac on the squad tailnet. No message was sent.
 
 The broker answers “unknown topic” for the 4 topics, not “not authorized”, so they most likely do not exist yet. The live check stays blocked until they exist and PP Eureka and Gateway run on Machine 4. The booking flow does not need these 4 topics.
 
-Since M2-44a the check also expects `pp.search.top.request` and `pp.search.top.response`, which were not part of this run. It reports them as blocked until Team 14 creates them.
+Since M2-44a the check also expects `pp.search.top.request` and `pp.search.top.response`, which were not part of this run. It reports them as blocked until Team 14 creates them. Since M2-66 the same is true for `pp.booking.check.request` and `pp.booking.check.response`: keep `BOOKING_ROOM_CHECK_ENABLED=false` until then.
 
 Earlier runs:
 
