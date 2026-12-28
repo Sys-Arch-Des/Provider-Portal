@@ -266,7 +266,7 @@ describe('Confirm and Decline', () => {
     expect(await screen.findByRole('tab', { name: 'New requests 5' })).toBeTruthy();
   });
 
-  it('declines with a message to the guest: the request moves to Cancelled', async () => {
+  it('declines with a reason that the guest does not see: the request moves to Cancelled', async () => {
     const user = userEvent.setup();
     const sent: string[] = [];
     const mock = createMockBookingService(0, () => NOW);
@@ -288,7 +288,8 @@ describe('Confirm and Decline', () => {
     ).toBeTruthy();
     const accept = within(dialog).getByRole('button', { name: 'Decline and return money' }) as HTMLButtonElement;
     expect(accept.disabled).toBe(true);
-    await user.type(within(dialog).getByLabelText(/Message to the guest/), '  We are closed that week.  ');
+    const reason = within(dialog).getByRole('textbox', { name: 'Reason (required)', description: /The guest doesn’t see it\./ });
+    await user.type(reason, '  We are closed that week.  ');
     await user.click(accept);
 
     expect(await screen.findByText('Request declined. Nguyen Thi Mai gets ₫6,400,000 back.')).toBeTruthy();
