@@ -1,4 +1,4 @@
-# Search Service (2.5) · PP-01, PP-02 and PP-03
+# Search Service (2.5) · PP-01, PP-02, PP-03 and the Guest view
 
 A read model of the rooms, with one database per country (PP-SEARCH-U01). Room events fill it, and it answers the Customer Portal's searches over Kafka. A search reads only its own country's database.
 
@@ -39,6 +39,18 @@ A database that is down at start, or a country in the directory that this instan
 - Wrong criteria, an unknown country or a cursor of another search: `VALIDATION_ERROR`, final.
 - A database that is down, or 64 searches already running: `TEMPORARILY_UNAVAILABLE`, retryable. Never an empty result.
 - Country and city codes may be in any case. The city must be a code (`hcmc`, `da-nang`), not a name.
+
+## The Guest view of our web app (REST, #266)
+
+The same searches as above, through the Gateway, so a provider sees what customers see. The criteria are query parameters with the contract's names; a filter with several values is written `amenities=FREE_WIFI,KITCHEN`.
+
+| `GET /api/v1/search/…` | Returns |
+|---|---|
+| `providers?country=&city=&checkIn=&checkOut=&adults=` | As PP-01. Optional: `children`, `rooms`, `q`, `roomTypes`, `categories`, `amenities`, `cursor`, `limit` |
+| `providers/{providerId}/rooms?` + the same criteria | As PP-02 |
+| `rooms/{roomId}?checkIn=&checkOut=` | As PP-03, plus `providerName` (null without a profile), `overallRating` and `ratingCount` |
+
+Errors have the codes of the Kafka replies: `400 VALIDATION_ERROR`, `404 PROVIDER_NOT_FOUND` or `ROOM_NOT_FOUND`, `503 TEMPORARILY_UNAVAILABLE`.
 
 ## Best providers of a city, for the Event Service (PP-07a)
 

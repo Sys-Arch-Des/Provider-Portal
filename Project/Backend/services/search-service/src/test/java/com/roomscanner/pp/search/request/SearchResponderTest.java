@@ -147,7 +147,7 @@ class SearchResponderTest extends SearchDatabasesTestSupport {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {"country|null", "city|null", "city|\" \"", "date|null",
-            "date|\"2027-01-10T01:00:00Z\""})
+            "date|\"2027-01-10T01:00:00Z\"", "date|\"2027-01-10T23:00:00\""})
     void theTopProvidersNeedACountryACityAndADate(String field, String value) {
         ObjectNode request = json(EVENT);
         request.set(field, json("{\"value\":" + value + "}").get("value"));

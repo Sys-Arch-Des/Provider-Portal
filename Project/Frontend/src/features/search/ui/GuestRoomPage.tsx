@@ -98,11 +98,11 @@ function Preview({ room, stay }: { room: GuestRoom; stay: Stay }) {
         <div>
           <h1 className="gr-title">
             {room.name}
-            <span className="gr-title__property"> · {room.providerName}</span>
+            {room.providerName && <span className="gr-title__property"> · {room.providerName}</span>}
           </h1>
           <p className="gr-meta">
-            <span className="gr-meta__property">{room.providerName} · </span>
-            {[roomMetaText(room), room.branchAddress, ratingText(room)].join(' · ')}
+            {room.providerName && <span className="gr-meta__property">{room.providerName} · </span>}
+            {[roomMetaText(room), room.branchAddress, ratingText(room)].filter(Boolean).join(' · ')}
           </p>
           {room.description && <p className="gr-description">{room.description}</p>}
           {services.length > 0 && (
