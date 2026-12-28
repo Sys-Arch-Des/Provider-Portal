@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 /**
@@ -87,6 +88,10 @@ public class RoomImageService {
         } catch (RuntimeException e) {
             storage.delete(key);
             storage.delete(thumbKey);
+            if (e instanceof DataIntegrityViolationException
+                    && !shards.read(route.countryCode(), () -> rooms.existsById(roomId))) {
+                throw RoomService.notFound(); // archived during the upload, so the image has no room to refer to
+            }
             throw e;
         }
     }
@@ -118,7 +123,7 @@ public class RoomImageService {
     /** Loads the room after the image rows are flushed, so its images are read fresh, then publishes it. */
     private RoomView changed(UUID roomId, Instant now) {
         Room room = rooms.findById(roomId).orElseThrow(RoomService::notFound);
-        room.imagesChanged(now);
+        room.touch(now);
         rooms.saveAndFlush(room);
         Branch branch = branches.load(room.getBranchId());
         outbox.roomUpserted(room, branch, cities.require(branch.getCityCode()));
