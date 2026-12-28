@@ -14,7 +14,7 @@ Maven multi-module project: Spring Boot 3.5, Spring Cloud 2025.0, Java 21.
 | | `room-service` | 8082 | 2.4 Rooms (`/api/v1/branches`, `/rooms`) |
 | | `search-service` | 8083 | 2.5 Search (`/api/v1/search`) |
 | | `booking-service` | 8084 | 2.6 Booking (`/api/v1/bookings`) |
-| | `pms-service` | 8085 | 2.9 PMS (`/api/v1/pms`) |
+| | `pms-service` | 8085 | Empty. The PMS integration (2.9) was dropped on 20 December 2026 |
 | | `event-service` | 8086 | 2.10 Regional events (`/api/v1/events`) |
 | | `rating-service` | 8087 | 2.7 Ratings (`/api/v1/ratings`). Asks CP for rating statistics on Kafka (CP-02). |
 | | `discount-service` | 8088 | 2.8 Discounts (`/api/v1/discounts`) and the quote lookup Booking asks on `pp.discount.request`. |
@@ -85,7 +85,7 @@ Google sign-in (everything under `/api/v1/auth/google/`) does not use the circui
 
 - A copy that refuses the connection, or accepts none within 2 seconds, is passed over for the next one, as for a password sign-in. If every copy does, the answer is the same `503`.
 - A request that reached a copy is never sent to another one, because its one-time code may be used up already. If the connection breaks, the answer is the same `503`.
-- The limit for an answer is 25 seconds (`google-response-timeout`) instead of 5. Account Service itself can wait 20 seconds: 7 for Google's token, 7 for Google's keys and 6 for a database. So its own answer arrives first, and the gateway's `503` means that the copy hangs.
+- The limit for an answer is 25 seconds (`google-response-timeout`) instead of 5. When Google and then a database do not answer, Account Service itself gives up after 20 seconds: 7 for Google's token, 7 for Google's keys and 6 for the database. So its own answer normally arrives first, and the gateway's `503` usually means that the copy hangs. Several slow database answers in a row can still add up to more.
 - These requests never open or close a circuit. A copy whose circuit is open is tried last, but it is still tried.
 - The 16 KB body limit applies here too.
 

@@ -276,6 +276,18 @@ class SessionFlowTest {
     }
 
     @Test
+    void aReplacedAccessTokenIsRefusedWhenItsRedisMarkerIsLost() throws Exception {
+        Tokens first = signIn(accounts.activeAccount(1));
+        Tokens second = tokens(refresh(first.refresh()));
+        Tokens third = tokens(refresh(second.refresh()));
+        redis("FLUSHALL");
+
+        assertInvalidSession(session(first.access()));
+        assertInvalidSession(session(second.access()));
+        assertThat(session(third.access()).getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
     void revocationMarkerAloneRejectsAnAccessToken() throws Exception {
         Account account = accounts.activeAccount(1);
         Tokens tokens = signIn(account);
@@ -466,6 +478,24 @@ class SessionFlowTest {
         new SessionCleanup(new AccountShardDataSources(stores), clock).deleteOldRows();
 
         assertThat(failures(account)).isZero();
+    }
+
+    /** Another copy of the service may be deleting the same rows. */
+    @Test
+    void theCleanupSkipsRowsThatSomeoneElseHolds() throws Exception {
+        Account account = accounts.activeAccount(1);
+        for (int i = 0; i < 3; i++) login(account.email(), "Wrong7!");
+        clock.advance(Duration.ofDays(31));
+        try (var other = account.shard().getDataSource().getConnection()) {
+            other.setAutoCommit(false);
+            try (var lock = other.prepareStatement("SELECT 1 FROM failed_login WHERE account_id = ? LIMIT 1 FOR UPDATE")) {
+                lock.setObject(1, account.id());
+                lock.executeQuery().close();
+            }
+            cleanup.deleteOldRows();
+            assertThat(failures(account)).isEqualTo(1);
+            other.rollback();
+        }
     }
 
     private static long sessions(Account account) {

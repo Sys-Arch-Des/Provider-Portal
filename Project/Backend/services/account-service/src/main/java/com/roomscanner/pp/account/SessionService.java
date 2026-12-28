@@ -116,7 +116,11 @@ final class SessionService {
         SavedSession session = shards.on(placement(access.accountId()).destination(),
                 shard -> findSession(shard, access.sessionId(), access.accountId(), ""))
                 .orElseThrow(SessionFailures::invalidSession);
-        if (session.revoked()) throw SessionFailures.invalidSession();
+        // The saved refresh token was issued with this access token's ID, so an access token that a refresh replaced no
+        // longer matches, also when its Redis marker is lost.
+        if (session.revoked() || !RegistrationSecrets.matches(session.refreshHash(), access.tokenId().toString())) {
+            throw SessionFailures.invalidSession();
+        }
         return access;
     }
 
@@ -187,8 +191,9 @@ final class SessionService {
         Instant accessExpiry = now.plus(ACCESS_LIFETIME);
         // Access never outlives the session's refresh deadline, so logout always covers a usable access token.
         if (accessExpiry.isAfter(refreshDeadline)) accessExpiry = refreshDeadline;
-        var access = new Access(UUID.randomUUID(), sessionId, accountId, role, identity, accessExpiry);
-        var refresh = new Refresh(UUID.randomUUID(), sessionId, accountId, access.tokenId(), refreshDeadline);
+        UUID pair = UUID.randomUUID(); // both tokens have the same ID, see authenticate
+        var access = new Access(pair, sessionId, accountId, role, identity, accessExpiry);
+        var refresh = new Refresh(pair, sessionId, accountId, pair, refreshDeadline);
         return new IssuedTokens(access, tokens.encrypt(access), refresh, tokens.encrypt(refresh));
     }
 

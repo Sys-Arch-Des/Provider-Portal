@@ -54,7 +54,9 @@ final class SessionController {
     ResponseEntity<SessionResponse> session(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
         // The scheme name is the same in any case (RFC 9110 §11.1).
-        if (authorization == null || !authorization.regionMatches(true, 0, BEARER, 0, BEARER.length())) throw SessionFailures.invalidSession();
+        if (authorization == null || !authorization.regionMatches(true, 0, BEARER, 0, BEARER.length())) {
+            throw SessionFailures.invalidSession();
+        }
         var access = sessions.authenticate(authorization.substring(BEARER.length()));
         return noStore(HttpStatus.OK).body(new SessionResponse(access.accountId(), access.role(), access.sessionId(),
                 access.expiresAt()));

@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -23,7 +26,7 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-/** The real routes and filters, with stub servers in place of Account Service and Room Service. */
+/** The real routes and filters, with stub servers in place of the services. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "eureka.client.enabled=false",
         "pp.gateway.retry-after-seconds=7",
@@ -40,6 +43,9 @@ class SessionCheckTest {
 
     private static final StubService account = new StubService();
     private static final StubService room = new StubService();
+    private static final Map<String, StubService> others = Stream.of("search-service", "booking-service",
+                    "rating-service", "discount-service", "pms-service", "event-service")
+            .collect(Collectors.toMap(name -> name, name -> new StubService()));
 
     private final TestRestTemplate rest;
 
@@ -55,6 +61,8 @@ class SessionCheckTest {
     static void stubsAreTheRegisteredInstances(DynamicPropertyRegistry registry) {
         registry.add("spring.cloud.discovery.client.simple.instances.account-service[0].uri", account::uri);
         registry.add("spring.cloud.discovery.client.simple.instances.room-service[0].uri", room::uri);
+        others.forEach((name, stub) ->
+                registry.add("spring.cloud.discovery.client.simple.instances." + name + "[0].uri", stub::uri));
     }
 
     @BeforeEach
@@ -67,6 +75,7 @@ class SessionCheckTest {
     static void stop() {
         account.stop();
         room.stop();
+        others.values().forEach(StubService::stop);
     }
 
     @Test
@@ -175,19 +184,28 @@ class SessionCheckTest {
         assertThat(account.received()).isEmpty();
     }
 
-    /** The longest real address of each route: a rule that covers only the first part would answer 404 here. */
+    /** Real addresses of each service. A rule that covers only the first part, or names another service, fails here. */
     @ParameterizedTest
-    @ValueSource(strings = {
-            "/api/v1/branches/{id}/rooms/archived", "/api/v1/rooms/{id}/images/{id}", "/api/v1/rooms/archived/{id}",
-            "/api/v1/bookings/{id}/approve", "/api/v1/bookings/{id}/cancel",
-            "/api/v1/ratings/summary", "/api/v1/ratings/reviews",
-            "/api/v1/discounts/packages/{id}/start", "/api/v1/discounts/rooms/{id}/package",
-            "/api/v1/search/providers/{id}/rooms", "/api/v1/search/rooms/{id}",
-            "/api/v1/events/{id}/any", "/api/v1/pms/any/{id}"}) // these two have no endpoints yet
-    void theFullAddressOfEachServiceIsRoutedAndNeedsAToken(String path) throws Exception {
-        assertInvalidSession(get(path.replace("{id}", ACCOUNT_ID), null));
+    @CsvSource({
+            "room-service, /api/v1/branches/{id}/rooms/archived", "room-service, /api/v1/rooms/{id}/images/{id}",
+            "room-service, /api/v1/rooms/archived/{id}", "room-service, /api/v1/cities",
+            "booking-service, /api/v1/bookings/{id}/approve", "booking-service, /api/v1/bookings/{id}/cancel",
+            "rating-service, /api/v1/ratings/summary", "rating-service, /api/v1/ratings/reviews",
+            "discount-service, /api/v1/discounts/packages/{id}/start",
+            "discount-service, /api/v1/discounts/rooms/{id}/package",
+            "search-service, /api/v1/search/providers/{id}/rooms", "search-service, /api/v1/search/rooms/{id}",
+            // no endpoints yet, so these two are made up
+            "event-service, /api/v1/events/{id}/any", "pms-service, /api/v1/pms/any/{id}"})
+    void theFullAddressNeedsATokenAndReachesItsService(String service, String address) throws Exception {
+        String path = address.replace("{id}", ACCOUNT_ID);
+        StubService expected = service.equals("room-service") ? room : others.get(service);
+        expected.answer(200, "{}");
 
-        assertThat(account.received()).isEmpty();
+        assertInvalidSession(get(path, null));
+        assertThat(expected.received()).isEmpty();
+        assertThat(get(path, "Bearer good-token").getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        assertThat(expected.received()).singleElement().satisfies(request -> assertThat(request.path()).isEqualTo(path));
     }
 
     /** Only reading a stored logo is public, because an img tag cannot send a token. */
