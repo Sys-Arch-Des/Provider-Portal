@@ -44,6 +44,24 @@ public class RoomServiceException extends RuntimeException {
                 "The room was changed somewhere else. Load it again to see the latest version");
     }
 
+    /** Another request archives this room right now, or stopped halfway and is settled within two minutes. */
+    public static RoomServiceException archiveInProgress() {
+        return new RoomServiceException(HttpStatus.CONFLICT, "ARCHIVE_IN_PROGRESS",
+                "This room is already being archived. Look again in a minute");
+    }
+
+    public static RoomServiceException roomHasBookings(int bookings) {
+        return new RoomServiceException(HttpStatus.CONFLICT, "ROOM_HAS_BOOKINGS",
+                "The room has " + (bookings == 1 ? "1 booking that has" : bookings + " bookings that have")
+                        + " not ended. Archive it after the stay, or cancel the booking first");
+    }
+
+    /** A guest holds the room for a quote (ten minutes at most) and may still pay for it. */
+    public static RoomServiceException roomBeingBooked() {
+        return new RoomServiceException(HttpStatus.CONFLICT, "ROOM_BEING_BOOKED",
+                "A guest is booking this room right now. Try again in about ten minutes");
+    }
+
     /** The branch or room belongs to another provider. */
     public static RoomServiceException forbidden(String message) {
         return new RoomServiceException(HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN.name(), message);
