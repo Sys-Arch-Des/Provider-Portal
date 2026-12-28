@@ -27,6 +27,8 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpStatus;
 
@@ -237,6 +239,26 @@ class TestRoomSetupTest extends RoomServiceTestSupport {
         assertThatThrownBy(() -> TestRoomSetup.parse(new String[] {"--base-url", url, "--arrival", "2026-12-20"},
                 Map.of(TestRoomSetup.TOKEN_ENV, "token"), TODAY))
                 .hasMessageContaining("in the past");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"secret\npart", "secret\r\npart", "secret part", "secret\u0000part", "secret\u2028part"})
+    void aTokenThatCannotBeAHeaderIsRefusedWithoutShowingIt(String token) {
+        assertThatThrownBy(() -> TestRoomSetup.run(TestRoomSetup.parse(
+                new String[] {"--base-url", "http://localhost:" + port, "--dry-run"},
+                Map.of(TestRoomSetup.TOKEN_ENV, token), TODAY), new PrintStream(log)))
+                .isInstanceOf(SetupException.class)
+                .hasMessageContaining(TestRoomSetup.TOKEN_ENV)
+                .hasMessageNotContainingAny("secret", "part")
+                .hasNoCause()
+                .satisfies(e -> assertThat(((SetupException) e).exitCode).isEqualTo(2));
+        assertThat(log.toString()).doesNotContain("secret");
+    }
+
+    @Test
+    void aLineBreakAfterTheTokenIsLeftOut() throws Exception {
+        assertThat(TestRoomSetup.parse(new String[] {"--base-url", "http://localhost:" + port},
+                Map.of(TestRoomSetup.TOKEN_ENV, "a.b-c_d\n"), TODAY).token()).isEqualTo("a.b-c_d");
     }
 
     private Result setUp(UUID provider) throws SetupException {
