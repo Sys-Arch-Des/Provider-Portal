@@ -22,6 +22,14 @@ export function parseMinorUnits(text: string, minorDigits: number): number | nul
   return minor > 0 && Number.isSafeInteger(minor) ? minor : null;
 }
 
+/** The amount as text for an input, the reverse of parseMinorUnits: "1200000" for VND, "85.50" for USD. */
+export function toAmountText({ amount, currency }: Money): string {
+  const digits = minorDigitsOf(currency);
+  if (digits === 0) return String(amount);
+  const text = String(amount).padStart(digits + 1, '0');
+  return `${text.slice(0, -digits)}.${text.slice(-digits)}`;
+}
+
 /** "$85" for a whole amount, "$85.50" (never "$85.5") otherwise; "₫1,200,000" for VND. */
 export function formatMoney(m: Money): string {
   const minorDigits = minorDigitsOf(m.currency);

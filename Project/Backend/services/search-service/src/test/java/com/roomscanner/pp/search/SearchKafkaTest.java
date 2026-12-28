@@ -179,6 +179,24 @@ class SearchKafkaTest extends SearchDatabasesTestSupport {
     }
 
     @Test
+    void anEditedRoomReplacesItsListing() {
+        UUID room = UUID.randomUUID();
+        Map<String, Object> first = event(room, 1);
+        Map<String, Object> edited = new HashMap<>(first);
+        edited.putAll(Map.of("name", "Garden Twin", "quantity", 1, "amenities", List.of("PETS_ALLOWED"),
+                "pricePerNight", Map.of("amount", 990_000, "currency", "VND"), "sourceVersion", 2L));
+
+        publish(first, edited);
+
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
+                assertThat(router.forCountry("VN").queryForList("""
+                        SELECT room_name, quantity, amenities::text, price_amount, source_version
+                        FROM search_listing WHERE room_id = ?""", room))
+                        .containsExactly(Map.of("room_name", "Garden Twin", "quantity", 1,
+                                "amenities", "{PETS_ALLOWED}", "price_amount", 990_000L, "source_version", 2L)));
+    }
+
+    @Test
     void theEventServiceGetsTheTopProvidersOfACity() {
         UUID room = UUID.randomUUID();
         publish(event(room, 1));

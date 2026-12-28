@@ -49,6 +49,23 @@ describe('createHttpRoomService', () => {
     expect(JSON.parse(init.body as string)).toMatchObject({ name: 'Garden Double', pricePerNightMinor: 900000 });
   });
 
+  it('updates a room with PUT and the edited version as If-Match', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const service = createHttpRoomService(new HttpClient({ baseUrl: '' }));
+
+    await service.updateRoom('r 1', 7, {
+      name: 'Garden Double', roomType: 'DOUBLE_BED', maxGuests: 2, quantity: 4, pricePerNightMinor: 900000,
+      bookable: false, amenities: [],
+    });
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/v1/rooms/r%201');
+    expect(init.method).toBe('PUT');
+    expect((init.headers as Record<string, string>)['If-Match']).toBe('7');
+    expect(JSON.parse(init.body as string)).toMatchObject({ bookable: false, amenities: [] });
+  });
+
   it('reads archived rooms', async () => {
     const fetchMock = vi.fn(async () => new Response('[]', { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
