@@ -29,12 +29,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.convert.DurationStyle;
+import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.cloud.client.DefaultServiceInstance;
 import org.springframework.cloud.client.discovery.simple.reactive.SimpleReactiveDiscoveryProperties;
 import org.springframework.cloud.gateway.config.HttpClientProperties;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -56,7 +59,8 @@ import reactor.netty.http.server.HttpServer;
         "spring.cloud.loadbalancer.cache.enabled=false",
         "pp.gateway.login-circuit.failures=3",
         "pp.gateway.login-circuit.open-for=10s",
-        "pp.gateway.login-circuit.response-timeout=400ms"})
+        "pp.gateway.login-circuit.response-timeout=400ms",
+        "pp.gateway.login-circuit.google-response-timeout=1500ms"})
 class LoginCircuitTest {
 
     private static final String LOGIN = "/api/v1/auth/login";
@@ -323,6 +327,31 @@ class LoginCircuitTest {
         signInTimes(4);
         assertThat(first.received).hasSize(2);
         assertThat(second.received).hasSize(2);
+    }
+
+    @Test
+    void aCopyThatNeverAnswersAGoogleRequestGets503AndKeepsItsCircuitClosed() throws Exception {
+        second.stop();
+        first.hang();
+        for (int i = 0; i < 3; i++) {
+            assertUnavailable(google("POST /session"));
+        }
+        assertThat(first.received).hasSize(3);
+
+        first.answer(200, "{}");
+        assertThat(signIn().getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(first.received).hasSize(1);
+    }
+
+    /** The limit has to be longer than Account Service's own waits, or a slow Google wastes a code that still works. */
+    @Test
+    void theDefaultGoogleLimitIsLongerThanAccountServiceWaits() throws Exception {
+        var settings = new YamlPropertySourceLoader().load("application", new ClassPathResource("application.yml")).getFirst();
+
+        var limit = DurationStyle.detectAndParse(
+                String.valueOf(settings.getProperty("pp.gateway.login-circuit.google-response-timeout")));
+        // Google's token and keys (2 s to connect and 5 s to answer each), then a database (3 s and 3 s)
+        assertThat(limit).isGreaterThan(Duration.ofSeconds(7 + 7 + 6));
     }
 
     @Test

@@ -129,6 +129,8 @@ A missing, expired, altered or revoked token returns `401 INVALID_SESSION`. When
 
 **Rotation.** A refresh token works once. `app_session` stores only the SHA-256 hash of its ID. Using a rotated token again ends the whole session, because someone holds a copy. A client must therefore send one refresh at a time. If a refresh response is lost, the provider signs in again.
 
+**Clean-up.** Every hour, `SessionCleanup` deletes sessions whose refresh deadline passed more than 30 days ago, and failed sign-ins older than 30 days. A session that was signed out keeps its refresh deadline, so it is deleted at the same time. The 30 days are only there to look into a problem.
+
 **Revocation.** The dedicated Redis (`ACCOUNT_REVOCATION_REDIS_*`) holds `pp:revoked:session:<sid>` after logout or reuse, and `pp:revoked:access:<jti>` for an access token replaced by a refresh. Each marker expires with the access token it blocks. An access token is valid only if neither key exists and `app_session.revoked_at` is empty.
 
 - Logout saves `revoked_at` first and then writes the marker. If Redis fails, the response is `503`, the saved logout still applies, and a repeated logout writes the marker.

@@ -48,7 +48,7 @@ import reactor.core.publisher.Mono;
  * answer does not: the copy may have counted a wrong password already, and a second copy would count it again.
  *
  * <p>Google sign-in also goes on to the next copy when it could not connect, and tries copies with an open circuit last.
- * It has no response timeout and never changes a circuit, because Account Service waits for Google during these requests.
+ * It has a longer response timeout and never changes a circuit, because Account Service waits for Google meanwhile.
  */
 @Component
 class LoginCircuitFilter implements GlobalFilter, Ordered {
@@ -63,6 +63,7 @@ class LoginCircuitFilter implements GlobalFilter, Ordered {
     private final LoadBalancerClientFactory loadBalancers;
     private final ErrorResponses errors;
     private final Duration responseTimeout;
+    private final Duration googleResponseTimeout;
     private final Duration openFor;
     private final AtomicInteger turn = new AtomicInteger();
 
@@ -72,6 +73,7 @@ class LoginCircuitFilter implements GlobalFilter, Ordered {
         this.loadBalancers = loadBalancers;
         this.errors = errors;
         this.responseTimeout = properties.responseTimeout();
+        this.googleResponseTimeout = properties.googleResponseTimeout();
         this.openFor = properties.openFor();
     }
 
@@ -172,7 +174,7 @@ class LoginCircuitFilter implements GlobalFilter, Ordered {
         }
         ServiceInstance copy = copies.next();
         choose(copy, exchange);
-        return chain.filter(exchange).onErrorResume(LoginCircuitFilter::isNoAnswer, error -> {
+        return chain.filter(exchange).timeout(googleResponseTimeout).onErrorResume(LoginCircuitFilter::isNoAnswer, error -> {
             log.warn("Account Service at {}:{} did not answer a Google sign-in request: {}", copy.getHost(),
                     copy.getPort(), error.toString());
             ServerWebExchangeUtils.reset(exchange);
