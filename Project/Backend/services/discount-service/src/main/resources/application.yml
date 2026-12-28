@@ -5,6 +5,13 @@ spring:
     url: ${DISCOUNT_DB_URL:jdbc:postgresql://localhost:5432/discount}
     username: ${DISCOUNT_DB_USER:discount}
     password: ${DISCOUNT_DB_PASSWORD:}
+    # Short waits, so a database that is down or hangs gets a 503 within 3 s instead of a 500 after Hikari's 30 s (#313).
+    hikari:
+      connection-timeout: 1000    # ms to get a connection from the pool
+      validation-timeout: 500     # ms to check a pooled connection still answers
+      data-source-properties:
+        connectTimeout: 1         # s to open a new connection
+        socketTimeout: 2          # s to wait for any answer, also a row lock held by another request
   jpa:
     open-in-view: false
     hibernate:
