@@ -50,6 +50,22 @@ describe('useBookings', () => {
     expect(state.counts.new).toBe(3);
   });
 
+  it('hides the property filter and shows all properties when two properties have no name', async () => {
+    const mock = createMockBookingService(0, () => NOW);
+    const unnamed: BookingService = {
+      ...mock,
+      listBookings: async () => (await mock.listBookings()).map((b) => ({ ...b, branchAddress: null })),
+    };
+    const { result, store } = renderBookings(unnamed);
+    store.setBranch('b-riverside');
+
+    const state = await ready(result);
+
+    expect(state.properties).toEqual([]);
+    expect(state.branchId).toBe('all');
+    expect(state.counts.new).toBe(6);
+  });
+
   it('falls back to all properties when the chosen one has no bookings in the data', async () => {
     const { result, store } = renderBookings();
     store.setBranch('b-closed-last-year');

@@ -29,7 +29,8 @@ describe('useBookingActions', () => {
     expect(outcome).toEqual({ kind: 'failed', reason: 'not-cancellable' });
   });
 
-  it('knows the answer even when the bookings can’t be read again', async () => {
+  /** The same 409 comes for a booking that is already cancelled, perhaps by an earlier try whose answer was lost. */
+  it('says it can’t tell when the bookings can’t be read again, instead of blaming the check-in day', async () => {
     const [request] = (await mock.listBookings()).filter((b) => b.bookingStatus === 'PENDING');
     const { result } = renderActions(async () => null);
 
@@ -38,6 +39,6 @@ describe('useBookingActions', () => {
       outcome = await result.current.cancel(request, '');
     });
 
-    expect(outcome).toEqual({ kind: 'failed', reason: 'not-cancellable' });
+    expect(outcome).toEqual({ kind: 'unknown' });
   });
 });
