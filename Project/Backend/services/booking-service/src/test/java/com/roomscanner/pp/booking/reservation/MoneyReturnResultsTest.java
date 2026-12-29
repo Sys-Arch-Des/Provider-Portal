@@ -143,6 +143,26 @@ class MoneyReturnResultsTest extends BookingDatabasesTestSupport {
         assertVersionAndMessages(5);
     }
 
+    /** CP can take days to answer, and the guest may have left by then. */
+    @ParameterizedTest
+    @CsvSource({"SUCCEEDED, payout-1, , payout-1", "FAILED, , RECEIVER_UNREGISTERED, "})
+    void aReleaseResultAfterTheStayIsStoredAndTheBookingStaysCompleted(String status, String reference, String failure,
+            String released) throws Exception {
+        UUID release = approveEscrow();
+        shard.update("UPDATE booking SET check_in = current_date - 5, check_out = current_date - 3");
+        new StayCompletion(DATABASES_UNDER_TEST, outcomes).sweep();
+        assertThat(snapshot(3).path("status").asText()).isEqualTo("COMPLETED");
+
+        results.apply(releaseResult(release, status, reference, failure));
+
+        assertThat(shard.queryForObject("SELECT status FROM payment_operation", String.class)).isEqualTo(status);
+        assertThat(shard.queryForObject("SELECT release_reference FROM payment", String.class)).isEqualTo(released);
+        JsonNode snapshot = snapshot(4);
+        assertThat(snapshot.path("status").asText()).isEqualTo("COMPLETED");
+        assertThat(snapshot.at("/payment/releaseReference").textValue()).isEqualTo(released);
+        assertVersionAndMessages(4);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"PENDING", "UNKNOWN_REQUIRES_RECONCILIATION", "SOMETHING_NEW"})
     void anAnswerThatIsNotFinalKeepsTheReturnPending(String status) {

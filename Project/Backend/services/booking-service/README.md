@@ -208,7 +208,7 @@ Tests: `CustomerCancellationTest` and, over real Kafka, `QuoteKafkaTest.aCustome
 
 **CP can receive the `RELEASE` after the `REFUND`:** when the release is sent again, or when its first send failed. CP must then not start the release, or the provider is paid as well. Customer-Portal#143 adds this check, so do not use escrow before it is merged.
 
-**A failed release needs manual work.** The booking stays approved, but nothing asks CP again, for example when the provider's PayPal account was not registered yet. The log then has an error with the booking ID. `RELEASE_SUPERSEDED_BY_REFUND` is normal and only logged as information.
+**A failed release needs manual work.** The booking stays approved (and is completed after the stay), but nothing asks CP again, for example when the provider's PayPal account was not registered yet. The log then has an error with the booking ID. `RELEASE_SUPERSEDED_BY_REFUND` is normal and only logged as information.
 
 - **Amount:** `gateway_amount` in `gateway_currency`, what the customer really paid. CP refuses any other currency than that of the capture.
 - **One return per booking:** its idempotency key is `pp-booking-<bookingId>-return-v1`, and it is unique.
@@ -216,7 +216,7 @@ Tests: `CustomerCancellationTest` and, over real Kafka, `QuoteKafkaTest.aCustome
 - **If the payment topic does not exist yet,** the request waits in the outbox and goes out once it does. CP-01 messages still arrive meanwhile.
 - **Sent again until CP gives a final answer:** `MoneyReturnResend` looks every 30 s (`booking.money-returns.check`). The wait doubles from 1 minute to 1 hour and it never gives up. It skips a request that still waits in the outbox. After a long Kafka outage a return can go out twice in a row, which CP answers with the same operation. If a shard does not answer, its returns wait for the next turn. If the payment no longer matches `payload_hash`, nothing is sent and an error is logged.
 
-**CP's answer.** `MoneyReturnListener` (group `rs.pp.booking.money-returns`) reads the acknowledgement on `rs.pp.payment.command.response` and the final result (CP-05) on `rs.pp.payment.command.result`. `MoneyReturnResults` stores a final status. In the same transaction it raises the booking version, adds a `PAYMENT` history row and tells CP (CP-01). The booking stays cancelled or approved.
+**CP's answer.** `MoneyReturnListener` (group `rs.pp.booking.money-returns`) reads the acknowledgement on `rs.pp.payment.command.response` and the final result (CP-05) on `rs.pp.payment.command.result`. `MoneyReturnResults` stores a final status. In the same transaction it raises the booking version, adds a `PAYMENT` history row and tells CP (CP-01). The booking keeps its status.
 
 | Answer | `payment_operation` | `payment`, pay-now return | `payment`, escrow refund | `payment`, escrow release |
 |---|---|---|---|---|
@@ -229,6 +229,20 @@ Tests: `CustomerCancellationTest` and, over real Kafka, `QuoteKafkaTest.aCustome
 - **A database is down:** the message waits, as a room event does. One that cannot be read or stored is set aside in `room_event_failure`. To apply it again, send its `payload` to the topic in that row.
 
 Tests: `CancelBookingTest` (every answer, two instances, cancel against approve, time zones, rollback, the PP-09 payload), `MissingPaymentTopicTest` (real Kafka without the payment topic), `MoneyReturnResultsTest` (every answer, two copies at once, rollback), `MoneyReturnResendTest` (same content, waiting times, two instances, a bad return before a good one, a shard that fails or does not answer) and `MoneyReturnKafkaTest` (CP's messages over real Kafka, a broken one, a database that does not answer).
+
+## Complete a booking after check-out (#337)
+
+`StayCompletion` looks every 10 minutes (`booking.completion.check`) for `APPROVED` bookings whose stay is over. The booking becomes `COMPLETED` with the next version, and the history row (`SYSTEM`) and the message to CP (CP-01) are stored in the same transaction. The provider then sees it under "Checked out" and can archive it.
+
+- **When:** once the check-out day is over in the property's time zone. A stay in Hanoi until 12 January is completed from 13 January 00:00 there, which is 12 January 17:00 UTC. We store no check-out hour, and on that day the guest can still be in the room.
+- **A booking that nobody approved** stays `PENDING`, because a request never expires (PP-BOOK-S02). If it is approved after the stay, the next turn completes it.
+- **Every copy of the service runs the job.** The check of the status lets only one copy complete a booking, and `SKIP LOCKED` means that the others do not wait for it.
+- **After a stop** the next turn completes everything it missed, 100 bookings at a time.
+- **Failures:** a booking that cannot be saved is logged and tried again in the next turn, and the others go on. If a shard does not answer, its bookings wait and the other shard goes on.
+- **A result from CP that comes later,** for example of an escrow release, is still stored. The booking stays `COMPLETED`.
+- **Index:** `V3` adds one on `check_out` for approved bookings only, so a turn reads the ended stays and not every approved booking.
+
+Tests: `StayCompletionTest` (time zones, rollback, two instances, 205 missed bookings, a shard that fails or does not answer), `ProviderBookingsTest` (the running service completes a stay, then it is archived) and `MoneyReturnResultsTest` (a release result after the stay).
 
 ## The Bookings pages: list, one booking, Archive (M2-62)
 
