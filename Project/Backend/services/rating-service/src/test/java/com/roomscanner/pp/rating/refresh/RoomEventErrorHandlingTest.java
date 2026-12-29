@@ -22,7 +22,7 @@ class RoomEventErrorHandlingTest {
             new ConsumerRecord<>("pp.room.events", 0, 7L, "room-1", "{\"type\":\"room.upserted\"}");
 
     @Test
-    void anEventIsTriedAgainForAsLongAsTheDatabaseIsDown() {
+    void anEventIsTriedAgainTwentyTimesInARowWhileTheDatabaseIsDown() {
         Exception databaseDown = new ListenerExecutionFailedException("listener failed",
                 new DataAccessResourceFailureException("Rating DB is down"));
 

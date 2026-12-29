@@ -37,6 +37,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
+import org.springframework.kafka.listener.AbstractMessageListenerContainer;
+import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -112,6 +114,10 @@ class RatingStatsKafkaTest {
 
     @Autowired
     KafkaListenerEndpointRegistry listeners;
+
+    /** RoomEventErrorHandling's bean: retries a room event while the Rating DB is down. */
+    @Autowired
+    DefaultErrorHandler roomEventErrorHandler;
 
     private final UUID provider = UUID.randomUUID();
 
@@ -273,6 +279,14 @@ class RatingStatsKafkaTest {
 
         assertThat(settings.getKafkaConsumerProperties().getProperty("auto.offset.reset")).isEqualTo("earliest");
         assertThat(settings.getAuthExceptionRetryInterval()).isEqualTo(Duration.ofSeconds(10));
+    }
+
+    /** Without it Spring's default handler would skip a room event after a few quick tries while the DB is down. */
+    @Test
+    void theRoomListenerUsesTheErrorHandlerThatRetriesWhileTheDatabaseIsDown() {
+        var container = (AbstractMessageListenerContainer<?, ?>) listeners.getListenerContainer("rating-room-events");
+
+        assertThat(container.getCommonErrorHandler()).isSameAs(roomEventErrorHandler);
     }
 
     private int ratedProviders() {
