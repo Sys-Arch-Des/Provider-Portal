@@ -17,10 +17,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.roomscanner.pp.booking.BookingDatabasesTestSupport;
 import com.roomscanner.pp.booking.shard.ShardId;
+import com.roomscanner.pp.booking.shard.ShardRouter;
 import com.roomscanner.pp.messaging.EnvelopeCodec;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -105,6 +107,41 @@ class StayCompletionTest extends BookingDatabasesTestSupport {
         assertThat(shard.queryForMap("SELECT status, version FROM booking WHERE booking_id = ?", broken))
                 .isEqualTo(Map.of("status", "APPROVED", "version", 2));
         assertThat(shard.queryForList("SELECT aggregate_id FROM outbox_event", String.class)).containsExactly(next.toString());
+    }
+
+    /** A whole batch that fails must not be read again in the same turn: the job would never end, and it shares its thread. */
+    @Test
+    @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD) // the loop ignores an interrupt
+    void aFullBatchThatFailsDoesNotKeepTheJobBusy() {
+        for (int i = 0; i < 100; i++) {
+            approved(SHARD_2);
+        }
+        shard.update("UPDATE booking SET check_in = '2027-01-08', check_out = '2027-01-10'"); // they go first
+        shard.update("INSERT INTO booking_status_history (booking_id, version, change_kind, to_status, actor) "
+                + "SELECT booking_id, 3, 'STATUS', 'APPROVED', 'SYSTEM' FROM booking");
+        UUID next = approved(SHARD_2);
+
+        sweepAt(LONG_AFTER);
+
+        assertThat(shard.queryForList("SELECT booking_id FROM booking WHERE status = 'COMPLETED'", UUID.class))
+                .containsExactly(next);
+    }
+
+    /** A request never expires, so it can be approved after its stay (PP-BOOK-S02). */
+    @Test
+    void aBookingThatIsApprovedAfterItsStayIsCompletedInTheNextTurn() {
+        var seeded = BookingFixture.pending(DATABASES_UNDER_TEST.directory(), shard, SHARD_2);
+        shard.update("UPDATE booking SET check_in = current_date - 5, check_out = current_date - 3");
+        sweepAt(LONG_AFTER);
+        assertThat(statuses(shard)).containsExactly("PENDING");
+
+        var outcomes = new BookingOutcomes(DATABASES_UNDER_TEST, new EnvelopeCodec());
+        var moneyReturn = new MoneyReturn(new EnvelopeCodec());
+        new ReceptionistBookingService(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST), outcomes,
+                new BookingCancellation(moneyReturn, outcomes), moneyReturn).approve(seeded.provider(), seeded.booking());
+        sweepAt(LONG_AFTER);
+
+        assertThat(statuses(shard)).containsExactly("COMPLETED");
     }
 
     /** The service was off for some days. The bookings do not fit in one batch, and many end on the same day. */
