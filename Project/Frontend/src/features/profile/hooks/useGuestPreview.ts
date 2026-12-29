@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useProfileApi } from '../services/ProfileApiContext';
 import { formatMoney } from '../../../utils/money';
-import { PROVIDER_CATEGORIES, type GuestPreviewStats, type ProviderCategory } from '../types';
+import { PROVIDER_CATEGORIES, type ProviderCategory } from '../types';
 
 /** Profile values the preview reads; null until the profile has loaded. */
 export interface GuestPreviewInput {
@@ -16,6 +16,8 @@ export interface GuestPreviewInput {
   logoUrl: string | null;
 }
 
+export type LoadState = 'loading' | 'ready' | 'error';
+
 export interface GuestPreview {
   title: string;
   meta: string[];
@@ -24,40 +26,51 @@ export interface GuestPreview {
   priceText: string | null;
   photoUrl: string | null;
   logoUrl: string | null;
-  /** Reviews, amenities, price and photo: loading, loaded, or failed to load. */
-  statsState: 'loading' | 'ready' | 'error';
-  /** Same as statsState === 'error'. */
-  statsUnavailable: boolean;
-  /** Loads the stats again after an error ("Try again"). */
+  /** The reviews, and the price, photo and facilities of the rooms. They load apart: one can fail without the other. */
+  reviewsState: LoadState;
+  roomsState: LoadState;
+  /** Loads what failed again ("Try again"). */
   reloadStats: () => void;
 }
 
 // Moved to utils/money; re-exported so existing imports keep working.
 export { formatMoney };
 
-export function useGuestPreview(input: GuestPreviewInput | null): GuestPreview | null {
-  const api = useProfileApi();
-  const [stats, setStats] = useState<GuestPreviewStats | null>(null);
-  const [statsState, setStatsState] = useState<GuestPreview['statsState']>('loading');
+/** Loads one part of the card. */
+function usePart<T>(load: (signal?: AbortSignal) => Promise<T>) {
+  const [data, setData] = useState<T | null>(null);
+  const [state, setState] = useState<LoadState>('loading');
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const ctrl = new AbortController();
-    api
-      .getGuestPreview(ctrl.signal)
-      .then((s) => {
+    load(ctrl.signal)
+      .then((loaded) => {
         if (ctrl.signal.aborted) return;
-        setStats(s);
-        setStatsState('ready');
+        setData(loaded);
+        setState('ready');
       })
-      .catch(() => !ctrl.signal.aborted && setStatsState('error'));
+      .catch(() => !ctrl.signal.aborted && setState('error'));
     return () => ctrl.abort();
-  }, [api, attempt]);
+  }, [load, attempt]);
 
-  const reloadStats = useCallback(() => {
-    setStatsState('loading');
+  const reload = useCallback(() => {
+    setState('loading');
     setAttempt((n) => n + 1);
   }, []);
+
+  return { data, state, reload };
+}
+
+export function useGuestPreview(input: GuestPreviewInput | null): GuestPreview | null {
+  const api = useProfileApi();
+  const { data: reviews, state: reviewsState, reload: reloadReviews } = usePart(api.getGuestPreviewReviews);
+  const { data: rooms, state: roomsState, reload: reloadRooms } = usePart(api.getGuestPreviewRooms);
+
+  const reloadStats = useCallback(() => {
+    if (reviewsState === 'error') reloadReviews();
+    if (roomsState === 'error') reloadRooms();
+  }, [reviewsState, roomsState, reloadReviews, reloadRooms]);
 
   return useMemo(() => {
     if (!input) return null;
@@ -70,18 +83,18 @@ export function useGuestPreview(input: GuestPreviewInput | null): GuestPreview |
       .slice(1)
       .pop();
     const location = [area, input.city].filter(Boolean).join(', ');
-    const reviews = stats ? `${stats.reviewCount} review${stats.reviewCount === 1 ? '' : 's'}` : null;
+    const reviewCount = reviews ? `${reviews.reviewCount} review${reviews.reviewCount === 1 ? '' : 's'}` : null;
     return {
       title: input.displayName,
-      meta: [categoryLabel, location, reviews].filter((s): s is string => Boolean(s)),
-      amenities: stats?.amenities ?? [],
-      rating: stats?.rating ?? null,
-      priceText: stats?.fromPrice ? formatMoney(stats.fromPrice) : null,
-      photoUrl: stats?.photoUrl ?? null,
+      meta: [categoryLabel, location, reviewCount].filter((s): s is string => Boolean(s)),
+      amenities: rooms?.amenities ?? [],
+      rating: reviews?.rating ?? null,
+      priceText: rooms?.fromPrice ? formatMoney(rooms.fromPrice) : null,
+      photoUrl: rooms?.photoUrl ?? null,
       logoUrl: input.logoUrl,
-      statsState,
-      statsUnavailable: statsState === 'error',
+      reviewsState,
+      roomsState,
       reloadStats,
     };
-  }, [input, stats, statsState, reloadStats]);
+  }, [input, reviews, rooms, reviewsState, roomsState, reloadStats]);
 }
