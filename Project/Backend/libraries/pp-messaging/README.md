@@ -31,7 +31,7 @@ Add `pp-messaging` to the service's `pom.xml` (and Flyway, JDBC and the PostgreS
 | Setting (`pp.messaging.*`) | Default | Meaning |
 |---|---|---|
 | `reply-topics` | none | Reply topics this service waits on when it asks (e.g. `rs.cp.customer.response` for CP-04) |
-| `reply-consumer-group` | `rs.pp.<app>.replies.<INSTANCE>`, or `<random>` without `INSTANCE` | One group per running copy, so every copy sees every reply. Never give two running copies the same group or `INSTANCE`, also not on two machines: Kafka then sends each reply to one copy only, and the other copy's requests end as UNKNOWN (#300; the listener logs an ERROR). Leaving `INSTANCE` unset is the safe choice. It must start with `rs.pp.`: the Machine 4 broker lets `pp` read only such groups |
+| `reply-consumer-group` | `rs.pp.<app>.replies.<INSTANCE>`, or `<random>` without `INSTANCE` | One group per running copy, so every copy sees every reply. Never give two running copies the same group or `INSTANCE`, also not on two machines: Kafka then sends each reply to one copy only, and the other copy's requests end as UNKNOWN (#300; the listener logs an ERROR that names this cause and a just-granted topic). Leave `INSTANCE` unset: each copy then gets a random group of its own. It must start with `rs.pp.`: the Machine 4 broker lets `pp` read only such groups |
 | `request-consumer-group` | `rs.pp.<app without -service>` | Instances of a service share requests |
 | `retry.max-resends` / `retry.reply-timeout` | `3` / `5s` | Decision D1: first send plus three resends, 5 s each |
 | `retry.ready-timeout` | `10s` | First request waits this long for the reply listener to be positioned |
@@ -43,7 +43,7 @@ Add `pp-messaging` to the service's `pom.xml` (and Flyway, JDBC and the PostgreS
 
 Broker address and login come from `spring.kafka.*`. For Machine 4 see `pp-messaging-machine4.yml` (the password is an environment variable, never in git). The library never creates topics: the Machine 4 operator does.
 
-If the broker refuses the request or reply listener (a topic or group ACL is missing, or the sign-in fails), the listener logs `Authentication/Authorization Exception, retrying in 10000 ms` and tries again every 10 s. It does not stop, so a topic or ACL that Team 14 creates after the service started is picked up without a restart (#300). Spring's `spring.kafka.listener.auth-exception-retry-interval` does not reach these two listeners, because the library builds them itself.
+If the broker refuses the request or reply listener (a topic or group ACL is missing, or the sign-in fails), the listener logs `Authentication/Authorization Exception, retrying in 10000 ms` and tries again every 10 s. It does not stop, so a topic or ACL that Team 14 creates after the service started is picked up without a restart (#300). After the grant the reply partition can still take **up to 5 minutes** to arrive, because Kafka's client only sees it when it refreshes its topic list (`metadata.max.age.ms`, 5 minutes by default); calls end as UNKNOWN (503) until then. Spring's `spring.kafka.listener.auth-exception-retry-interval` does not reach these two listeners, because the library builds them itself.
 
 ## Ask (request/reply)
 

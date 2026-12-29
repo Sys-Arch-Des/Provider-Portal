@@ -29,7 +29,9 @@ import org.springframework.kafka.listener.MessageListener;
  * published after that are guaranteed to be read, so {@link RequestReplyClient} holds back its first send until then.
  *
  * <p>If the broker refuses the listener (for example the reply topic's ACL is granted after the service started), it
- * tries again every {@link #AUTH_RETRY_INTERVAL} instead of stopping (#300).
+ * tries again every {@link #AUTH_RETRY_INTERVAL} instead of stopping (#300). Once the ACL is granted, the reply
+ * partition can still take up to 5 minutes to arrive: Kafka's client only learns about it when it refreshes its topic
+ * list ({@code metadata.max.age.ms}, 5 minutes by default). Calls end as UNKNOWN until then, but no restart is needed.
  */
 public final class ReplyListener implements SmartLifecycle {
 
@@ -83,9 +85,15 @@ public final class ReplyListener implements SmartLifecycle {
     }
 
     /**
-     * #300: a copy that holds only some of the reply partitions shares its group with another copy (for example two
-     * machines that both set INSTANCE=1). Kafka then sends a reply to whichever copy holds its partition, so replies to
-     * the other copy's requests are lost and its calls end as UNKNOWN. Nothing else shows it, so it is logged loudly.
+     * #300: a copy that holds only some of the reply partitions loses the replies on the others, and its calls end as
+     * UNKNOWN. There are two causes, and from inside the copy they look the same, so the message names both:
+     * <ul>
+     *   <li>another running copy uses the same group (for example two machines that both set INSTANCE=1), so Kafka
+     *       gives each reply partition to one copy only; this lasts until the group is changed;</li>
+     *   <li>the reply topic was only just granted after a refusal, and Kafka's client has not refreshed its topic list
+     *       yet; this ends by itself within {@code metadata.max.age.ms} (5 minutes by default).</li>
+     * </ul>
+     * Nothing else shows either case, so it is logged loudly.
      */
     private static void warnIfShared(Consumer<?, ?> consumer, List<String> replyTopics, String groupId) {
         int total = 0;
@@ -99,8 +107,10 @@ public final class ReplyListener implements SmartLifecycle {
         }
         int held = consumer.assignment().size();
         if (total > 0 && held < total) {
-            log.error("Reply group {} gives this copy {} of {} reply partitions: another copy uses the same group, so "
-                    + "replies to this copy's requests can be lost. Give each copy its own INSTANCE (#300).",
+            log.error("Reply group {} gives this copy {} of {} reply partitions, so replies to this copy's requests "
+                    + "can be lost. Either another running copy uses the same group (leave INSTANCE unset so each copy "
+                    + "gets its own group), or the reply topic was only just granted and Kafka has not refreshed its "
+                    + "topic list yet (this ends by itself within metadata.max.age.ms, 5 minutes by default) (#300).",
                     groupId, held, total);
         }
     }
