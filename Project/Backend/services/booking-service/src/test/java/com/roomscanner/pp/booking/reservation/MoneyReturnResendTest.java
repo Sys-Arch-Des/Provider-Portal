@@ -72,6 +72,24 @@ class MoneyReturnResendTest extends BookingDatabasesTestSupport {
         assertThat(shard.queryForObject("SELECT version FROM booking", Integer.class)).isEqualTo(2); // nothing new for CP-01
     }
 
+    /** PP still has to learn how the release ended, so a cancellation does not stop it from being sent again. */
+    @Test
+    void anOpenReleaseIsSentAgainWithTheSameContentAlsoAfterACancellation() throws Exception {
+        shard.update("UPDATE payment SET status = 'CAPTURED_HELD'");
+        receptionist().approve(seeded.provider(), seeded.booking());
+        lastSentSecondsAgo(61);
+        resend.sweep();
+        receptionist().cancel(seeded.provider(), seeded.booking(), "Closed");
+        lastSentSecondsAgo(121);
+        resend.sweep();
+
+        List<JsonNode> releases = requests().stream()
+                .filter(sent -> sent.at("/payload/operation").asText().equals("RELEASE")).toList();
+        assertThat(releases).extracting(sent -> sent.path("attempt").asInt()).containsExactly(1, 2, 3);
+        assertThat(releases).extracting(sent -> sent.path("payload")).containsOnly(releases.getFirst().path("payload"));
+        assertThat(requests()).hasSize(5); // and the refund, twice
+    }
+
     @ParameterizedTest // the wait after that many sends: 1, 2, 4 ... 32 minutes, then one hour
     @CsvSource({"1, 60", "2, 120", "6, 1920", "7, 3600", "5000, 3600"})
     void theWaitDoublesUpToOneHour(int attempts, int seconds) throws Exception {
@@ -216,9 +234,13 @@ class MoneyReturnResendTest extends BookingDatabasesTestSupport {
 
     private void cancel(String paymentStatus) {
         shard.update("UPDATE payment SET status = ? WHERE booking_id = ?", paymentStatus, seeded.booking());
+        receptionist().cancel(seeded.provider(), seeded.booking(), "Closed");
+    }
+
+    private ReceptionistBookingService receptionist() {
         var outcomes = new BookingOutcomes(DATABASES_UNDER_TEST, new EnvelopeCodec());
-        new ReceptionistBookingService(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST), outcomes,
-                new BookingCancellation(moneyReturn, outcomes)).cancel(seeded.provider(), seeded.booking(), "Closed");
+        return new ReceptionistBookingService(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST), outcomes,
+                new BookingCancellation(moneyReturn, outcomes), moneyReturn);
     }
 
     /** The first request reached Kafka, and that was so long ago. */

@@ -21,6 +21,7 @@ import { useRoom } from '../hooks/useRoom';
 import { useRoomPhotos } from '../hooks/useRoomPhotos';
 import { useUpdateRoom, type RoomField } from '../hooks/useUpdateRoom';
 import { RoomPhotos } from './RoomPhotos';
+import { priceLimitError } from './roomText';
 import '../../../components/common/ui.css';
 import './room-edit.css';
 
@@ -89,7 +90,7 @@ function EditForm({ room, onReload }: { room: RoomView; onReload: () => void }) 
     maxGuests: WHOLE_NUMBER.test(maxGuests) ? undefined : 'Enter at least 1 guest.',
     quantity: WHOLE_NUMBER.test(quantity) ? undefined : 'Enter at least 1 room.',
     pricePerNightMinor: priceMinor !== null
-      ? undefined
+      ? priceLimitError(priceMinor, currency)
       : digits === 0 ? 'Enter a whole amount above 0.' : `Enter an amount above 0, with at most ${digits} decimals.`,
     availableUntil: from && until && until < from ? 'The end date is before the start date.' : undefined,
     description: description.trim().length > MAX_DESCRIPTION ? `Use at most ${MAX_DESCRIPTION} characters.` : undefined,

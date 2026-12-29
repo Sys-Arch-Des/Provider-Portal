@@ -41,6 +41,7 @@ class MoneyReturnKafkaTest extends BookingDatabasesTestSupport {
 
     private final JdbcTemplate shard = DATABASES_UNDER_TEST.shard(SHARD_1);
     private BookingFixture cancelled;
+    private ReceptionistBookingService receptionist;
     private String operation;
 
     @BeforeAll
@@ -75,9 +76,10 @@ class MoneyReturnKafkaTest extends BookingDatabasesTestSupport {
                 SELECT room_id, check_in, branch_id, 3, 1 FROM booking
                 """);
         var outcomes = new BookingOutcomes(DATABASES_UNDER_TEST, new EnvelopeCodec());
-        new ReceptionistBookingService(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST), outcomes,
-                new BookingCancellation(new MoneyReturn(new EnvelopeCodec()), outcomes))
-                .cancel(cancelled.provider(), cancelled.booking(), "Closed");
+        var moneyReturn = new MoneyReturn(new EnvelopeCodec());
+        receptionist = new ReceptionistBookingService(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST), outcomes,
+                new BookingCancellation(moneyReturn, outcomes), moneyReturn);
+        receptionist.cancel(cancelled.provider(), cancelled.booking(), "Closed");
         operation = shard.queryForObject("SELECT operation_id::text FROM payment_operation", String.class);
     }
 
@@ -92,6 +94,23 @@ class MoneyReturnKafkaTest extends BookingDatabasesTestSupport {
                 .isEqualTo("PAYOUT-ITEM-1");
         awaitTheNextMessage();
         assertThat(shard.queryForObject("SELECT version FROM booking", Integer.class)).isEqualTo(3);
+    }
+
+    @Test
+    void theFinalResultSettlesAnEscrowReleaseToo() {
+        shard.update("DELETE FROM payment_operation");
+        shard.update("UPDATE booking SET status = 'PENDING'");
+        shard.update("UPDATE payment SET status = 'CAPTURED_HELD'");
+        receptionist.approve(cancelled.provider(), cancelled.booking());
+        operation = shard.queryForObject("SELECT operation_id::text FROM payment_operation", String.class);
+
+        acknowledge("PENDING", "null");
+        sendResult("SUCCEEDED");
+
+        awaitStatus("SUCCEEDED");
+        assertThat(shard.queryForMap("SELECT status, release_reference FROM payment"))
+                .isEqualTo(Map.of("status", "CAPTURED_HELD", "release_reference", "PAYOUT-ITEM-1"));
+        assertThat(setAside()).isEmpty();
     }
 
     /** After a resend, CP answers with what it has stored, which can be the final status. */
@@ -164,8 +183,7 @@ class MoneyReturnKafkaTest extends BookingDatabasesTestSupport {
     private void sendResult(String status) {
         send(RESULTS, "payment.operation.result", """
                 {"operationId": "%s", "idempotencyKey": "%s", "orderId": "o-%3$s", "bookingId": "%3$s",
-                 "cpPaymentId": "pay-%3$s", "paymentProvider": "PAYPAL", "operation": "RETURN_PAYOUT",
-                 "sourceAccountOwner": "PP_PROVIDER_ACCOUNT", "providerId": "%4$s",
+                 "cpPaymentId": "pay-%3$s", "paymentProvider": "PAYPAL", "providerId": "%4$s",
                  "providerOperationReference": "PAYOUT-ITEM-1", "amount": 12000, "currency": "USD", "status": "%5$s",
                  "failureCode": null, "completedAt": "2026-12-28T10:00:05Z"}
                 """.formatted(operation, key(), cancelled.booking(), cancelled.provider(), status));
@@ -206,7 +224,7 @@ class MoneyReturnKafkaTest extends BookingDatabasesTestSupport {
     }
 
     private String key() {
-        return "pp-booking-" + cancelled.booking() + "-return-v1";
+        return shard.queryForObject("SELECT idempotency_key FROM payment_operation", String.class);
     }
 
     private static void pause(Duration time) {

@@ -29,12 +29,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.convert.DurationStyle;
+import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.cloud.client.DefaultServiceInstance;
 import org.springframework.cloud.client.discovery.simple.reactive.SimpleReactiveDiscoveryProperties;
 import org.springframework.cloud.gateway.config.HttpClientProperties;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -56,7 +59,8 @@ import reactor.netty.http.server.HttpServer;
         "spring.cloud.loadbalancer.cache.enabled=false",
         "pp.gateway.login-circuit.failures=3",
         "pp.gateway.login-circuit.open-for=10s",
-        "pp.gateway.login-circuit.response-timeout=400ms"})
+        "pp.gateway.login-circuit.response-timeout=400ms",
+        "pp.gateway.login-circuit.google-response-timeout=1500ms"})
 class LoginCircuitTest {
 
     private static final String LOGIN = "/api/v1/auth/login";
@@ -326,6 +330,31 @@ class LoginCircuitTest {
     }
 
     @Test
+    void aCopyThatNeverAnswersAGoogleRequestGets503AndKeepsItsCircuitClosed() throws Exception {
+        second.stop();
+        first.hang();
+        for (int i = 0; i < 3; i++) {
+            assertUnavailable(google("POST /session"));
+        }
+        assertThat(first.received).hasSize(3);
+
+        first.answer(200, "{}");
+        assertThat(signIn().getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(first.received).hasSize(1);
+    }
+
+    /** The limit has to be longer than Account Service's own waits, or a slow Google wastes a code that still works. */
+    @Test
+    void theDefaultGoogleLimitIsLongerThanAccountServiceWaits() throws Exception {
+        var settings = new YamlPropertySourceLoader().load("application", new ClassPathResource("application.yml")).getFirst();
+
+        var limit = DurationStyle.detectAndParse(
+                String.valueOf(settings.getProperty("pp.gateway.login-circuit.google-response-timeout")));
+        // Google's token and keys (2 s to connect and 5 s to answer each), then a database (3 s and 3 s)
+        assertThat(limit).isGreaterThan(Duration.ofSeconds(7 + 7 + 6));
+    }
+
+    @Test
     void aRefusedGoogleRequestOpensNoCircuit() {
         first.stop();
         second.stop();
@@ -358,6 +387,24 @@ class LoginCircuitTest {
             }
         }
         assertThat(second.received).hasSize(1);
+    }
+
+    /** The copy may have been waiting for Google when it broke off, so this must not stop password sign-in. */
+    @Test
+    void aBrokenGoogleRequestOpensNoCircuit() throws Exception {
+        first.stop();
+        second.stop(); // every request ends at the first copy
+        try (var breaksOff = new ServerSocket(first.port, 1, InetAddress.getByName("127.0.0.1"))) {
+            for (int i = 0; i < 3; i++) {
+                var received = CompletableFuture.runAsync(() -> answerOnce(breaksOff, ""));
+                assertUnavailable(google("POST /session"));
+                assertThat(received).succeedsWithin(Duration.ofSeconds(5));
+            }
+        }
+        first.start();
+
+        assertThat(signIn().getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(first.received).hasSize(1);
     }
 
     /** A killed container swallows connections, so trying it first would cost each Google request 2 seconds. */
@@ -464,6 +511,26 @@ class LoginCircuitTest {
         }
         assertThat(first.received).isEmpty();
         assertThat(second.received).hasSize(4);
+    }
+
+    @Test
+    void aSessionCheckAlsoTriesACopyWithAnOpenCircuitLast() {
+        first.stop();
+        signInTimes(6); // the first copy fails three times
+        first.start();
+        String session = "{\"accountId\":\"22222222-2222-2222-2222-222222222222\"}";
+        first.answer(200, session);
+        second.answer(200, session);
+        second.addresses.clear();
+        var headers = new HttpHeaders();
+        headers.setBearerAuth("good-token");
+
+        for (int i = 0; i < 4; i++) {
+            assertThat(rest.exchange("/api/v1/providers/me/profile", HttpMethod.GET, new HttpEntity<>(headers),
+                    String.class).getStatusCode()).isEqualTo(HttpStatus.OK);
+        }
+        assertThat(first.received).isEmpty();
+        assertThat(second.addresses).filteredOn("/api/v1/auth/session"::equals).hasSize(4);
     }
 
     private void openBothCircuitsByStopping() {

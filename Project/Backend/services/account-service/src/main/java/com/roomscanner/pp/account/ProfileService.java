@@ -1,6 +1,8 @@
 package com.roomscanner.pp.account;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -40,6 +42,10 @@ final class ProfileService {
     private static final PhoneNumberUtil PHONES = PhoneNumberUtil.getInstance();
     private static final Logger log = LoggerFactory.getLogger(ProfileService.class);
     private static final int RECOVERY_BATCH_SIZE = 50;
+    /** Shorter than the 3 seconds this service waits for an answer, so PostgreSQL ends the wait and not only we do. */
+    private static final Duration REQUEST_LOCK_WAIT = Duration.ofMillis(2_500);
+    /** The recovery job comes back a minute later, so it does not wait for a change that is still open. */
+    private static final Duration RECOVERY_LOCK_WAIT = Duration.ofMillis(100);
 
     private final JdbcTemplate directory;
     private final TransactionTemplate directoryTx;
@@ -47,6 +53,7 @@ final class ProfileService {
     private final Map<String, TransactionTemplate> shardTx;
     private final ObjectMapper json;
     private final AccountMover mover;
+    private String phoneRecoveryCursor;
 
     ProfileService(@Qualifier("directoryDataSource") DataSource directory,
                    @Qualifier("shard1DataSource") DataSource shard1,
@@ -109,8 +116,8 @@ final class ProfileService {
 
         String phone = edit.phone();
         // A Google account's phone is only a contact detail. Claiming it would take the number from a password account.
-        boolean reserved = phone != null && ssoProvider == null
-                && directoryTx.execute(status -> reservePhone(accountId, phone, changeId));
+        OffsetDateTime reservedAt = phone == null || ssoProvider != null ? null
+                : directoryTx.execute(status -> reservePhone(accountId, phone, changeId));
         AccountMover.Move move = null;
         try {
             // A country served by another shard moves the whole account there (M2-28c).
@@ -135,7 +142,7 @@ final class ProfileService {
             throw e;
         } finally {
             // Also after a failure. After a move the account's shard is the new one.
-            if (reserved) settlePhoneOrLeaveForRecovery(accountId, changeId, phone);
+            if (reservedAt != null) settlePhoneOrLeaveForRecovery(accountId, changeId, phone, reservedAt);
         }
     }
 
@@ -151,9 +158,9 @@ final class ProfileService {
         return read(previous.get()[1], ProfileView.class);
     }
 
-    private void settlePhoneOrLeaveForRecovery(UUID accountId, UUID changeId, String phone) {
+    private void settlePhoneOrLeaveForRecovery(UUID accountId, UUID changeId, String phone, OffsetDateTime reservedAt) {
         try {
-            settlePhone(accountId, changeId, phone);
+            settlePhone(accountId, changeId, phone, reservedAt, REQUEST_LOCK_WAIT);
         } catch (DataAccessException | TransactionException | ProfileFailure e) {
             log.warn("Phone change {} is left for the recovery job", changeId);
         }
@@ -167,21 +174,41 @@ final class ProfileService {
      * holds its row lock until then, so {@code FOR SHARE} waits for the final answer: first for the shard, which a
      * move may be changing, then for the account. If that takes too long, the reservation stays for the next run of
      * {@link #recoverPhoneChanges()}.
+     *
+     * <p>The account stays locked until the directory is updated, so no other change can come between the two. This
+     * cannot deadlock: nothing waits for a shard while it holds a lock in the directory.
      */
-    private void settlePhone(UUID accountId, UUID changeId, String phone) {
+    private void settlePhone(UUID accountId, UUID changeId, String phone, OffsetDateTime reservedAt, Duration lockWait) {
         // A subquery and not a join: after waiting for the lock, a join would still compare with the old shard.
-        String destination = directory.query("""
-                SELECT (SELECT s.destination_ref FROM shard s WHERE s.shard_id = p.shard_id) AS destination_ref
-                  FROM account_placement p WHERE p.account_id = ? FOR SHARE
-                """, (rs, row) -> rs.getString("destination_ref"), accountId).stream().findFirst()
-                .orElseThrow(ProfileFailure::notFound);
-        String saved = shard(destination).query("SELECT phone FROM provider_account WHERE account_id = ? FOR SHARE",
-                (rs, row) -> rs.getString("phone"), accountId).stream().findFirst().orElse(null);
-        if (phone.equals(saved)) {
-            directoryTx.executeWithoutResult(status -> finishPhone(accountId, changeId, phone));
-        } else {
-            releasePhone(accountId, changeId, phone);
-        }
+        String destination = directoryTx.execute(status -> {
+            limitLockWait(directory, lockWait);
+            return directory.query("""
+                    SELECT (SELECT s.destination_ref FROM shard s WHERE s.shard_id = p.shard_id) AS destination_ref
+                      FROM account_placement p WHERE p.account_id = ? FOR SHARE
+                    """, (rs, row) -> rs.getString("destination_ref"), accountId).stream().findFirst()
+                    .orElseThrow(ProfileFailure::notFound);
+        });
+        JdbcTemplate shard = shard(destination);
+        shardTx.get(destination).executeWithoutResult(status -> {
+            limitLockWait(shard, lockWait);
+            // Without a row, or behind a fence, a move is taking the account to another shard. Only that shard knows
+            // which number was saved, so nothing is decided here.
+            String saved = shard.query("""
+                    SELECT a.phone FROM provider_account a JOIN shard_account_guard g ON g.account_id = a.account_id
+                     WHERE a.account_id = ? AND g.mode IN ('SERVING', 'STAGED') FOR SHARE OF a, g
+                    """, (rs, row) -> rs.getString("phone"), accountId).stream().findFirst()
+                    .orElseThrow(ProfileFailure::migrating);
+            if (phone.equals(saved)) {
+                directoryTx.executeWithoutResult(finishing -> finishPhone(accountId, changeId, phone));
+            } else {
+                releasePhone(accountId, changeId, phone, reservedAt);
+            }
+        });
+    }
+
+    /** For the current transaction only. */
+    private static void limitLockWait(JdbcTemplate database, Duration wait) {
+        database.queryForObject("SELECT set_config('lock_timeout', ?, true)", String.class, wait.toMillis() + "ms");
     }
 
     private Outcome apply(String destination, UUID accountId, long expectedVersion, UUID idempotencyKey,
@@ -199,7 +226,7 @@ final class ProfileService {
                         rs.getString("phone"), rs.getString("auth_method"), rs.getLong("version"),
                         rs.getString("display_name"), rs.getString("city"), rs.getString("category"),
                         rs.getString("logo")), rs.getString("mode")),
-                accountId).stream().findFirst().orElseThrow(ProfileFailure::notFound);
+                accountId).stream().findFirst().orElseThrow(() -> AccountMover.missing(shard, accountId));
 
         // Checked again under the row lock, for a repeat that raced the first request. A repeat is answered
         // before any other check, so a retry after success never fails on the new version.
@@ -207,11 +234,7 @@ final class ProfileService {
         ProfileView repeat = previousResponse(shard, accountId, idempotencyKey, fingerprint);
         if (repeat != null) return new Saved(repeat);
 
-        switch (locked.mode()) {
-            case "SERVING" -> { }
-            case "FENCED", "STAGED" -> throw ProfileFailure.migrating();
-            default -> throw ProfileFailure.notFound();
-        }
+        if (!"SERVING".equals(locked.mode())) throw ProfileFailure.migrating();
         AccountRow current = locked.account();
         if (current.version() != expectedVersion) throw ProfileFailure.versionConflict();
         if (move != null && !edit.countryOfResidence().equals(current.countryOfResidence())) {
@@ -246,14 +269,17 @@ final class ProfileService {
         return view;
     }
 
-    /** Returns true when this request holds a reservation it must finish or release. */
-    private boolean reservePhone(UUID accountId, String phone, UUID changeId) {
-        int inserted = directory.update("""
+    /**
+     * Returns the time of the reservation this request must finish or release, or null if the account already has the
+     * number. A retry renews the time of the reservation it reuses, so the first request can no longer release it.
+     */
+    private OffsetDateTime reservePhone(UUID accountId, String phone, UUID changeId) {
+        var inserted = directory.query("""
                 INSERT INTO login_directory_entry (identifier_type, identifier_value, account_id, state, change_id)
                 VALUES ('PHONE', ?, ?, 'RESERVED', ?)
-                ON CONFLICT (identifier_type, identifier_value) DO NOTHING
-                """, phone, accountId, changeId);
-        if (inserted == 1) return true;
+                ON CONFLICT (identifier_type, identifier_value) DO NOTHING RETURNING reserved_at
+                """, (rs, row) -> rs.getObject("reserved_at", OffsetDateTime.class), phone, accountId, changeId);
+        if (!inserted.isEmpty()) return inserted.getFirst();
         var holder = directory.query("""
                 SELECT account_id, state, change_id FROM login_directory_entry
                  WHERE identifier_type = 'PHONE' AND identifier_value = ? FOR UPDATE
@@ -261,19 +287,25 @@ final class ProfileService {
                         rs.getObject("change_id", UUID.class)), phone).stream().findFirst()
                 .orElseThrow(ProfileFailure::editInProgress);
         if (!holder.accountId().equals(accountId)) throw ProfileFailure.phoneAlreadyUsed();
-        if ("CURRENT".equals(holder.state())) return false;
-        if (changeId.equals(holder.changeId())) return true;
-        throw ProfileFailure.editInProgress();
+        if ("CURRENT".equals(holder.state())) return null;
+        if (!changeId.equals(holder.changeId())) throw ProfileFailure.editInProgress();
+        return directory.queryForObject("""
+                UPDATE login_directory_entry SET reserved_at = now()
+                 WHERE identifier_type = 'PHONE' AND identifier_value = ? RETURNING reserved_at
+                """, OffsetDateTime.class, phone);
     }
 
-    /** Frees only this number: a request reusing a key shares its change ID with the first request. */
-    private void releasePhone(UUID accountId, UUID changeId, String phone) {
+    /**
+     * Frees only this number: a request reusing a key shares its change ID with the first request. The time must be
+     * the one that was read, so a reservation that a retry has renewed since then stays.
+     */
+    private void releasePhone(UUID accountId, UUID changeId, String phone, OffsetDateTime reservedAt) {
         try {
             directory.update("""
                     DELETE FROM login_directory_entry
                      WHERE identifier_type = 'PHONE' AND identifier_value = ? AND account_id = ? AND change_id = ?
-                       AND state = 'RESERVED'
-                    """, phone, accountId, changeId);
+                       AND state = 'RESERVED' AND reserved_at = ?
+                    """, phone, accountId, changeId, reservedAt);
         } catch (DataAccessException e) {
             log.warn("Phone reservation {} is left for the recovery job", changeId);
         }
@@ -299,27 +331,31 @@ final class ProfileService {
 
     /**
      * Every minute: a phone reservation older than five minutes belongs to a request that stopped. If the shard
-     * saved that number, the switch is finished; otherwise the number is released.
+     * saved that number, the switch is finished; otherwise the number is released. Each run goes on after the last
+     * number of a full batch, so reservations that cannot be settled yet do not block the others.
      */
     @Scheduled(fixedDelay = 60_000, initialDelay = 60_000)
     synchronized void recoverPhoneChanges() {
         List<OpenChange> open;
         try {
             open = directory.query("""
-                    SELECT account_id, change_id, identifier_value FROM login_directory_entry
+                    SELECT account_id, change_id, identifier_value, reserved_at FROM login_directory_entry
                      WHERE identifier_type = 'PHONE' AND state = 'RESERVED' AND change_id IS NOT NULL
                        AND reserved_at <= now() - interval '5 minutes'
-                     ORDER BY reserved_at LIMIT ?
+                       AND (CAST(? AS text) IS NULL OR identifier_value > ?)
+                     ORDER BY identifier_value LIMIT ?
                     """, (rs, row) -> new OpenChange(rs.getObject("account_id", UUID.class),
-                            rs.getObject("change_id", UUID.class), rs.getString("identifier_value")),
-                    RECOVERY_BATCH_SIZE);
+                            rs.getObject("change_id", UUID.class), rs.getString("identifier_value"),
+                            rs.getObject("reserved_at", OffsetDateTime.class)),
+                    phoneRecoveryCursor, phoneRecoveryCursor, RECOVERY_BATCH_SIZE);
         } catch (DataAccessException e) {
             log.warn("Phone change recovery could not read the directory");
             return;
         }
+        phoneRecoveryCursor = open.size() == RECOVERY_BATCH_SIZE ? open.getLast().phone() : null;
         for (OpenChange change : open) {
             try {
-                settlePhone(change.accountId(), change.changeId(), change.phone());
+                settlePhone(change.accountId(), change.changeId(), change.phone(), change.reservedAt(), RECOVERY_LOCK_WAIT);
             } catch (DataAccessException | TransactionException | ProfileFailure e) {
                 log.warn("Phone change {} is still pending", change.changeId());
             }
@@ -442,7 +478,7 @@ final class ProfileService {
     /** The account is fenced for a move; the edit is applied on the destination. */
     private record Fenced(AccountRow current, AccountMover.Snapshot snapshot) implements Outcome {}
     private record PhoneHolder(UUID accountId, String state, UUID changeId) {}
-    private record OpenChange(UUID accountId, UUID changeId, String phone) {}
+    private record OpenChange(UUID accountId, UUID changeId, String phone, OffsetDateTime reservedAt) {}
 
     /** GET /api/v1/providers/me/profile. city, category and logo are null until the provider sets them. */
     record ProfileView(UUID accountId, long version, String authType, String ssoProvider, String email,

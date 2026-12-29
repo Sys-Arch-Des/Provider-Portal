@@ -1,6 +1,7 @@
 package com.roomscanner.pp.booking.reservation;
 
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -18,29 +19,37 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 class ReceptionistBookingService implements ReceptionistBookingApi {
 
+    private static final String ESCROW = "CAPTURED_HELD"; // CP holds the money until the approval
+
     private record Current(UUID providerId, String status, String paymentStatus) {}
 
     private final BookingDatabases databases;
     private final ShardRouter router;
     private final BookingOutcomes outcomes;
     private final BookingCancellation cancellation;
+    private final MoneyReturn moneyReturn;
 
     ReceptionistBookingService(BookingDatabases databases, ShardRouter router, BookingOutcomes outcomes,
-            BookingCancellation cancellation) {
+            BookingCancellation cancellation, MoneyReturn moneyReturn) {
         this.databases = databases;
         this.router = router;
         this.outcomes = outcomes;
         this.cancellation = cancellation;
+        this.moneyReturn = moneyReturn;
     }
 
-    /** The booking, its history and the message to CP change together or not at all. */
+    /** The booking, its history and the messages to CP change together or not at all. */
     @Override
     public BookingChange approve(UUID providerId, UUID bookingId) {
         ShardId id = shardOf(bookingId);
         JdbcTemplate shard = databases.shard(id);
         return inTransaction(shard, () -> {
-            requireApprovable(lockOwn(shard, bookingId, providerId));
+            Current booking = lockOwn(shard, bookingId, providerId);
+            requireApprovable(booking);
             BookingChange approved = saveApproval(shard, bookingId);
+            if (booking.paymentStatus().equals(ESCROW)) {
+                moneyReturn.release(shard, bookingId);
+            }
             outcomes.enqueue(id, bookingId);
             return approved;
         });
@@ -96,9 +105,7 @@ class ReceptionistBookingService implements ReceptionistBookingApi {
         if (!booking.status().equals("PENDING")) {
             throw BookingRefused.notPending(booking.status());
         }
-        // Escrow money is still held by CP (CAPTURED_HELD). Approving must then also ask for its RELEASE (PP-09),
-        // which does not exist yet.
-        if (!booking.paymentStatus().equals("SUCCEEDED")) {
+        if (!Set.of("SUCCEEDED", ESCROW).contains(booking.paymentStatus())) {
             throw BookingRefused.paymentNotReceived(booking.paymentStatus());
         }
     }

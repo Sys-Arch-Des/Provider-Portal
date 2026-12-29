@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
@@ -122,9 +123,59 @@ class ApproveBookingTest extends BookingDatabasesTestSupport {
         assertUnchanged(status);
     }
 
+    /** The payload of contract §4.9: everything the customer paid, in the currency they paid in. */
     @Test
-    void anEscrowBookingIsRefusedWhileItsMoneyIsHeld() throws Exception {
+    void approvingAnEscrowBookingAsksCpToReleaseTheMoney() throws Exception {
+        shard.update("UPDATE payment SET status = 'CAPTURED_HELD', gateway_amount = 11000, gateway_currency = 'EUR'");
+
+        assertThat(approve(http, seeded.provider(), seeded.booking()).status()).isEqualTo(200);
+
+        Map<String, Object> stored = shard.queryForMap("SELECT * FROM payment_operation");
+        String id = stored.get("operation_id").toString();
+        JsonNode request = message("rs.cp.payment.command.request");
+        assertThat(request.path("payload")).isEqualTo(JSON.readTree("""
+                {"operationId": "%1$s", "idempotencyKey": "pp-booking-%2$s-release-v1", "orderId": "o-%2$s",
+                 "bookingId": "%2$s", "cpPaymentId": "pay-%2$s", "paymentProvider": "PAYPAL", "operation": "RELEASE",
+                 "sourceAccountOwner": null, "providerId": "%3$s", "originalCaptureReference": "cap-%2$s",
+                 "amount": {"amount": 11000, "currency": "EUR"}, "reasonCode": "PROVIDER_APPROVED"}
+                """.formatted(id, seeded.booking(), seeded.provider())));
+        assertThat(request.path("correlationId").asText()).isEqualTo(id);
+        assertThat(stored).containsEntry("type", "RELEASE").containsEntry("status", "PENDING")
+                .containsEntry("idempotency_key", "pp-booking-" + seeded.booking() + "-release-v1")
+                .containsEntry("amount", 11000L).containsEntry("currency", "EUR")
+                .containsEntry("reason_code", "PROVIDER_APPROVED").containsEntry("attempts", 1);
+        // Asking changes nothing about the payment (contract §4.11, R14).
+        JsonNode event = message("rs.pp.booking.outcome");
+        assertThat(event.at("/payload/status").asText()).isEqualTo("APPROVED");
+        assertThat(event.at("/payload/payment/status").asText()).isEqualTo("CAPTURED_HELD");
+        assertThat(event.at("/payload/payment/releaseReference").isNull()).isTrue();
+    }
+
+    @Test
+    void aFreeEscrowBookingIsApprovedWithoutARelease() throws Exception {
+        shard.update("UPDATE payment SET status = 'CAPTURED_HELD', base_amount = 0, gateway_amount = 0");
+        approve(http, seeded.provider(), seeded.booking());
+        assertThat(count("payment_operation")).isZero();
+        assertApprovedOnce();
+    }
+
+    /** Better no approval than one where the provider never gets the money. */
+    @Test
+    void ifTheReleaseCannotBeStoredTheEscrowBookingStaysPending() throws Exception {
         shard.update("UPDATE payment SET status = 'CAPTURED_HELD'");
+        shard.execute("ALTER TABLE payment_operation ADD CONSTRAINT no_rows CHECK (false)");
+        try {
+            assertThat(approve(http, seeded.provider(), seeded.booking()).status()).isEqualTo(503);
+        } finally {
+            shard.execute("ALTER TABLE payment_operation DROP CONSTRAINT no_rows");
+        }
+        assertUnchanged("PENDING");
+        assertThat(approve(http, seeded.provider(), seeded.booking()).status()).isEqualTo(200);
+    }
+
+    @Test
+    void aBookingWhosePaymentIsUnclearIsRefused() throws Exception {
+        shard.update("UPDATE payment SET status = 'UNKNOWN_REQUIRES_RECONCILIATION'");
         Answer answer = approve(http, seeded.provider(), seeded.booking());
         assertThat(answer.status()).isEqualTo(409);
         assertThat(answer.error()).isEqualTo("PAYMENT_NOT_RECEIVED");
@@ -178,7 +229,7 @@ class ApproveBookingTest extends BookingDatabasesTestSupport {
         try (var pool = Executors.newSingleThreadExecutor()) {
             var waiting = tx.execute(status -> {
                 shard.queryForList("SELECT 1 FROM booking FOR UPDATE");
-                shard.update("UPDATE payment SET status = 'CAPTURED_HELD'");
+                shard.update("UPDATE payment SET status = 'UNKNOWN_REQUIRES_RECONCILIATION'");
                 var approval = pool.submit(() -> approve(http, seeded.provider(), seeded.booking()));
                 Awaitility.await().atMost(Duration.ofSeconds(1)).pollInterval(Duration.ofMillis(10)).until(() ->
                         DATABASES_UNDER_TEST.shard(SHARD_2).queryForObject(
@@ -192,8 +243,9 @@ class ApproveBookingTest extends BookingDatabasesTestSupport {
 
     private static MockMvc instance() {
         var outcomes = new BookingOutcomes(DATABASES_UNDER_TEST, new EnvelopeCodec());
+        var moneyReturn = new MoneyReturn(new EnvelopeCodec());
         return instance(new ReceptionistBookingService(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST),
-                outcomes, new BookingCancellation(new MoneyReturn(new EnvelopeCodec()), outcomes)));
+                outcomes, new BookingCancellation(moneyReturn, outcomes), moneyReturn));
     }
 
     private static MockMvc instance(ReceptionistBookingApi service) {
@@ -215,7 +267,8 @@ class ApproveBookingTest extends BookingDatabasesTestSupport {
     private void assertApprovedOnce() {
         assertThat(shard.queryForObject("SELECT version FROM booking", Integer.class)).isEqualTo(2);
         assertThat(count("booking_status_history")).isEqualTo(2);
-        assertThat(count("outbox_event")).isOne();
+        assertThat(count("outbox_event")).isOne(); // CP-01 only: with pay-now, no money moves
+        assertThat(count("payment_operation")).isZero();
     }
 
     private void assertUnchanged(String status) {
@@ -223,6 +276,12 @@ class ApproveBookingTest extends BookingDatabasesTestSupport {
                 .containsEntry("status", status).containsEntry("version", 1);
         assertThat(count("booking_status_history")).isOne();
         assertThat(count("outbox_event")).isZero();
+        assertThat(count("payment_operation")).isZero();
+    }
+
+    /** The only message for this topic. */
+    private JsonNode message(String topic) throws Exception {
+        return JSON.readTree(shard.queryForObject("SELECT payload::text FROM outbox_event WHERE topic = ?", String.class, topic));
     }
 
     private int count(String table) {

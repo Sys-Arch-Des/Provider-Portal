@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -167,8 +166,9 @@ class CustomerCancellationTest extends BookingDatabasesTestSupport {
     void theCustomerAndTheReceptionistAtTheSameTimeCancelOnce() throws Exception {
         var codec = new EnvelopeCodec();
         var outcomes = new BookingOutcomes(DATABASES_UNDER_TEST, codec);
+        var moneyReturn = new MoneyReturn(codec);
         var receptionist = new ReceptionistBookingService(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST),
-                outcomes, new BookingCancellation(new MoneyReturn(codec), outcomes));
+                outcomes, new BookingCancellation(moneyReturn, outcomes), moneyReturn);
         List<String> results = together(() -> send(request()).at("/data/bookingStatus").asText(), () -> {
             try {
                 return receptionist.cancel(seeded.provider(), seeded.booking(), "Closed").bookingStatus();
