@@ -89,6 +89,29 @@ describe('createHttpRoomService', () => {
     ]);
   });
 
+  it('reads the next nights from Booking Service', async () => {
+    const free = { booked: 0, newRequests: 0 };
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      from: '2027-01-10',
+      rooms: [{ roomId: 'r-1', nights: [{ booked: 2, newRequests: 1 }, { booked: 0, newRequests: 1 }, free] }],
+    }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const occupancy = await createHttpRoomService(new HttpClient({ baseUrl: '' })).getOccupancy('b 1');
+
+    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('/api/v1/bookings/nights?branchId=b%201');
+    expect(occupancy).toEqual({
+      from: '2027-01-10',
+      nightsByRoom: { 'r-1': ['BOOKED', 'NEW_REQUEST', 'FREE'] },
+      tonightByRoom: { 'r-1': { booked: 2, newRequests: 1 } },
+    });
+  });
+
+  it('has no nights for a branch that Booking Service does not know', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"from":null,"rooms":[]}', { status: 200 })));
+    expect(await createHttpRoomService(new HttpClient({ baseUrl: '' })).getOccupancy('b-1')).toBeNull();
+  });
+
   it('uploads a photo as multipart and removes one with DELETE', async () => {
     const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
