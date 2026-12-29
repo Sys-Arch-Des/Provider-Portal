@@ -3,11 +3,12 @@ package com.roomscanner.pp.account;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -15,6 +16,8 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+
+import javax.sql.DataSource;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.roomscanner.pp.account.AccountFixtures.Account;
@@ -38,6 +41,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
@@ -62,6 +66,8 @@ class SessionFlowTest {
     @Autowired TestRestTemplate rest;
     @Autowired AccountFixtures accounts;
     @Autowired MutableClock clock;
+    @Autowired SessionCleanup cleanup;
+    @Autowired AccountShardDataSources shardSources;
 
     @TestConfiguration
     static class FakeTime {
@@ -270,6 +276,18 @@ class SessionFlowTest {
     }
 
     @Test
+    void aReplacedAccessTokenIsRefusedWhenItsRedisMarkerIsLost() throws Exception {
+        Tokens first = signIn(accounts.activeAccount(1));
+        Tokens second = tokens(refresh(first.refresh()));
+        Tokens third = tokens(refresh(second.refresh()));
+        redis("FLUSHALL");
+
+        assertInvalidSession(session(first.access()));
+        assertInvalidSession(session(second.access()));
+        assertThat(session(third.access()).getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
     void revocationMarkerAloneRejectsAnAccessToken() throws Exception {
         Account account = accounts.activeAccount(1);
         Tokens tokens = signIn(account);
@@ -294,6 +312,25 @@ class SessionFlowTest {
         assertInvalidSession(refresh(leaving.refresh()));
         assertThat(logout(leaving.refresh()).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
         assertThat(refresh(refreshing.refresh()).getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    /** Not 503: a missing session is final, so the web app must ask for a new sign-in and not try again. */
+    @Test
+    void aSessionThatIsNoLongerStoredIsRefused() {
+        Account account = accounts.activeAccount(1);
+        Tokens tokens = signIn(account);
+        account.shard().update("DELETE FROM app_session WHERE account_id = ?", account.id());
+
+        assertInvalidSession(session(tokens.access()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Bearer", "bearer", "BEARER"})
+    void theBearerSchemeIsAcceptedInAnyCase(String scheme) {
+        String token = signIn(accounts.activeAccount(1)).access();
+
+        assertThat(sessionWith(scheme + " " + token).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertInvalidSession(sessionWith(scheme + token));
     }
 
     @Test
@@ -365,11 +402,12 @@ class SessionFlowTest {
     }
 
     @Test
-    void sessionOfAnAccountBeingMovedIsTemporarilyUnavailable() {
+    void anAccountBeingMovedKeepsItsSessionButCannotChangeIt() {
         Account account = accounts.activeAccount(1);
         Tokens tokens = signIn(account);
         account.shard().update("UPDATE shard_account_guard SET mode = 'FENCED' WHERE account_id = ?", account.id());
-        assertUnavailable(session(tokens.access()));
+        assertThat(session(tokens.access()).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertUnavailable(logout(tokens.refresh()));
         assertUnavailable(refresh(tokens.refresh()));
         account.shard().update("UPDATE shard_account_guard SET mode = 'SERVING' WHERE account_id = ?", account.id());
         assertThat(refresh(tokens.refresh()).getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -385,6 +423,87 @@ class SessionFlowTest {
         assertThat(logout(tokens.refresh()).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         accounts.recordShard(account, 2);
         assertThat(refresh(tokens.refresh()).getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
+    void oldSessionsAndFailuresAreDeletedOnBothShardsAfterThirtyDays() {
+        var old = List.of(accounts.activeAccount(1), accounts.activeAccount(2));
+        for (Account account : old) {
+            signIn(account);
+            logout(signIn(account).refresh());
+            login(account.email(), "Wrong7!");
+        }
+
+        clock.advance(Duration.ofDays(30).minusMinutes(1));
+        cleanup.deleteOldRows();
+        for (Account account : old) assertThat(failures(account)).isEqualTo(1);
+        clock.advance(Duration.ofMinutes(2));
+        cleanup.deleteOldRows();
+        for (Account account : old) assertThat(failures(account)).isZero();
+
+        // A session's 30 days start at its refresh deadline, seven days after sign-in.
+        signIn(old.getFirst());
+        clock.advance(Duration.ofDays(7).minusMinutes(2));
+        cleanup.deleteOldRows();
+        assertThat(sessions(old.getFirst())).isEqualTo(3);
+        assertThat(sessions(old.getLast())).isEqualTo(2);
+        clock.advance(Duration.ofMinutes(2));
+        cleanup.deleteOldRows();
+        assertThat(sessions(old.getFirst())).isEqualTo(1); // the new one
+        assertThat(sessions(old.getLast())).isZero();
+    }
+
+    @Test
+    void oneCleanupDeletesMoreThanOneBatch() {
+        Account account = accounts.activeAccount(1);
+        account.shard().update("""
+                INSERT INTO failed_login (failure_id, account_id, failed_at)
+                SELECT gen_random_uuid(), ?, ? FROM generate_series(1, ?)
+                """, account.id(), Timestamp.from(clock.instant().minus(Duration.ofDays(31))), SessionCleanup.BATCH + 1);
+
+        cleanup.deleteOldRows();
+
+        assertThat(failures(account)).isZero();
+    }
+
+    @Test
+    void aShardThatIsDownDoesNotStopTheCleanupOfTheOther() {
+        Account account = accounts.activeAccount(2);
+        account.shard().update("INSERT INTO failed_login (failure_id, account_id, failed_at) VALUES (?, ?, ?)",
+                UUID.randomUUID(), account.id(), Timestamp.from(clock.instant().minus(Duration.ofDays(31))));
+        var stores = new LinkedHashMap<String, DataSource>();
+        stores.put("shard-1", new DriverManagerDataSource("jdbc:postgresql://127.0.0.1:1/down"));
+        stores.put("shard-2", shardSources.byDestination().get("shard-2"));
+
+        new SessionCleanup(new AccountShardDataSources(stores), clock).deleteOldRows();
+
+        assertThat(failures(account)).isZero();
+    }
+
+    /** Another copy of the service may be deleting the same rows. */
+    @Test
+    void theCleanupSkipsRowsThatSomeoneElseHolds() throws Exception {
+        Account account = accounts.activeAccount(1);
+        for (int i = 0; i < 3; i++) login(account.email(), "Wrong7!");
+        clock.advance(Duration.ofDays(31));
+        try (var other = account.shard().getDataSource().getConnection()) {
+            other.setAutoCommit(false);
+            try (var lock = other.prepareStatement("SELECT 1 FROM failed_login WHERE account_id = ? LIMIT 1 FOR UPDATE")) {
+                lock.setObject(1, account.id());
+                lock.executeQuery().close();
+            }
+            cleanup.deleteOldRows();
+            assertThat(failures(account)).isEqualTo(1);
+            other.rollback();
+        }
+    }
+
+    private static long sessions(Account account) {
+        return count(account, "SELECT count(*) FROM app_session WHERE account_id = ?");
+    }
+
+    private static long failures(Account account) {
+        return count(account, "SELECT count(*) FROM failed_login WHERE account_id = ?");
     }
 
     private static void whileRedisIsPaused(Runnable checks) {
@@ -422,8 +541,12 @@ class SessionFlowTest {
     }
 
     private ResponseEntity<JsonNode> session(String accessToken) {
+        return sessionWith("Bearer " + accessToken);
+    }
+
+    private ResponseEntity<JsonNode> sessionWith(String authorization) {
         var headers = new HttpHeaders();
-        headers.setBearerAuth(accessToken);
+        headers.set(HttpHeaders.AUTHORIZATION, authorization);
         return rest.exchange("/api/v1/auth/session", HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
     }
 

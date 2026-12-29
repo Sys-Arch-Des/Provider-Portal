@@ -14,12 +14,13 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.springframework.stereotype.Service;
 
 /**
  * Adds and removes room images (PP-ROOM-S05). The files go to object storage first and the rows after, in one
- * shard transaction with the room's new version and its room.upserted event. If that transaction fails the
- * files are deleted again; a removed image's files are deleted after its row is gone.
+ * shard transaction with the room's new version and its room.upserted event. If that transaction fails before its
+ * commit the files are deleted again; a removed image's files are deleted after its row is gone.
  */
 @Service
 public class RoomImageService {
@@ -70,6 +71,7 @@ public class RoomImageService {
         UUID imageId = UUID.randomUUID();
         String key = "rooms/" + roomId + "/" + imageId + ".webp";
         String thumbKey = RoomImage.thumbKey(key);
+        var committing = new AtomicBoolean();
         storage.put(key, processed.image().bytes(), WEBP);
         try {
             storage.put(thumbKey, processed.thumb().bytes(), WEBP);
@@ -82,11 +84,16 @@ public class RoomImageService {
                 images.saveAndFlush(new RoomImage(imageId, roomId, key, storage.publicUrl(key),
                         storage.publicUrl(thumbKey), count, processed.image().width(), processed.image().height(),
                         processed.image().bytes().length, now));
-                return changed(roomId, now);
+                RoomView view = changed(roomId, now);
+                committing.set(true);
+                return view;
             });
         } catch (RuntimeException e) {
-            storage.delete(key);
-            storage.delete(thumbKey);
+            // A commit that got no answer may still have saved the row. An unused file does no harm, a missing one does.
+            if (!committing.get()) {
+                storage.delete(key);
+                storage.delete(thumbKey);
+            }
             throw e;
         }
     }

@@ -8,12 +8,16 @@ import com.roomscanner.pp.booking.shard.BookingDatabases;
 import com.roomscanner.pp.booking.shard.ShardId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.event.Level;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Stores what became of a money return (CP-05, contract §4.9). The booking stays cancelled, whatever the result is. */
+/**
+ * Stores what became of a money return or an escrow release (CP-05, contract §4.9). The booking stays cancelled or
+ * approved, whatever the result is.
+ */
 @Component
 class MoneyReturnResults {
 
@@ -21,7 +25,7 @@ class MoneyReturnResults {
     private static final Set<String> FINAL = Set.of("SUCCEEDED", "FAILED", "UNSUPPORTED");
 
     /**
-     * @param providerOperationReference PayPal's ID of the return, null if CP never asked PayPal
+     * @param providerOperationReference PayPal's ID of the return or release, null if CP never asked PayPal
      * @param failureCode                null if it succeeded
      */
     record Result(UUID operationId, String idempotencyKey, String status, String providerOperationReference,
@@ -43,7 +47,7 @@ class MoneyReturnResults {
      */
     void apply(Result result) {
         if (!FINAL.contains(result.status())) {
-            return; // CP is still working on it: the return stays pending
+            return; // CP is still working on it: the operation stays pending
         }
         // A result does not always name the booking, so the operation is looked up on every shard.
         for (ShardId id : databases.shardIds()) {
@@ -85,8 +89,10 @@ class MoneyReturnResults {
                 WHERE operation_id = ?
                 """, result.status(), result.providerOperationReference(), result.failureCode(), result.operationId());
         if (!result.status().equals("SUCCEEDED")) {
-            log.warn("Money return {} ended as {} ({}): the customer did not get the money", result.operationId(),
-                    result.status(), result.failureCode());
+            // Nothing asks again after a final answer. Only a release that a refund replaced needs no action.
+            log.atLevel("RELEASE_SUPERSEDED_BY_REFUND".equals(result.failureCode()) ? Level.INFO : Level.ERROR)
+                    .log("{} {} of booking {} ended as {} ({}): the money was not moved", operation.type(),
+                            result.operationId(), booking, result.status(), result.failureCode());
         }
         updatePayment(shard, booking, operation.type(), result);
         Integer version = shard.queryForObject("""
@@ -110,7 +116,14 @@ class MoneyReturnResults {
             case "REFUND" -> shard.update("""
                     UPDATE payment SET status = ?, refund_reference = ?, updated_at = now() WHERE booking_id = ?
                     """, result.status().equals("SUCCEEDED") ? "REFUNDED" : "REFUND_FAILED", reference, booking);
-            default -> throw new IllegalStateException("Not a money return: " + type);
+            // A filled release_reference means that the money was released, and the status stays (contract §4.11).
+            case "RELEASE" -> {
+                if (result.status().equals("SUCCEEDED")) {
+                    shard.update("UPDATE payment SET release_reference = ?, updated_at = now() WHERE booking_id = ?",
+                            reference, booking);
+                }
+            }
+            default -> throw new IllegalStateException("PP never asks for a " + type);
         }
     }
 }

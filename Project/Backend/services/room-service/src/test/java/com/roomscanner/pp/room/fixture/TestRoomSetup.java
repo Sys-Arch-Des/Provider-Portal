@@ -170,6 +170,11 @@ public final class TestRoomSetup {
             throw new SetupException(2, "Set " + TOKEN_ENV + " to a test provider's access token (Gateway), "
                     + "or pass --provider (a dev Gateway or the Room Service itself)");
         }
+        // Java's HTTP client repeats a header value it refuses in its error, which would print the token.
+        if (!token.chars().allMatch(c -> c > ' ' && c <= '~')) {
+            throw new SetupException(2, TOKEN_ENV + " has a line break, a space or another character that an access"
+                    + " token never has. Copy the token again, on one line");
+        }
         return new Options(baseUrl, token.isEmpty() ? null : token, provider, Set.copyOf(allowed), arrival, out, dryRun);
     }
 

@@ -123,12 +123,15 @@ class ProfileMoveRegressionTest {
         // Test data only: the provider can't set these through PATCH, and the move must keep the whole record.
         account.shard().update("""
                 UPDATE provider_account SET display_name = 'Fixture Lodge by the Sea',
+                    city = 'Da Nang', category = 'HOTEL',
                     logo = '{"url": "https://cdn.example.test/logo.webp", "width": 256, "height": 256, "sizeBytes": 4096}'
                 WHERE account_id = ?""", account.id());
         UUID provider = providerOf(signIn(account.email()));
         JsonNode before = profile(provider).getBody();
         assertThat(before.path("countryOfResidence").asText()).isEqualTo("VN");
         assertThat(before.path("displayName").asText()).isEqualTo("Fixture Lodge by the Sea");
+        assertThat(before.path("city").asText()).isEqualTo("Da Nang");
+        assertThat(before.path("category").asText()).isEqualTo("HOTEL");
         assertThat(before.at("/logo/url").asText()).isEqualTo("https://cdn.example.test/logo.webp");
 
         var moved = edit(provider, 1, UUID.randomUUID(), Map.of("countryOfResidence", move.country));

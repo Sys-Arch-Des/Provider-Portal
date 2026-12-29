@@ -121,6 +121,7 @@ class RoomUpdateApiTest extends RoomServiceTestSupport {
             "quantity, 0",
             "quantity, 99999999999",
             "pricePerNightMinor, 0",
+            "pricePerNightMinor, 10000000001",
             "roomType, PENTHOUSE",
             "availableFrom, tomorrow",
             "availableUntil, 2027-01-01",

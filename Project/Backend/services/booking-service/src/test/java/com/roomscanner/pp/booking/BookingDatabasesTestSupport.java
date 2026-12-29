@@ -13,6 +13,7 @@ import com.roomscanner.pp.booking.shard.BookingDatabases;
 import com.roomscanner.pp.booking.shard.ShardId;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -119,7 +120,17 @@ public abstract class BookingDatabasesTestSupport {
         return new Connection(url, POSTGRES.getUsername(), POSTGRES.getPassword());
     }
 
+    /** A service that is still running may lock the same tables in another order, so a deadlock is tried again. */
     private static void truncate(JdbcTemplate database, String tables) {
-        database.execute("TRUNCATE " + tables + " CASCADE");
+        for (int attempt = 1; ; attempt++) {
+            try {
+                database.execute("TRUNCATE " + tables + " CASCADE");
+                return;
+            } catch (PessimisticLockingFailureException deadlock) {
+                if (attempt == 5) {
+                    throw deadlock;
+                }
+            }
+        }
     }
 }

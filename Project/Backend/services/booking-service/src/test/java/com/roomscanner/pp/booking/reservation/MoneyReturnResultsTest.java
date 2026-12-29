@@ -92,6 +92,57 @@ class MoneyReturnResultsTest extends BookingDatabasesTestSupport {
         assertThat(snapshot.at("/payment/returnPayoutStatus").asText()).isEqualTo("NOT_REQUIRED");
     }
 
+    /** A filled releaseReference means that the provider got the money, so a failed release leaves it empty. */
+    @ParameterizedTest
+    @CsvSource({"SUCCEEDED, payout-1, , payout-1", "FAILED, payout-1, RECEIVER_UNREGISTERED, ",
+            "UNSUPPORTED, , PROVIDER_ACCOUNT_NOT_REGISTERED, "})
+    void aReleaseResultKeepsTheBookingApprovedAndTheMoneyRefundable(String status, String reference, String failure,
+            String released) throws Exception {
+        UUID operation = approveEscrow();
+
+        results.apply(releaseResult(operation, status, reference, failure));
+        results.apply(releaseResult(operation, status, reference, failure));
+
+        assertThat(shard.queryForMap("SELECT status, gateway_reference, failure_code FROM payment_operation"))
+                .containsEntry("status", status).containsEntry("gateway_reference", reference)
+                .containsEntry("failure_code", failure);
+        assertThat(shard.queryForMap("SELECT status, release_reference, refund_reference FROM payment"))
+                .containsEntry("status", "CAPTURED_HELD").containsEntry("release_reference", released)
+                .containsEntry("refund_reference", null);
+        JsonNode snapshot = snapshot(3);
+        assertThat(snapshot.path("status").asText()).isEqualTo("APPROVED");
+        assertThat(snapshot.at("/payment/status").asText()).isEqualTo("CAPTURED_HELD");
+        assertThat(snapshot.at("/payment/releaseReference").textValue()).isEqualTo(released);
+        assertChangedOnce();
+
+        receptionist().cancel(seeded.provider(), seeded.booking(), "Closed", "APPROVED");
+        assertThat(shard.queryForList("SELECT type FROM payment_operation WHERE status = 'PENDING'", String.class))
+                .containsExactly("REFUND");
+    }
+
+    /** The booking was cancelled before CP answered. The refund and the release keep separate references (§4.11). */
+    @ParameterizedTest
+    @CsvSource({"FAILED, , RELEASE_SUPERSEDED_BY_REFUND, ", "SUCCEEDED, payout-1, , payout-1"})
+    void aReleaseResultAfterACancellationChangesOnlyTheRelease(String status, String reference, String failure,
+            String released) throws Exception {
+        UUID release = approveEscrow();
+        receptionist().cancel(seeded.provider(), seeded.booking(), "Closed", "APPROVED");
+        UUID refund = shard.queryForObject("SELECT operation_id FROM payment_operation WHERE type = 'REFUND'", UUID.class);
+
+        results.apply(releaseResult(release, status, reference, failure));
+
+        assertThat(shard.queryForMap("SELECT status, release_reference FROM payment"))
+                .containsEntry("status", "REFUND_PENDING").containsEntry("release_reference", released);
+        assertThat(snapshot(4).path("status").asText()).isEqualTo("CANCELLED_BY_PROVIDER");
+
+        results.apply(result(refund, "SUCCEEDED", "refund-1", null));
+
+        assertThat(shard.queryForMap("SELECT status, release_reference, refund_reference FROM payment"))
+                .containsEntry("status", "REFUNDED").containsEntry("release_reference", released)
+                .containsEntry("refund_reference", "refund-1");
+        assertVersionAndMessages(5);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"PENDING", "UNKNOWN_REQUIRES_RECONCILIATION", "SOMETHING_NEW"})
     void anAnswerThatIsNotFinalKeepsTheReturnPending(String status) {
@@ -164,10 +215,25 @@ class MoneyReturnResultsTest extends BookingDatabasesTestSupport {
     /** Pays the booking in this way, cancels it, and gives the operation that CP must answer. */
     private UUID cancel(String paymentStatus) {
         shard.update("UPDATE payment SET status = ?", paymentStatus);
-        var cancellation = new BookingCancellation(new MoneyReturn(new EnvelopeCodec()), outcomes);
-        new ReceptionistBookingService(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST), outcomes, cancellation)
-                .cancel(seeded.provider(), seeded.booking(), "Closed", "PENDING");
+        receptionist().cancel(seeded.provider(), seeded.booking(), "Closed", "PENDING");
         return shard.queryForObject("SELECT operation_id FROM payment_operation", UUID.class);
+    }
+
+    /** Approves the booking while CP holds its money, and gives the release that CP must answer. */
+    private UUID approveEscrow() {
+        shard.update("UPDATE payment SET status = 'CAPTURED_HELD'");
+        receptionist().approve(seeded.provider(), seeded.booking());
+        return shard.queryForObject("SELECT operation_id FROM payment_operation", UUID.class);
+    }
+
+    private ReceptionistBookingService receptionist() {
+        var moneyReturn = new MoneyReturn(new EnvelopeCodec());
+        return new ReceptionistBookingService(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST), outcomes,
+                new BookingCancellation(moneyReturn, outcomes), moneyReturn);
+    }
+
+    private Result releaseResult(UUID operation, String status, String reference, String failure) {
+        return new Result(operation, "pp-booking-" + seeded.booking() + "-release-v1", status, reference, failure);
     }
 
     private Result result(UUID operation, String status, String reference, String failure) {

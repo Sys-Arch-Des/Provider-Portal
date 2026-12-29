@@ -157,7 +157,7 @@ export function outcomeToast(action: 'confirm' | 'decline', booking: BookingList
   const name = booking.customerName?.trim() || 'the guest';
   const Name = booking.customerName?.trim() || 'The guest';
   if (outcome.kind === 'done') {
-    // Figma adds "and started your payout", but confirming a paid booking moves no money.
+    // Figma adds "and started your payout", but no money moves with pay-now, and with escrow CP has only been asked.
     return action === 'confirm'
       ? { message: `Booking confirmed. ${Name} gets an email.`, tone: 'ok' }
       : { message: `Request declined. ${Name} gets ${formatMoney(booking.totalAmount)} back.`, tone: 'ok' };

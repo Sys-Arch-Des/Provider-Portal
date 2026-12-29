@@ -15,8 +15,8 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Reads CP's answers to a money return (contract §4.9): the acknowledgement of PP-09, which can already be final after a
- * resend, and the final result (CP-05). A message that cannot be read or stored is thrown to
+ * Reads CP's answers to a money return or an escrow release (contract §4.9): the acknowledgement of PP-09, which can
+ * already be final after a resend, and the final result (CP-05). A message that cannot be read or stored is thrown to
  * {@code RoomEventErrorHandling}: it waits for a database that is down and sets anything else aside.
  */
 @Component
@@ -42,7 +42,7 @@ class MoneyReturnListener {
         } else if (envelope.type().equals(KafkaOperations.PP_09_PAYMENT_OPERATION.replyType())) {
             if (envelope.payload().hasNonNull("error")) {
                 // Our request itself was refused, so CP moved no money for it. The correlation ID is the operation's ID.
-                log.error("CP refused money return {}: {}", envelope.correlationId(),
+                log.error("CP refused payment operation {}: {}", envelope.correlationId(),
                         envelope.payload().at("/error/code").asText());
                 return;
             }
