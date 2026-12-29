@@ -6,7 +6,7 @@
 // "Open for booking" (bookable) is not in the Figma frame; it is the switch of Add a room.
 // Archive asks for confirmation (Figma "2.4 Archive a room"), then archives the room and returns to the property's rooms.
 // It is refused while the room has active bookings (PP-ROOM-S04, M2-66); the page then says why.
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Button } from '../../../components/common/Button';
 import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
@@ -70,6 +70,12 @@ function EditForm({ room, onReload }: { room: RoomView; onReload: () => void }) 
   const archiving = useArchiveRoom(room.roomId);
   const busyArchiving = archiving.status === 'archiving';
   const backTo = `/rooms?property=${encodeURIComponent(room.branchId)}`;
+  // Archiving takes seconds, and the provider may open another page meanwhile. The answer must not take them away from it.
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
   const [name, setName] = useState(room.name);
   const [roomType, setRoomType] = useState<RoomType>(room.roomType);
   const [maxGuests, setMaxGuests] = useState(String(room.maxGuests));
@@ -130,7 +136,7 @@ function EditForm({ room, onReload }: { room: RoomView; onReload: () => void }) 
       cancelLabel: 'Keep room',
       tone: 'danger',
     });
-    if (answer.confirmed && await archiving.archive()) navigate(backTo);
+    if (answer.confirmed && await archiving.archive() && open.current) navigate(backTo);
   }
 
   const toggleAmenity = (code: string, on: boolean) =>

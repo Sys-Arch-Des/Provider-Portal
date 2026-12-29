@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
@@ -13,6 +13,7 @@ function renderPage(overrides: Partial<RoomService> = {}, state?: unknown) {
     [
       { path: '/rooms/:roomId/edit', element: <RoomEditPage /> },
       { path: '/rooms', element: <p>rooms page</p> },
+      { path: '/rooms/new', element: <input aria-label="New room name" /> },
     ],
     { initialEntries: [{ pathname: '/rooms/deluxe-double/edit', state }] },
   );
@@ -262,6 +263,23 @@ describe('RoomEditPage', () => {
     await screen.findByText('rooms page');
     expect(router.state.location.search).toBe('?property=riverside');
     expect(archiveRoom).toHaveBeenCalledExactlyOnceWith('deluxe-double');
+  });
+
+  it('a late archive answer does not take the provider away from the page they opened meanwhile', async () => {
+    const user = userEvent.setup();
+    let finish = () => {};
+    const archiveRoom = vi.fn(() => new Promise<never>((resolve) => { finish = resolve as () => void; }));
+    const router = renderPage({ archiveRoom });
+    await archiveAndConfirm(user);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await screen.findByText('rooms page');
+    await act(() => router.navigate('/rooms/new'));
+    await user.type(screen.getByLabelText('New room name'), 'Garden Twin');
+
+    await act(async () => finish());
+
+    expect(router.state.location.pathname).toBe('/rooms/new');
+    expect(screen.getByLabelText<HTMLInputElement>('New room name').value).toBe('Garden Twin');
   });
 
   it.each([
