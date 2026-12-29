@@ -2,6 +2,7 @@ package com.roomscanner.pp.room.archive;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doThrow;
 
@@ -196,6 +197,33 @@ class RoomArchiveApiTest extends RoomServiceTestSupport {
         assertThat(kept.get("name").asText()).isEqualTo("Garden Twin");
         assertThat(kept.get("version").asLong()).isEqualTo(2); // the edit's own event opens it in Booking
         assertThat(count("VN", "room_archive_request")).isZero();
+    }
+
+    @Test
+    void theMoveWaitsForAnEditThatIsNotCommittedYet() throws Exception {
+        var written = new CountDownLatch(1);
+        doAnswer(call -> {
+            Object saved = call.callRealMethod();
+            written.countDown();
+            awaitBlockedTransaction("VN"); // the archive, at the room this edit has changed
+            return saved;
+        }).when(outbox).roomUpserted(any(), any(), any());
+        Map<String, Object> edit = room();
+        edit.putAll(Map.of("name", "Garden Twin", "bookable", true));
+        var editing = new CompletableFuture<ResponseEntity<JsonNode>>();
+        booking = asking -> {
+            editing.completeAsync(() -> put(alice, "/api/v1/rooms/" + room, "1", edit));
+            await(written);
+            return answer(asking, 0, 0);
+        };
+
+        assertThat(errorCode(archive(null))).isEqualTo("VERSION_CONFLICT");
+
+        assertThat(editing.get(20, TimeUnit.SECONDS).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(count("VN", "room_archive")).isZero();
+        assertThat(get(alice, "/api/v1/rooms/" + room).getBody().get("name").asText()).isEqualTo("Garden Twin");
+        assertThat(lastEvent().get("status").asText()).isEqualTo("ACTIVE");
+        assertThat(lastEvent().get("sourceVersion").asLong()).isEqualTo(2);
     }
 
     @Test
