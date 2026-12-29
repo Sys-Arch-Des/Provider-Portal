@@ -137,7 +137,7 @@ Deployment facts for the Azure machines (#104, M2-26):
 | Image | `Dockerfile` in this folder, built from `Project/Backend`: `docker build -f services/rating-service/Dockerfile -t provider-portal/rating-service Project/Backend` |
 | Port and health check | `8087`, `GET /actuator/health` (the image's `HEALTHCHECK` waits for `"status":"UP"`) |
 | Database | `rating` on the shared PostgreSQL, created by `Project/Infra/postgres/init-databases.sql`; tables `rating_request` and `provider_rating_cache` created by Flyway (V1) |
-| Kafka | `KAFKA_BOOTSTRAP_SERVERS`; sends on `rs.cp.rating.request`, reads `rs.cp.rating.response` (group `rs.pp.rating.replies.<INSTANCE>`, `INSTANCE` is `1` in Compose) |
+| Kafka | `KAFKA_BOOTSTRAP_SERVERS`; sends on `rs.cp.rating.request`, reads `rs.cp.rating.response` (group `rs.pp.rating.replies.<random>`, one per running copy; never set the same `INSTANCE` on two copies, #300) |
 | Memory | About 412 MiB idle (`docker stats`, no limit); suggested `mem_limit: 768m` |
 | Depends on | PostgreSQL and Kafka healthy; Eureka (Machine 4) to register |
 

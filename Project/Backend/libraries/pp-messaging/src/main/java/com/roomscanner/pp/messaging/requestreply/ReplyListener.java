@@ -1,11 +1,14 @@
 package com.roomscanner.pp.messaging.requestreply;
 
+import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.CompletableFuture;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.common.KafkaException;
+import org.apache.kafka.common.PartitionInfo;
 import org.apache.kafka.common.TopicPartition;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,6 +51,7 @@ public final class ReplyListener implements SmartLifecycle {
         properties.setConsumerRebalanceListener(new ConsumerAwareRebalanceListener() {
             @Override
             public void onPartitionsAssigned(Consumer<?, ?> consumer, Collection<TopicPartition> partitions) {
+                warnIfShared(consumer, replyTopics, groupId);
                 if (partitions.isEmpty()) {
                     return; // e.g. the reply topic does not exist yet
                 }
@@ -61,6 +65,29 @@ public final class ReplyListener implements SmartLifecycle {
         });
         this.container = new KafkaMessageListenerContainer<>(consumerFactory, properties);
         this.container.setBeanName("ppReplyListener");
+    }
+
+    /**
+     * #300: a copy that holds only some of the reply partitions shares its group with another copy (for example two
+     * machines that both set INSTANCE=1). Kafka then sends a reply to whichever copy holds its partition, so replies to
+     * the other copy's requests are lost and its calls end as UNKNOWN. Nothing else shows it, so it is logged loudly.
+     */
+    private static void warnIfShared(Consumer<?, ?> consumer, List<String> replyTopics, String groupId) {
+        int total = 0;
+        for (String topic : replyTopics) {
+            try {
+                List<PartitionInfo> partitions = consumer.partitionsFor(topic, Duration.ofSeconds(1));
+                total += partitions == null ? 0 : partitions.size();
+            } catch (KafkaException e) {
+                return; // the topic is unknown or the broker is slow: nothing to compare with
+            }
+        }
+        int held = consumer.assignment().size();
+        if (total > 0 && held < total) {
+            log.error("Reply group {} gives this copy {} of {} reply partitions: another copy uses the same group, so "
+                    + "replies to this copy's requests can be lost. Give each copy its own INSTANCE (#300).",
+                    groupId, held, total);
+        }
     }
 
     /** Completes when replies published from now on will be read. Never completes exceptionally. */

@@ -31,7 +31,7 @@ Add `pp-messaging` to the service's `pom.xml` (and Flyway, JDBC and the PostgreS
 | Setting (`pp.messaging.*`) | Default | Meaning |
 |---|---|---|
 | `reply-topics` | none | Reply topics this service waits on when it asks (e.g. `rs.cp.customer.response` for CP-04) |
-| `reply-consumer-group` | `rs.pp.<app>.replies.<INSTANCE>` | One group per instance, so every instance sees every reply. It must start with `rs.pp.`: the Machine 4 broker lets `pp` read only such groups |
+| `reply-consumer-group` | `rs.pp.<app>.replies.<INSTANCE>`, or `<random>` without `INSTANCE` | One group per running copy, so every copy sees every reply. Never give two running copies the same group or `INSTANCE`, also not on two machines: Kafka then sends each reply to one copy only, and the other copy's requests end as UNKNOWN (#300; the listener logs an ERROR). Leaving `INSTANCE` unset is the safe choice. It must start with `rs.pp.`: the Machine 4 broker lets `pp` read only such groups |
 | `request-consumer-group` | `rs.pp.<app without -service>` | Instances of a service share requests |
 | `retry.max-resends` / `retry.reply-timeout` | `3` / `5s` | Decision D1: first send plus three resends, 5 s each |
 | `retry.ready-timeout` | `10s` | First request waits this long for the reply listener to be positioned |
