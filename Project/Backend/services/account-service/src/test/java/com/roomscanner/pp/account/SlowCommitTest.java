@@ -2,10 +2,14 @@ package com.roomscanner.pp.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
+
+import javax.sql.DataSource;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.roomscanner.pp.account.AccountFixtures.Account;
@@ -25,6 +29,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -77,10 +82,11 @@ class SlowCommitTest {
     void aPhoneStaysReservedWhileTheCommitIsStillOpen() throws Exception {
         Account account = accounts.activeAccount(1);
 
-        withCommitsTaking(15, "account_shard_1", "provider_account", account,
-                () -> edit(account, UUID.randomUUID(), phone("901000402")));
-
-        assertRecoveryWaitsAndThenFinishes(account, "901000402");
+        try (Connection open = commitsWaitFor("account_shard_1", "provider_account", account)) {
+            edit(account, UUID.randomUUID(), phone("901000402"));
+            assertRecoveryLeavesTheReservation(account, "901000402");
+        }
+        assertRecoveryFinishes(account, "901000402");
     }
 
     /** The placement still names the old shard, which holds the old phone, until the commit ends. */
@@ -88,11 +94,12 @@ class SlowCommitTest {
     void aPhoneStaysReservedWhileTheCommitOfAMoveIsStillOpen() throws Exception {
         Account account = accounts.activeAccount(1);
 
-        withCommitsTaking(25, "account_directory", "account_placement", account,
-                () -> edit(account, UUID.randomUUID(), """
-                        {"countryOfResidence": "US", "phoneCountryCode": "+84", "phoneNumber": "901000404"}"""));
-
-        assertRecoveryWaitsAndThenFinishes(account, "901000404");
+        try (Connection open = commitsWaitFor("account_directory", "account_placement", account)) {
+            edit(account, UUID.randomUUID(), """
+                    {"countryOfResidence": "US", "phoneCountryCode": "+84", "phoneNumber": "901000404"}""");
+            assertRecoveryLeavesTheReservation(account, "901000404");
+        }
+        assertRecoveryFinishes(account, "901000404");
     }
 
     /** The account moves to the other shard, and saving its new place is what takes long. */
@@ -100,7 +107,7 @@ class SlowCommitTest {
     void aPhoneSavedWithALateMoveToAnotherShardBecomesTheSignInPhone() {
         Account account = accounts.activeAccount(1);
 
-        var late = withCommitsTaking(11, "account_directory", "account_placement", account,
+        var late = withCommitsTaking(10, "account_directory", "account_placement", account,
                 () -> edit(account, UUID.randomUUID(), """
                         {"countryOfResidence": "US", "phoneCountryCode": "+84", "phoneNumber": "901000403"}"""));
 
@@ -111,18 +118,21 @@ class SlowCommitTest {
         assertTaken("901000403");
     }
 
-    private void assertRecoveryWaitsAndThenFinishes(Account account, String number) throws InterruptedException {
+    private void assertRecoveryLeavesTheReservation(Account account, String number) {
         accounts.directory.update("UPDATE login_directory_entry SET reserved_at = now() - interval '10 minutes'"
                 + " WHERE account_id = ? AND state = 'RESERVED'", account.id());
         profiles.recoverPhoneChanges();
         assertThat(phones(account)).containsExactlyInAnyOrder(account.phone() + ":CURRENT", "+84" + number + ":RESERVED");
         assertTaken(number);
+    }
 
+    /** The commit ends soon after its lock is free, but not at once. */
+    private void assertRecoveryFinishes(Account account, String number) throws InterruptedException {
         long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
-        while (phones(account).size() > 1 && System.nanoTime() < deadline) {
-            Thread.sleep(500);
+        do {
+            Thread.sleep(100);
             profiles.recoverPhoneChanges();
-        }
+        } while (phones(account).size() > 1 && System.nanoTime() < deadline);
         assertThat(phones(account)).containsExactly("+84" + number + ":CURRENT");
         assertTaken(number);
     }
@@ -136,16 +146,33 @@ class SlowCommitTest {
     /** Delays every commit that updates the account's row in this table. PostgreSQL finishes it without the client. */
     private static <T> T withCommitsTaking(int seconds, String databaseName, String table, Account account,
                                            Supplier<T> request) {
-        // Not from the service's pools: creating the trigger may have to wait for the late commit of another test.
-        var database = new JdbcTemplate(new DriverManagerDataSource("jdbc:postgresql://" + POSTGRES.getHost() + ":"
-                + POSTGRES.getMappedPort(5432) + "/" + databaseName, POSTGRES.getUsername(), POSTGRES.getPassword()));
+        beforeCommits("pg_sleep(" + seconds + ")", databaseName, table, account);
+        return request.get();
+    }
+
+    /** Holds every commit that updates the account's row in this table until the returned connection is closed. */
+    private static Connection commitsWaitFor(String databaseName, String table, Account account) throws SQLException {
+        long lock = account.id().getMostSignificantBits();
+        beforeCommits("pg_advisory_xact_lock(" + lock + ")", databaseName, table, account);
+        Connection holder = database(databaseName).getConnection();
+        new JdbcTemplate(new SingleConnectionDataSource(holder, true)).execute("SELECT pg_advisory_lock(" + lock + ")");
+        return holder;
+    }
+
+    private static void beforeCommits(String call, String databaseName, String table, Account account) {
+        var database = new JdbcTemplate(database(databaseName));
         String name = "slow_commit_" + account.id().toString().replace("-", "");
         database.execute("CREATE FUNCTION " + name + "() RETURNS trigger LANGUAGE plpgsql AS "
-                + "$$ BEGIN PERFORM pg_sleep(" + seconds + "); RETURN NULL; END $$");
+                + "$$ BEGIN PERFORM " + call + "; RETURN NULL; END $$");
         database.execute("CREATE CONSTRAINT TRIGGER " + name + " AFTER UPDATE ON " + table
                 + " DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.account_id = '" + account.id() + "')"
                 + " EXECUTE FUNCTION " + name + "()");
-        return request.get();
+    }
+
+    /** Not from the service's pools: creating a trigger may have to wait for the late commit of another test. */
+    private static DataSource database(String name) {
+        return new DriverManagerDataSource("jdbc:postgresql://" + POSTGRES.getHost() + ":"
+                + POSTGRES.getMappedPort(5432) + "/" + name, POSTGRES.getUsername(), POSTGRES.getPassword());
     }
 
     private ResponseEntity<JsonNode> edit(Account account, UUID key, String body) {
