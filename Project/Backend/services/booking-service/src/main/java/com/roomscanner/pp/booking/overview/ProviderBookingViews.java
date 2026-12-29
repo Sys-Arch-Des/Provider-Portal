@@ -2,6 +2,7 @@ package com.roomscanner.pp.booking.overview;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -58,6 +59,19 @@ final class ProviderBookingViews {
      * @param archivedAt null after Unarchive; always present, so the web app can tell it from an approve answer
      */
     record ArchiveChange(UUID bookingId, String bookingStatus, int reservationVersion, String archivedAt) {}
+
+    /** The units of one room that are taken on one night. A room can have both, because it has several units. */
+    record Night(int booked, int newRequests) {}
+
+    /** @param nights one for each night, the first is {@code BranchNights.from} */
+    record RoomNights(UUID roomId, List<Night> nights) {}
+
+    /**
+     * The next nights of the rooms in one branch.
+     *
+     * @param from tonight at the property; null when there are no rooms
+     */
+    record BranchNights(String from, List<RoomNights> rooms) {}
 
     /** ISO 8601 in UTC, or null. */
     static String moment(OffsetDateTime value) {
