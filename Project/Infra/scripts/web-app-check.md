@@ -62,11 +62,11 @@ So the full path does not work on `staging` yet. It works once #230 is merged. T
 | W1 | "Sign in" is always disabled, "Sign out" does nothing, and a signed-out visitor sees "We could not load…" on every page | #163, in review in #230 | khuuthienquang123 |
 | W2 | Events is a placeholder | #176, #177 | Tkphuc |
 | W3 | Guest view finds no property, also with free rooms. Search has no provider names yet. The page says "No places match these dates" | #290 | khuuthienquang123 |
-| W4 | A room photo can't be saved: `503`. Compose has no storage for photos and does not pass its settings to Room Service | None yet | To assign |
+| W4 | A room photo can't be saved: `503`. Compose has no storage for photos and does not pass its settings to Room Service | #346 | MilkySin |
 | W5 | "Archive room" only says that archiving is waiting for Booking Service | #288, in review in #333 | MilkySin |
-| W6 | "Next 14 nights" on Rooms always says "Bookings not available yet". No service provides the booked nights to this page | None yet | To assign |
-| W7 | A room that does not exist (`404`) shows "could not be loaded" and "Try again", which can never help. Small | None yet | To assign |
-| W8 | "How guests see you" on the profile always says "Reviews and prices are unavailable right now". `GET /api/v1/providers/me/guest-preview` does not exist (`404`) | None yet | To assign |
+| W6 | "Next 14 nights" on Rooms always says "Bookings not available yet". No service provides the booked nights to this page | #346 | MilkySin |
+| W7 | A room that does not exist (`404`) shows "could not be loaded" and "Try again", which can never help. Small | #346 | MilkySin |
+| W8 | "How guests see you" on the profile always says "Reviews and prices are unavailable right now". `GET /api/v1/providers/me/guest-preview` does not exist (`404`) | #346 | MilkySin |
 
 ## Not checked
 
