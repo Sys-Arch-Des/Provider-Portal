@@ -129,21 +129,21 @@ The quote freezes the package, percentage, amounts and currency, so later change
 
 ## Approve a booking (#209)
 
-`POST /api/v1/bookings/{bookingId}/approve`, through the Gateway, without a body. The provider comes from the `X-Provider-Id` header that the Gateway sets. The booking becomes `APPROVED` with the next version, and the history row and the message to CP are stored in the same transaction.
+`POST /api/v1/bookings/{bookingId}/approve`, through the Gateway, without a body. The provider comes from the `X-Provider-Id` header that the Gateway sets. The booking becomes `APPROVED` with the next version, and the history row and the message to CP are stored in the same transaction. With escrow (`CAPTURED_HELD`), so is one request to release the money to the provider (PP-09 `RELEASE`, see [below](#the-money-return-pp-09)).
 
 | Answer | When |
 |---|---|
 | `200` `{bookingId, bookingStatus, reservationVersion}` | Approved now |
 | `404 BOOKING_NOT_FOUND` | No such booking, or it belongs to another provider (the same answer on purpose) |
 | `409 BOOKING_NOT_PENDING` | Already approved, cancelled or completed. A repeated approval ends here |
-| `409 PAYMENT_NOT_RECEIVED` | Escrow: CP still holds the money (`CAPTURED_HELD`). Approving then also needs `RELEASE` (PP-09), which is not built |
+| `409 PAYMENT_NOT_RECEIVED` | The payment is neither `SUCCEEDED` (pay-now) nor `CAPTURED_HELD` (escrow) |
 | `400 VALIDATION_ERROR` / `401 UNAUTHORIZED` | The booking ID is not a UUID / no `X-Provider-Id` |
 | `503 TEMPORARILY_UNAVAILABLE` | A database did not answer. After a timeout the approval may have been saved, so a retry can get `409` |
 
 - **Two approvals at once** wait for each other on the booking row; the second one gets `409`.
 - **Reviews open** at midnight of the check-in day in the property's time zone (`review_eligible_from`).
 
-Tests: `ApproveBookingTest` (every answer, two instances, rollback).
+Tests: `ApproveBookingTest` (every answer, two instances, rollback, the `RELEASE` payload).
 
 ## Cancel a booking (#263)
 
@@ -157,8 +157,8 @@ Tests: `ApproveBookingTest` (every answer, two instances, rollback).
 | `409 BOOKING_NOT_CANCELLABLE` | Already cancelled or completed, or the check-in day has started. A repeated cancel ends here |
 | `401 UNAUTHORIZED` / `503 TEMPORARILY_UNAVAILABLE` | As for approve |
 
-- **Cutoff:** until the check-in day starts in the property's time zone. This is our proposal for contract D18, which is still open with CP.
-- **Cancel and approve at once** wait for each other on the booking row. A cancelled booking can never be approved.
+- **Cutoff:** until the check-in day starts in the property's time zone. This is contract D18, agreed with CP.
+- **Cancel and approve at once** wait for each other on the booking row. A cancelled booking can never be approved, so with escrow PP never stores a new `RELEASE` after the `REFUND`. CP can still receive them in the other order, see the escrow release below.
 
 ### The customer cancels (PP-05)
 
@@ -190,19 +190,25 @@ Tests: `CustomerCancellationTest` and, over real Kafka, `QuoteKafkaTest.aCustome
 | A free booking (price and paid amount 0) | None |
 | Anything else, also a price without a paid amount | The cancel fails with `503` and nothing changes |
 
+**The escrow release** uses the same table, message and rules. Approving a `CAPTURED_HELD` booking asks for one `RELEASE` with the reason `PROVIDER_APPROVED` and the key `pp-booking-<bookingId>-release-v1`. The payment stays `CAPTURED_HELD` (contract §4.11, R14), so cancelling later still asks for a `REFUND`. An open release is sent again after a cancellation too, so that PP learns how it ended.
+
+**CP can receive the `RELEASE` after the `REFUND`:** when the release is sent again, or when its first send failed. CP must then not start the release, or the provider is paid as well. Customer-Portal#143 adds this check, so do not use escrow before it is merged.
+
+**A failed release needs manual work.** The booking stays approved, but nothing asks CP again, for example when the provider's PayPal account was not registered yet. The log then has an error with the booking ID. `RELEASE_SUPERSEDED_BY_REFUND` is normal and only logged as information.
+
 - **Amount:** `gateway_amount` in `gateway_currency`, what the customer really paid. CP refuses any other currency than that of the capture.
-- **One return per booking:** the idempotency key is `pp-booking-<bookingId>-return-v1`, and it is unique.
+- **One return per booking:** its idempotency key is `pp-booking-<bookingId>-return-v1`, and it is unique.
 - **For a resend:** `operationId`, the key, the content and the `correlationId` (it equals `operationId`) stay the same. `messageId` is new and `attempt` goes up.
 - **If the payment topic does not exist yet,** the request waits in the outbox and goes out once it does. CP-01 messages still arrive meanwhile.
 - **Sent again until CP gives a final answer:** `MoneyReturnResend` looks every 30 s (`booking.money-returns.check`). The wait doubles from 1 minute to 1 hour and it never gives up. It skips a request that still waits in the outbox. After a long Kafka outage a return can go out twice in a row, which CP answers with the same operation. If a shard does not answer, its returns wait for the next turn. If the payment no longer matches `payload_hash`, nothing is sent and an error is logged.
 
-**CP's answer.** `MoneyReturnListener` (group `rs.pp.booking.money-returns`) reads the acknowledgement on `rs.pp.payment.command.response` and the final result (CP-05) on `rs.pp.payment.command.result`. `MoneyReturnResults` stores a final status. In the same transaction it raises the booking version, adds a `PAYMENT` history row and tells CP (CP-01). The booking stays cancelled.
+**CP's answer.** `MoneyReturnListener` (group `rs.pp.booking.money-returns`) reads the acknowledgement on `rs.pp.payment.command.response` and the final result (CP-05) on `rs.pp.payment.command.result`. `MoneyReturnResults` stores a final status. In the same transaction it raises the booking version, adds a `PAYMENT` history row and tells CP (CP-01). The booking stays cancelled or approved.
 
-| Answer | `payment_operation` | `payment`, pay-now | `payment`, escrow |
-|---|---|---|---|
-| `SUCCEEDED` | `SUCCEEDED` and the reference | Stays `SUCCEEDED`; `return_payout_reference` is set | `REFUNDED` and `refund_reference` |
-| `FAILED`, `UNSUPPORTED` | The same status, the failure code, and the reference if CP sent one | Stays `SUCCEEDED`; the reference is stored if there is one | `REFUND_FAILED`; the reference is stored if there is one |
-| `PENDING`, `UNKNOWN_REQUIRES_RECONCILIATION` | No change: the return stays open | No change | No change |
+| Answer | `payment_operation` | `payment`, pay-now return | `payment`, escrow refund | `payment`, escrow release |
+|---|---|---|---|---|
+| `SUCCEEDED` | `SUCCEEDED` and the reference | Stays `SUCCEEDED`; `return_payout_reference` is set | `REFUNDED` and `refund_reference` | Stays as it is; `release_reference` is set |
+| `FAILED`, `UNSUPPORTED` | The same status, the failure code, and the reference if CP sent one | Stays `SUCCEEDED`; the reference is stored if there is one | `REFUND_FAILED`; the reference is stored if there is one | No change. A filled `release_reference` always means that the provider got the money |
+| `PENDING`, `UNKNOWN_REQUIRES_RECONCILIATION` | No change: the operation stays open | No change | No change | No change |
 
 - **Only the first final answer counts.** A repeat, an unknown operation or another idempotency key changes nothing and, unless it is the same answer again, is logged.
 - **CP refuses the request itself** (`error` in the acknowledgement): it is logged as an error and the return stays open. The request is sent again, so the error comes back until someone fixes the cause.

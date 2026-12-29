@@ -17,8 +17,9 @@ import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Asks CP again about money returns without a final result (contract §4.9), so a lost message never leaves one open. The
- * wait doubles from one minute to one hour, and it never gives up: the customer still has to get their money.
+ * Asks CP again about money returns and escrow releases without a final result (contract §4.9), so a lost message never
+ * leaves one open. The wait doubles from one minute to one hour, and it never gives up: someone still has to get their
+ * money. A release is sent again after a cancellation too, so that PP learns how it ended.
  */
 @Component
 class MoneyReturnResend {
@@ -42,7 +43,7 @@ class MoneyReturnResend {
             try {
                 resendDue(databases.shard(id));
             } catch (RuntimeException failure) {
-                log.error("Shard {} failed; its open money returns wait for the next turn", id, failure);
+                log.error("Shard {} failed; its open payment operations wait for the next turn", id, failure);
             }
         }
     }
@@ -51,7 +52,8 @@ class MoneyReturnResend {
         // A request that still waits in the outbox (Kafka is down) is not sent a second time.
         var due = shard.query("""
                 SELECT o.operation_id, o.attempts FROM payment_operation o
-                WHERE o.status IN ('PENDING', 'UNKNOWN_REQUIRES_RECONCILIATION') AND o.type IN ('REFUND', 'RETURN_PAYOUT')
+                WHERE o.status IN ('PENDING', 'UNKNOWN_REQUIRES_RECONCILIATION')
+                  AND o.type IN ('REFUND', 'RETURN_PAYOUT', 'RELEASE')
                   AND o.updated_at <= now() - least(interval '1 hour', interval '1 minute' * power(2, least(o.attempts, 10) - 1))
                   AND NOT EXISTS (SELECT 1 FROM outbox_event e WHERE e.published_at IS NULL AND e.topic = ?
                                   AND e.aggregate_id = o.operation_id::text)
@@ -65,7 +67,7 @@ class MoneyReturnResend {
             } catch (TransactionException | DataAccessResourceFailureException | TransientDataAccessException failure) {
                 throw failure; // the database does not answer, so the others would only wait for it too
             } catch (RuntimeException failure) {
-                log.error("Failed to send money return {} again", next.operation(), failure);
+                log.error("Failed to send payment operation {} again", next.operation(), failure);
             }
         }
     }

@@ -170,6 +170,22 @@ class CancelBookingTest extends BookingDatabasesTestSupport {
         assertCancelledOnce(answers.getLast() == 200 ? 3 : 2);
     }
 
+    /** Escrow: the release is asked for before the refund, or not at all (contract §4.11). */
+    @RepeatedTest(5)
+    void anEscrowApprovalAtTheSameTimeNeverAsksForTheReleaseAfterTheRefund() throws Exception {
+        shard.update("UPDATE payment SET status = 'CAPTURED_HELD'");
+
+        List<Integer> answers = together(() -> cancel(instance(), "Closed"), () -> approve(instance()));
+
+        assertThat(answers.getFirst()).isEqualTo(200);
+        assertThat(shard.queryForList("""
+                SELECT payload -> 'payload' ->> 'operation' FROM outbox_event
+                WHERE topic = 'rs.cp.payment.command.request' ORDER BY seq
+                """, String.class)).isEqualTo(answers.getLast() == 200 ? List.of("RELEASE", "REFUND") : List.of("REFUND"));
+        assertThat(shard.queryForObject("SELECT status FROM payment", String.class)).isEqualTo("REFUND_PENDING");
+        assertNightsFreedOnce();
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"CANCELLED_BY_CUSTOMER", "CANCELLED_BY_PROVIDER", "COMPLETED"})
     void aBookingThatIsOverIsRefused(String status) throws Exception {
@@ -263,8 +279,9 @@ class CancelBookingTest extends BookingDatabasesTestSupport {
 
     private static MockMvc instance() {
         var outcomes = new BookingOutcomes(DATABASES_UNDER_TEST, new EnvelopeCodec());
+        var moneyReturn = new MoneyReturn(new EnvelopeCodec());
         return MockMvcBuilders.standaloneSetup(new BookingController(new ReceptionistBookingService(DATABASES_UNDER_TEST,
-                        new ShardRouter(DATABASES_UNDER_TEST), outcomes, new BookingCancellation(new MoneyReturn(new EnvelopeCodec()), outcomes))))
+                        new ShardRouter(DATABASES_UNDER_TEST), outcomes, new BookingCancellation(moneyReturn, outcomes), moneyReturn)))
                 .setControllerAdvice(new ApiExceptionHandler()).build();
     }
 
