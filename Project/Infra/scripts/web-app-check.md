@@ -15,13 +15,13 @@ Every page of the web app, opened with sample data off (`VITE_USE_MOCK_API=false
 
 ## Pages
 
-Each page was opened at both widths with data, with an empty account, and with its service stopped. "Pass" means that the page showed what the services hold, said so when there was nothing, showed a message with "Try again" when the service was stopped, and did not scroll sideways. A problem in any column makes the page a "Fail", also a small one. A button that only says "not available yet" does not, because the page is honest about it.
+Each page was opened at both widths with data, with an empty account, and with its service stopped. "Pass" means that the page showed what the services hold, said so when there was nothing, showed a message with "Try again" when the service was stopped, and did not scroll sideways. A problem in any column makes the page a "Fail", also a small one. A button that only says "not available yet" does not (W9), because the page is honest about it.
 
 | Page | With data | Empty | Service stopped | Result | Problem |
 |---|---|---|---|---|---|
 | `/register` | Pass | – | Pass (Account) | **Pass** | |
 | `/activate` | Pass, from the link in the email | – | Pass (Account) | **Pass** | |
-| `/sign-in` | Fail | – | Not checked | **Fail** | W1 |
+| `/sign-in` | Fail | – | Not checked | **Fail** | W1, W9 |
 | `/bookings` | Pass | Pass | Pass (Booking, Room, Account) | **Pass** | |
 | `/bookings/:id` | Pass: new, confirmed, cancelled | Pass: "Booking not found" | Pass (Booking) | **Pass** | |
 | `/guest-view` | Fail: finds no property | Pass | Pass (Search, Room) | **Fail** | W3 |
@@ -36,7 +36,7 @@ Each page was opened at both widths with data, with an empty account, and with i
 | `/promotions` | Pass: create, switch a room on and off | Pass | Pass (Discount, Room) | **Pass** | |
 | `/events` | Fail: "this page is not built yet" | – | – | **Fail** | W2 |
 | `/profile` | Partly: details and logo are saved, but the preview has no numbers and "Sign out" does nothing | – | Pass (Account) | **Fail** | W1, W8 |
-| `/profile/password` | Pass: shows the sign-in methods. Changing them is not built and the page says so | – | Pass (Account) | **Pass** | |
+| `/profile/password` | Pass: shows the sign-in methods. Changing them is not built and the page says so | – | Pass (Account) | **Pass** | W9 |
 | `/more`, unknown address | Pass | – | – | **Pass** | |
 | `/`, `/search` | Pass: open Bookings and Guest view | – | – | **Pass** | |
 
@@ -59,19 +59,20 @@ So the full path does not work on `staging` yet. It works once #230 is merged. T
 
 | ID | Problem | Issue | Owner |
 |---|---|---|---|
-| W1 | "Sign in" is always disabled, "Sign out" does nothing, and a signed-out visitor sees "We could not load…" on every page | #163, in review in #230 | khuuthienquang123 |
-| W2 | Events is a placeholder | #176, #177 | Tkphuc |
-| W3 | Guest view finds no property, also with free rooms. Search has no provider names yet. The page says "No places match these dates" | #290 | khuuthienquang123 |
+| W1 | "Sign in" is always disabled, "Sign out" does nothing, and a signed-out visitor sees "We could not load…" on most pages | #163, in review in #230 | khuuthienquang123 |
+| W2 | Events is a placeholder. #176 and #177 build the page on sample data only. The Event Service has no HTTP endpoint yet, so the page has no real data after both are done | #176, #177 for the page. **No issue yet** for the real data | Tkphuc for the page |
+| W3 | Guest view finds no property, also with free rooms. Search has no provider names or categories yet, and it hides a room when either is missing. #290 publishes both, but registration does not ask for the category: a provider is not found until they choose "Type of property" on the profile. The page says "No places match these dates" | #290 | khuuthienquang123 |
 | W4 | A room photo can't be saved: `503`. Compose has no storage for photos and does not pass its settings to Room Service | #346 | MilkySin |
-| W5 | "Archive room" only says that archiving is waiting for Booking Service | #288, in review in #333 | MilkySin |
+| W5 | "Archive room" only says that archiving is waiting for Booking Service | #288, merged in #333 after this build | MilkySin |
 | W6 | "Next 14 nights" on Rooms always says "Bookings not available yet". No service provides the booked nights to this page | #346 | MilkySin |
 | W7 | A room that does not exist (`404`) shows "could not be loaded" and "Try again", which can never help. Small | #346 | MilkySin |
 | W8 | "How guests see you" on the profile always says "Reviews and prices are unavailable right now". `GET /api/v1/providers/me/guest-preview` does not exist (`404`) | #346 | MilkySin |
+| W9 | "Forgot it?" on `/sign-in` and "Change password" on `/profile/password` only say "not available yet" | **No issue yet** | – |
 
 ## Not checked
 
 - The deployed web app (#282), Machine 4, and the real Customer Portal and PayPal.
 - Google sign-in.
-- `staging` after `f9ab5ca`.
+- The pages on `staging` after `f9ab5ca`. #338 changed Decline and Cancel: the request now needs `expectedStatus`, and Booking Service answers `400` without it. Repeat both steps, with the web app and Booking Service from the same build.
 
 On a busy Mac, the Gateway sometimes answered `503` because its check of the session took longer than 2 seconds. The same calls worked when they were repeated.
