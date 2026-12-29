@@ -263,7 +263,7 @@ services:
       LOGGING_LEVEL_COM_NETFLIX_DISCOVERY_SHARED_TRANSPORT_DECORATOR: WARN # this block replaces the shared environment
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       # No INSTANCE here (#300): each copy gets a reply group of its own, rs.pp.rating.replies.<random>. A fixed
-      # INSTANCE gave every machine the same group, so Kafka sent the replies to one copy and the other lost them all.
+      # INSTANCE gives every machine the same group, and Kafka then sends each reply to one copy only.
       RATING_DB_URL: jdbc:postgresql://postgres:5432/rating
       RATING_DB_USER: ${POSTGRES_USER}
       RATING_DB_PASSWORD: ${POSTGRES_PASSWORD}
