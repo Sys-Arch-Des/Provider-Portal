@@ -15,7 +15,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 /**
@@ -77,6 +76,8 @@ public class RoomImageService {
         try {
             storage.put(thumbKey, processed.thumb().bytes(), WEBP);
             return shards.write(route.countryCode(), () -> {
+                // First, so the count includes a change that was still being saved. Empty: archived during the upload.
+                rooms.lock(roomId).orElseThrow(RoomService::notFound);
                 int count = (int) images.countByRoomId(roomId);
                 if (count >= properties.maxPerRoom()) {
                     throw RoomServiceException.imageLimitReached(properties.maxPerRoom());
@@ -94,10 +95,6 @@ public class RoomImageService {
             if (!committing.get()) {
                 storage.delete(key);
                 storage.delete(thumbKey);
-            }
-            if (e instanceof DataIntegrityViolationException
-                    && !shards.read(route.countryCode(), () -> rooms.existsById(roomId))) {
-                throw RoomService.notFound(); // archived during the upload, so the image has no room to refer to
             }
             throw e;
         }
