@@ -5,7 +5,7 @@ Booking data is sharded by `branch_id` (BE-M07): every row of one branch lives o
 | Database | Schema | Tables |
 |---|---|---|
 | Booking shard × 2 | `src/main/resources/db/shard` | `room_snapshot`, `room_inventory_day`, `booking_quote`, `quote_hold_night`, `booking`, `order_decision`, `payment`, `payment_operation`, `booking_status_history`, `cancellation_command` (plus `outbox_event` and `inbox_message`, created in every shard by `pp-messaging`'s `MessagingSchema.migrate` at start-up; the directory has no outbox) |
-| Booking Directory | `src/main/resources/db/directory` | `branch_shard_map`, `room_locator`, `booking_locator`, `order_locator`, `command_dispatch`, `customer_booking_index` (not used, see PP-06a) |
+| Booking Directory | `src/main/resources/db/directory` | `branch_shard_map`, `room_locator`, `booking_locator`, `order_locator` (not used, see PP-06b), `command_dispatch`, `customer_booking_index` (not used, see PP-06a) |
 
 Flyway migrates the directory and every shard at startup. Shards are listed under `booking.databases.shards` in `application.yml`.
 
@@ -303,6 +303,7 @@ Shown by the PP-06b tests in `OrderServiceTest` and by `QuoteKafkaTest.aLostRepl
 CP asks with `booking.list.request`: `platformId`, `customerId`, and optionally `statuses`, `limit` (1 to 50, default 10) and `cursor`. `BookingList` answers one page, ordered by `checkIn` (latest first), then `bookingId`.
 
 - **Every shard is asked.** Bookings are sharded by branch, so one customer's can be on all shards. Each shard gives its next `limit + 1` bookings, and the first `limit` of all of them are the page. The status is therefore always the current one, and bookings from before this feature are listed too.
+- **The shards are asked one after another**, so each shard adds its time. A stuck shard gives up after at most 3 s (1 s for a connection, 2 s for the answer). With two shards, only a slow first one and a stuck second one can pass CP's 5 s; CP asks again, which is safe for a read. More shards would have to be asked at the same time.
 - **`customer_booking_index` is not used.** It would be a copy of every status in the directory, to be updated after each change. That pays off with many shards, not with two.
 - **The cursor** holds the last check-in day and booking ID, and belongs to one platform, customer and status filter. `limit` may change between pages. The two values never change, so pages do not repeat or skip a booking, also when a new one arrives. With a status filter, a booking whose status changes between two pages can enter or leave the list.
 - **Ordering by ID uses the text form.** PostgreSQL orders a `uuid` by its bytes; Java's `UUID.compareTo` is signed and would skip bookings.
