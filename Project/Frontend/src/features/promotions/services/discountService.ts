@@ -18,7 +18,7 @@ export interface DiscountService {
   startPackage(packageId: string): Promise<DiscountPackage>;
   /** ACTIVE to CANCELLED. The rooms that used it lose it; quotes already made keep their price. */
   endPackage(packageId: string): Promise<DiscountPackage>;
-  /** Gives a room an ACTIVE package, replacing the one it had (409 PACKAGE_NOT_ACTIVE otherwise). */
+  /** Gives a room an ACTIVE package, replacing the one it had (409 PACKAGE_NOT_ACTIVE otherwise, 409 ROOM_ARCHIVED for an archived room). */
   assignPackage(roomId: string, packageId: string): Promise<RoomPolicy>;
   /** Takes the package off a room. */
   unassignPackage(roomId: string): Promise<void>;

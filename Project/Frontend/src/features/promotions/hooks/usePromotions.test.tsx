@@ -140,6 +140,18 @@ describe('usePromotions', () => {
     });
     expect(outcome).toEqual({ ok: false, message: messageFor(new DiscountError('PACKAGE_NOT_ACTIVE', '')) });
   });
+
+  it('says so when the room was archived while the page was open', async () => {
+    const { result } = renderPromotions({
+      assignPackage: () => Promise.reject(new DiscountError('ROOM_ARCHIVED', 'An archived room can\'t get a package', 409)),
+    });
+    await ready(result);
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await result.current.setRoom('every-night', 'garden-twin', true);
+    });
+    expect(outcome).toEqual({ ok: false, message: "This room is archived, so it can't get a promotion. The list is up to date again." });
+  });
 });
 
 describe('usePromotions refreshes', () => {
@@ -207,6 +219,7 @@ describe('messageFor', () => {
   it('has a sentence for each known code and a fallback', () => {
     expect(messageFor(new DiscountError('PACKAGE_NOT_DRAFT', ''))).toMatch(/already started/);
     expect(messageFor(new DiscountError('VALIDATION_ERROR', ''))).toMatch(/Check the name and the discount/);
+    expect(messageFor(new DiscountError('ROOM_ARCHIVED', ''))).toMatch(/archived/);
     expect(messageFor(new Error('offline'))).toMatch(/Check your connection/);
   });
 });
