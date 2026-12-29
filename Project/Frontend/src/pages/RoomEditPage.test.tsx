@@ -87,6 +87,26 @@ describe('RoomEditPage', () => {
     expect(updateRoom.mock.calls[0][2].pricePerNightMinor).toBe(9_025);
   });
 
+  it('shows the price limit in the currency of the room', async () => {
+    const user = userEvent.setup();
+    const mock = createMockRoomService(0);
+    const updateRoom = vi.fn();
+    const getRoom: RoomService['getRoom'] = async (id) => ({
+      ...await mock.getRoom(id), pricePerNight: { amount: 8_550, currency: 'USD' },
+    });
+    renderPage({ ...mock, getRoom, updateRoom });
+
+    const price = await screen.findByLabelText<HTMLInputElement>(/Price per night/);
+    await user.clear(price);
+    await user.type(price, '100,000,000.01{Enter}');
+
+    expect(screen.getByText('Enter at most $100,000,000.')).toBeTruthy();
+    expect(updateRoom).not.toHaveBeenCalled();
+    await user.clear(price);
+    await user.type(price, '100,000,000');
+    expect(screen.queryByText('Enter at most $100,000,000.')).toBeNull();
+  });
+
   it('shows a wrong value next to its field and does not save it', async () => {
     const user = userEvent.setup();
     const updateRoom = vi.fn();

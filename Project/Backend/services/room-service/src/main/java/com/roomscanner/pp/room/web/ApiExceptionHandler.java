@@ -9,6 +9,7 @@ import com.roomscanner.pp.room.web.ErrorResponse.FieldError;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
+import org.hibernate.exception.JDBCConnectionException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -115,8 +116,9 @@ class ApiExceptionHandler {
                         "Busy processing images, try again shortly", true));
     }
 
-    /** The directory or a shard can't be reached. */
-    @ExceptionHandler({DataAccessResourceFailureException.class, CannotCreateTransactionException.class})
+    /** The directory or a shard can't be reached, or stopped answering. Hibernate's own type comes from a lazy load. */
+    @ExceptionHandler({DataAccessResourceFailureException.class, CannotCreateTransactionException.class,
+            JDBCConnectionException.class})
     ResponseEntity<ErrorResponse> databaseDown(RuntimeException e) {
         log.error("A Room database is unavailable", e);
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)

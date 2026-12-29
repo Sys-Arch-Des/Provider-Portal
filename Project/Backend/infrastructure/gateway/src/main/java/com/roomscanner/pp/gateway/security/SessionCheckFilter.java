@@ -42,7 +42,8 @@ class SessionCheckFilter implements GlobalFilter, Ordered {
             return chain.filter(exchange);
         }
         String authorization = exchange.getRequest().getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
-        if (authorization == null || !authorization.startsWith(BEARER)) {
+        // The scheme name is the same in any case (RFC 9110 §11.1).
+        if (authorization == null || !authorization.regionMatches(true, 0, BEARER, 0, BEARER.length())) {
             return errors.invalidSession(exchange);
         }
         return sessions.check(authorization).flatMap(check -> switch (check) {

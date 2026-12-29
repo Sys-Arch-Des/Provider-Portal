@@ -222,7 +222,7 @@ describe('Guest view search', () => {
   });
 
   it('loads the next page by scrolling, and keeps focus when the button goes away with the last page', async () => {
-    let reachEnd: () => void = () => undefined;
+    let reachEnd: (() => void) | undefined;
     vi.stubGlobal(
       'IntersectionObserver',
       class {
@@ -230,19 +230,26 @@ describe('Guest view search', () => {
           reachEnd = () => report([{ isIntersecting: true }]);
         }
         observe() {}
-        disconnect() {}
+        disconnect() {
+          reachEnd = undefined;
+        }
       },
     );
+    // The page starts watching its end a moment after the rows appear. A scroll before that would be lost.
+    const scrollToEnd = async () => {
+      await waitFor(() => expect(reachEnd).toBeDefined());
+      act(() => reachEnd?.());
+    };
     try {
       renderPage(STAY);
       expect(await results()).toHaveLength(10);
 
-      act(() => reachEnd());
+      await scrollToEnd();
       await waitFor(async () => expect(await results()).toHaveLength(20));
       expect(document.activeElement).toBe(document.body);
 
       screen.getByRole('button', { name: 'Show more' }).focus();
-      act(() => reachEnd());
+      await scrollToEnd();
       await waitFor(async () => expect(await results()).toHaveLength(23));
       expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
       expect(document.activeElement).toBe((await results())[20]);

@@ -53,10 +53,12 @@ final class AccountMover {
     private final TransactionTemplate directoryTx;
     private final Map<String, JdbcTemplate> shards;
     private final Map<String, TransactionTemplate> shardTx;
+    private final RedisLoginRouteResolver routes;
 
     AccountMover(@Qualifier("directoryDataSource") DataSource directory,
                  @Qualifier("shard1DataSource") DataSource shard1,
-                 @Qualifier("shard2DataSource") DataSource shard2) {
+                 @Qualifier("shard2DataSource") DataSource shard2, RedisLoginRouteResolver routes) {
+        this.routes = routes;
         this.directory = new JdbcTemplate(directory);
         directoryTx = new TransactionTemplate(new JdbcTransactionManager(directory));
         shards = Map.of("shard-1", new JdbcTemplate(shard1), "shard-2", new JdbcTemplate(shard2));
@@ -151,17 +153,22 @@ final class AccountMover {
                     """, move.accountId(), move.moveId());
             advance(move, List.of("ROLLING_BACK"), "ROLLED_BACK");
         } catch (DataAccessException | TransactionException e) {
-            log.warn("Account move {} is left for the recovery job to roll back", move.moveId());
+            log.warn("Account move {} is left for the recovery job to roll back: {}", move.moveId(),
+                    e.getClass().getSimpleName());
         }
     }
 
     /**
-     * After the switch: serve the destination, then delete the source rows and keep a MOVED guard there. On each
+     * After the switch: delete the saved email route, serve the destination, then delete the source rows and keep a MOVED guard there. On each
      * shard the account row is locked before the guard, in the same order as a profile edit, so the two never
      * deadlock.
      */
     void finish(Move move) {
         try {
+            directory.queryForList("""
+                    SELECT identifier_value FROM login_directory_entry
+                     WHERE account_id = ? AND identifier_type = 'EMAIL' AND state = 'CURRENT'
+                    """, String.class, move.accountId()).forEach(routes::forget);
             shardTx.get(move.target()).executeWithoutResult(status -> {
                 JdbcTemplate target = shards.get(move.target());
                 lockAccount(target, move.accountId());
@@ -181,7 +188,8 @@ final class AccountMover {
             });
             advance(move, List.of("SWITCHED"), "CLEANED");
         } catch (DataAccessException | TransactionException e) {
-            log.warn("Account move {} is switched; the recovery job finishes the clean-up", move.moveId());
+            log.warn("Account move {} is switched; the recovery job finishes the clean-up: {}", move.moveId(),
+                    e.getClass().getSimpleName());
         }
     }
 
@@ -202,7 +210,7 @@ final class AccountMover {
                             rs.getObject("account_id", UUID.class), rs.getLong("generation"), rs.getString("source"),
                             rs.getString("target")), rs.getString("state")), RECOVERY_BATCH_SIZE);
         } catch (DataAccessException e) {
-            log.warn("Account move recovery could not read the directory");
+            log.warn("Account move recovery could not read the directory: {}", e.getClass().getSimpleName());
             return;
         }
         for (OpenMove stopped : open) {
@@ -210,6 +218,16 @@ final class AccountMover {
             if ("SWITCHED".equals(stopped.state())) finish(stopped.move());
             else rollBack(stopped.move());
         }
+    }
+
+    /**
+     * The answer to a change that finds no active account on this shard. The guard stays behind after a move, so an
+     * account that moved after its shard was read gets the retryable 423, and the next try finds the new shard.
+     */
+    static ProfileFailure missing(JdbcTemplate shard, UUID accountId) {
+        return Boolean.TRUE.equals(shard.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM shard_account_guard WHERE account_id = ? AND mode IN ('MOVED', 'RETIRED'))
+                """, Boolean.class, accountId)) ? ProfileFailure.migrating() : ProfileFailure.notFound();
     }
 
     /** Replaces any earlier copy of this account on the destination, behind a STAGED guard. */

@@ -14,12 +14,19 @@ import javax.sql.DataSource;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -33,6 +40,8 @@ import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.testcontainers.DockerClientFactory;
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -43,14 +52,22 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "eureka.client.enabled=false")
 @Testcontainers
+@ExtendWith(OutputCaptureExtension.class)
 class AccountMoveTest {
     private static final String PROFILE = "/api/v1/providers/me/profile";
     private static final String PASSWORD = "Example7!";
     private static final String PASSWORD_HASH = Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8().encode(PASSWORD);
 
+    private static final String TO_US = "{\"countryOfResidence\": \"US\"}";
+
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine")
             .withInitScript("account-test-databases.sql");
+    @Container
+    static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
+
+    private static LettuceConnectionFactory patientConnection;
+    private static StringRedisTemplate routes;
 
     @Autowired TestRestTemplate rest;
     @Autowired CredentialLookup credentials;
@@ -70,6 +87,19 @@ class AccountMoveTest {
                     registry.add(prefix + ".username", POSTGRES::getUsername);
                     registry.add(prefix + ".password", POSTGRES::getPassword);
                 });
+        registry.add("account.routing.redis.host", REDIS::getHost);
+        registry.add("account.routing.redis.port", () -> REDIS.getMappedPort(6379));
+    }
+
+    @BeforeAll
+    static void connectPatiently() {
+        patientConnection = AccountFixtures.patientRedis(REDIS, "");
+        routes = new StringRedisTemplate(patientConnection);
+    }
+
+    @AfterAll
+    static void disconnect() {
+        patientConnection.destroy();
     }
 
     @BeforeEach
@@ -204,7 +234,7 @@ class AccountMoveTest {
     }
 
     @Test
-    void recoveryRollsBackAMoveThatStoppedBeforeTheSwitch() {
+    void recoveryRollsBackAMoveThatStoppedBeforeTheSwitch(CapturedOutput log) {
         Seeded account = seed("+84901000606");
         Map<String, List<String>> before = rows(shard1, account.id());
 
@@ -213,6 +243,7 @@ class AccountMoveTest {
             assertThat(patch(account.id(), "1", UUID.randomUUID(), "{\"countryOfResidence\": \"US\"}")
                     .getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         }
+        assertThat(log.getOut()).containsPattern("Account move \\S+ is left for the recovery job to roll back: \\w+Exception\\R");
         // The request could not undo its copy: the account is fenced, readable, and refuses edits for now.
         assertThat(moveStates(account.id())).containsExactly("ROLLING_BACK");
         assertThat(guard(shard1, account.id())).isEqualTo("FENCED:1");
@@ -232,7 +263,7 @@ class AccountMoveTest {
     }
 
     @Test
-    void recoveryFinishesAMoveThatStoppedAfterTheSwitch() {
+    void recoveryFinishesAMoveThatStoppedAfterTheSwitch(CapturedOutput log) {
         Seeded account = seed("+84901000607");
 
         ResponseEntity<JsonNode> moved;
@@ -240,6 +271,7 @@ class AccountMoveTest {
             moved = patch(account.id(), "1", UUID.randomUUID(), "{\"countryOfResidence\": \"US\"}");
         }
 
+        assertThat(log.getOut()).containsPattern("Account move \\S+ is switched; the recovery job finishes the clean-up: \\w+Exception\\R");
         // The switch is saved, so the edit succeeded; only the clean-up of the old copy is left.
         assertThat(moved.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(placement(account.id())).isEqualTo(2);
@@ -254,6 +286,52 @@ class AccountMoveTest {
         assertThat(moveStates(account.id())).containsExactly("CLEANED");
         assertThat(guard(shard1, account.id())).isEqualTo("MOVED:1");
         assertThat(rows(shard1, account.id()).values()).allMatch(List::isEmpty);
+    }
+
+    @Test
+    void aMoveDeletesTheSavedEmailRoute() {
+        Seeded account = seed("+84901000651");
+        assertThat(credentials.verify(account.email(), PASSWORD)).isEqualTo(signedIn(account, "shard-1"));
+        assertThat(routes.hasKey(routeKey(account))).isTrue();
+
+        assertThat(patch(account.id(), "1", UUID.randomUUID(), TO_US).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        assertThat(routes.hasKey(routeKey(account))).isFalse();
+        assertThat(credentials.verify(account.email(), PASSWORD)).isEqualTo(signedIn(account, "shard-2"));
+    }
+
+    @Test
+    void aMoveFinishedByRecoveryDeletesTheSavedEmailRoute() throws Exception {
+        Seeded account = seed("+84901000652");
+        try (var failure = failOn(shard2, "BEFORE UPDATE", "shard_account_guard", account.id())) {
+            assertThat(patch(account.id(), "1", UUID.randomUUID(), TO_US).getStatusCode()).isEqualTo(HttpStatus.OK);
+        }
+        assertThat(moveStates(account.id())).containsExactly("SWITCHED");
+        // A sign-in that read the directory just before the switch can save the old route after it.
+        routes.opsForValue().set(routeKey(account), account.id() + "|shard-1");
+        backdateMoves(account.id());
+
+        mover.recoverMoves();
+
+        assertThat(moveStates(account.id())).containsExactly("CLEANED");
+        assertThat(routes.hasKey(routeKey(account))).isFalse();
+        assertThat(credentials.verify(account.email(), PASSWORD)).isEqualTo(signedIn(account, "shard-2"));
+    }
+
+    @Test
+    void aFrozenRedisDoesNotFailAMove() {
+        Seeded account = seed("+84901000653");
+        assertThat(credentials.verify(account.email(), PASSWORD)).isEqualTo(signedIn(account, "shard-1"));
+
+        var docker = DockerClientFactory.lazyClient();
+        docker.pauseContainerCmd(REDIS.getContainerId()).exec();
+        try {
+            assertThat(patch(account.id(), "1", UUID.randomUUID(), TO_US).getStatusCode()).isEqualTo(HttpStatus.OK);
+        } finally {
+            docker.unpauseContainerCmd(REDIS.getContainerId()).exec();
+        }
+        assertThat(moveStates(account.id())).containsExactly("CLEANED");
+        assertThat(credentials.verify(account.email(), PASSWORD)).isEqualTo(signedIn(account, "shard-2"));
     }
 
     @Test
@@ -316,6 +394,28 @@ class AccountMoveTest {
         assertThat(rows(shard1, account.id()).values()).allMatch(List::isEmpty);
     }
 
+    /** The edit read the old shard just before the switch, so it finds only the guard that the move left there. */
+    @Test
+    void anEditForAnAccountThatHasJustMovedCanBeRepeated() {
+        Seeded account = seed("+84901000611");
+        assertThat(patch(account.id(), "1", UUID.randomUUID(), "{\"countryOfResidence\": \"US\"}").getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        UUID key = UUID.randomUUID();
+
+        recordShard(account.id(), 1);
+        var refused = patch(account.id(), "2", key, "{\"city\": \"Austin\"}");
+        recordShard(account.id(), 2);
+
+        assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.LOCKED);
+        assertThat(code(refused)).isEqualTo("ACCOUNT_MIGRATING");
+        assertThat(refused.getBody().at("/error/retryable").asBoolean()).isTrue();
+        assertThat(patch(account.id(), "2", key, "{\"city\": \"Austin\"}").getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    private void recordShard(UUID id, int shardId) {
+        new JdbcTemplate(directory).update("UPDATE account_placement SET shard_id = ? WHERE account_id = ?", shardId, id);
+    }
+
     @Test
     void anUnfinishedMoveRefusesAnotherOne() {
         Seeded account = seed("+84901000608");
@@ -331,6 +431,15 @@ class AccountMoveTest {
         assertThat(code(refused)).isEqualTo("ACCOUNT_MIGRATING");
         assertThat(placement(account.id())).isEqualTo(1);
         assertThat(guard(shard1, account.id())).isEqualTo("SERVING:0");
+    }
+
+    private static String routeKey(Seeded account) {
+        return "pp:route:email:" + account.email();
+    }
+
+    private static CredentialLookup.Authenticated signedIn(Seeded account, String destination) {
+        return new CredentialLookup.Authenticated(new LoginRouteResolver.Route(account.id(), destination),
+                "RECEPTIONIST");
     }
 
     private void assertOriginalIsServed(Seeded account, Map<String, List<String>> before) {

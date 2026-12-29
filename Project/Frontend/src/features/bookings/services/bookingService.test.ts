@@ -71,6 +71,25 @@ describe('http booking service', () => {
     expect(list).toEqual([ROW]);
   });
 
+  it('uses names that came after the wait on the next load, instead of throwing them away', async () => {
+    let answerNames: (r: Response) => void = () => {};
+    let firstCall = true;
+    const { service } = setUp({
+      '/api/v1/bookings': () => answer(200, [ROW]),
+      '/api/v1/branches': () => {
+        if (!firstCall) return new Promise<Response>(() => {}); // the next call does not answer in time either
+        firstCall = false;
+        return new Promise<Response>((resolve) => (answerNames = resolve));
+      },
+    });
+
+    expect((await service.listBookings())[0].branchAddress).toBeNull(); // the names are late
+    answerNames(answer(200, BRANCHES));
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect((await service.listBookings())[0].branchAddress).toBe('Riverside, Da Nang');
+  });
+
   it('keeps the names that loaded when a later call for them fails, so a property does not lose its name', async () => {
     let branchesUp = true;
     const { service } = setUp({
