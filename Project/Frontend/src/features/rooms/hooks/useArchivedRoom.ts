@@ -1,17 +1,21 @@
 // Loads one archived room for its read-only details page (GET /api/v1/rooms/archived/{roomId}).
 // Like useRoom, the answer records which room and attempt it belongs to, so a new room or a retry reads as "loading".
 import { useCallback, useEffect, useState } from 'react';
+import { isNotFound } from '../../../services/http/httpClient';
 import { useRoomService } from '../services/RoomServiceContext';
 import type { ArchivedRoomDetail } from '../types';
 
-export type ArchivedRoomState =
-  | { status: 'loading' }
+type ArchivedRoomResult =
+  | { status: 'not-found' }
   | { status: 'error' }
   | { status: 'ready'; detail: ArchivedRoomDetail };
 
+/** 'not-found' when there is no such archived room: trying again would not help. */
+export type ArchivedRoomState = { status: 'loading' } | ArchivedRoomResult;
+
 interface Answer {
   key: string;
-  result: { status: 'error' } | { status: 'ready'; detail: ArchivedRoomDetail };
+  result: ArchivedRoomResult;
 }
 
 export function useArchivedRoom(roomId: string): ArchivedRoomState & { retry: () => void } {
@@ -25,7 +29,8 @@ export function useArchivedRoom(roomId: string): ArchivedRoomState & { retry: ()
     service
       .getArchivedRoom(roomId, ctrl.signal)
       .then((detail) => !ctrl.signal.aborted && setAnswer({ key, result: { status: 'ready', detail } }))
-      .catch(() => !ctrl.signal.aborted && setAnswer({ key, result: { status: 'error' } }));
+      .catch((e: unknown) =>
+        !ctrl.signal.aborted && setAnswer({ key, result: { status: isNotFound(e) ? 'not-found' : 'error' } }));
     return () => ctrl.abort();
     // key already changes with roomId and attempt
     // eslint-disable-next-line react-hooks/exhaustive-deps

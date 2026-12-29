@@ -37,6 +37,14 @@ describe('ArchivedRoomPage', () => {
     expect(screen.getByRole('link', { name: '‹ Rooms' }).getAttribute('href')).toBe('/rooms?property=riverside');
   });
 
+  it('says that the room was not found, without Try again', async () => {
+    renderPage({ getArchivedRoom: () => createMockRoomService(0).getArchivedRoom('no-such-room') });
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Room not found' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Go to Rooms' }).getAttribute('href')).toBe('/rooms');
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
   it('offers Try again when the room cannot be loaded', async () => {
     const user = userEvent.setup();
     const mock = createMockRoomService(0);
