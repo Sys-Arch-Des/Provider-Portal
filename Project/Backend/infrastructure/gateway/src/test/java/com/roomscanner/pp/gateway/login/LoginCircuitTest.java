@@ -513,6 +513,26 @@ class LoginCircuitTest {
         assertThat(second.received).hasSize(4);
     }
 
+    @Test
+    void aSessionCheckAlsoTriesACopyWithAnOpenCircuitLast() {
+        first.stop();
+        signInTimes(6); // the first copy fails three times
+        first.start();
+        String session = "{\"accountId\":\"22222222-2222-2222-2222-222222222222\"}";
+        first.answer(200, session);
+        second.answer(200, session);
+        second.addresses.clear();
+        var headers = new HttpHeaders();
+        headers.setBearerAuth("good-token");
+
+        for (int i = 0; i < 4; i++) {
+            assertThat(rest.exchange("/api/v1/providers/me/profile", HttpMethod.GET, new HttpEntity<>(headers),
+                    String.class).getStatusCode()).isEqualTo(HttpStatus.OK);
+        }
+        assertThat(first.received).isEmpty();
+        assertThat(second.addresses).filteredOn("/api/v1/auth/session"::equals).hasSize(4);
+    }
+
     private void openBothCircuitsByStopping() {
         first.stop();
         second.stop();

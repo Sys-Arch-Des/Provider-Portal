@@ -31,7 +31,7 @@ Every route needs `Authorization: Bearer <access token>`, except `/api/account/*
 |---|---|
 | Usable token | The request goes to the service with `X-Provider-Id` set to the account ID. A value sent by the client is always removed. |
 | No token, or an expired, altered or revoked one | `401 INVALID_SESSION`. The request does not reach the service. |
-| No copy of Account Service gives an answer within 2 seconds, or one of its stores is down | `503 TEMPORARILY_UNAVAILABLE` with `Retry-After`. The request does not reach the service, so it is safe to send again. |
+| The copy of Account Service that was asked does not answer within 2 seconds, no copy can be reached, or one of its stores is down | `503 TEMPORARILY_UNAVAILABLE` with `Retry-After`. The request does not reach the service, so it is safe to send again. |
 
 When the connection to one copy of Account Service fails, the gateway asks the next copy, within the same 2 seconds. A copy that accepts no connection is given up after 1 second.
 

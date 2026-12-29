@@ -32,10 +32,6 @@ final class StubService {
         return "http://127.0.0.1:" + server.port();
     }
 
-    int port() {
-        return server.port();
-    }
-
     List<Received> received() {
         return received;
     }
