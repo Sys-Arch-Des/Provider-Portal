@@ -159,9 +159,9 @@ final class AccountMover {
     }
 
     /**
-     * After the switch: delete the saved email route, serve the destination, then delete the source rows and keep a MOVED guard there. On each
-     * shard the account row is locked before the guard, in the same order as a profile edit, so the two never
-     * deadlock.
+     * After the switch: delete the saved email route, serve the destination, then delete the source rows and keep a
+     * MOVED guard there. On each shard the account row is locked before the guard, in the same order as a profile
+     * edit, so the two never deadlock.
      */
     void finish(Move move) {
         try {

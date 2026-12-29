@@ -291,8 +291,8 @@ class AccountMoveTest {
     @Test
     void aMoveDeletesTheSavedEmailRoute() {
         Seeded account = seed("+84901000651");
-        assertThat(credentials.verify(account.email(), PASSWORD)).isEqualTo(signedIn(account, "shard-1"));
-        assertThat(routes.hasKey(routeKey(account))).isTrue();
+        // Saved directly, because a sign-in skips Redis for five seconds after the test that freezes it.
+        routes.opsForValue().set(routeKey(account), account.id() + "|shard-1");
 
         assertThat(patch(account.id(), "1", UUID.randomUUID(), TO_US).getStatusCode()).isEqualTo(HttpStatus.OK);
 
