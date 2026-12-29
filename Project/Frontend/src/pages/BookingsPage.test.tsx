@@ -272,9 +272,9 @@ describe('Confirm and Decline', () => {
     const mock = createMockBookingService(0, () => NOW);
     renderPage({
       ...mock,
-      cancel: (id, message) => {
-        sent.push(id, message);
-        return mock.cancel(id, message);
+      cancel: (...args) => {
+        sent.push(...args);
+        return mock.cancel(...args);
       },
     });
 
@@ -293,7 +293,7 @@ describe('Confirm and Decline', () => {
     await user.click(accept);
 
     expect(await screen.findByText('Request declined. Nguyen Thi Mai gets ₫6,400,000 back.')).toBeTruthy();
-    expect(sent).toEqual(['bk-1', 'We are closed that week.']);
+    expect(sent).toEqual(['bk-1', 'We are closed that week.', 'PENDING']);
     expect(screen.getByRole('tab', { name: 'New requests 5' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Cancelled 3' })).toBeTruthy();
   });
@@ -308,6 +308,24 @@ describe('Confirm and Decline', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(screen.getByRole('tab', { name: 'New requests 6' })).toBeTruthy();
     expect(document.activeElement).toBe(await declineMai());
+  });
+
+  it('does not cancel a booking that a colleague confirmed while this list was open', async () => {
+    const user = userEvent.setup();
+    const mock = createMockBookingService(0, () => NOW);
+    renderPage(mock);
+
+    await user.click(await declineMai());
+    await mock.approve('bk-1');
+    await user.type(screen.getByRole('textbox', { name: 'Reason (required)' }), 'Full');
+    await user.click(screen.getByRole('button', { name: 'Decline and return money' }));
+
+    expect(
+      await screen.findByText('This booking just changed: it was already confirmed, so nothing was cancelled. We’ve updated your list.'),
+    ).toBeTruthy();
+    expect((await mock.getBooking('bk-1')).bookingStatus).toBe('APPROVED');
+    expect(screen.getByRole('tab', { name: 'New requests 5' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Confirmed 4' })).toBeTruthy();
   });
 
   it('says the booking changed, and shows the new list, when the guest cancelled first', async () => {

@@ -180,7 +180,7 @@ export function outcomeToast(action: 'confirm' | 'decline', booking: BookingList
     case 'CANCELLED_BY_PROVIDER':
       return changed('it was already declined.');
     case 'APPROVED':
-      return changed('it was already confirmed.');
+      return changed(action === 'decline' ? 'it was already confirmed, so nothing was cancelled.' : 'it was already confirmed.');
     default:
       return changed('it is not a new request any more.');
   }
