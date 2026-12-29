@@ -389,7 +389,7 @@ Each PP service owns its databases (BE-U03). The final model is `Documents/diagr
 | Booking (2.6) | Booking DB × N, sharded by `branch_id`, hot standby per shard | `booking_quote`, `quote_hold_night`, `room_inventory_day`, `room_snapshot`, `order_decision`, `booking`, `payment` (mirror of CP's), `payment_operation` (PP-09 requests), `booking_status_history`, `cancellation_command`, `outbox_event` |
 | Booking (2.6) | Booking Directory DB, not sharded, hot standby | `command_dispatch`, `room_locator`, `branch_shard_map`, `booking_locator`, `order_locator`, `customer_booking_index` |
 | Rating (2.7) | Rating DB | `rating_request`, `provider_rating_cache` |
-| Discount (2.8) | Discount DB | `discount_package`, `room_policy` |
+| Discount (2.8) | Discount DB | `discount_package`, `room_policy`, `room_owner` (local copy of each room's owner and whether it is archived, from `room.upserted`; #106, #201) |
 | Event (2.10) | Event DB | `event_request`, `event_message` |
 
 Rules:

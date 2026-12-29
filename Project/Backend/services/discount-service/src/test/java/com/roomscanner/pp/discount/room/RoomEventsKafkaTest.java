@@ -224,6 +224,8 @@ class RoomEventsKafkaTest {
         awaitOwner(room, owner);
         assertThat(jdbc.queryForObject("SELECT source_version FROM room_owner WHERE room_id = ?", Long.class, room))
                 .isEqualTo(2);
+        // #201 review: the event without a status never reached the database, so only the second one was written.
+        assertThat(faults.attempts.get(room).get()).isOne();
     }
 
     // ---- Helpers ----
