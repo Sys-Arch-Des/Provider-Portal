@@ -61,7 +61,7 @@ Errors use the contract's shape: `{ "error": { "code", "message", "retryable" } 
 
 `ImageProcessor` checks the file type by its first bytes (not its name or the browser's type), refuses images over 50 megapixels before decoding them, turns JPEGs upright from their EXIF orientation and draws the image again, so no EXIF, GPS or camera data is kept. It stores a WebP at most 1600 px wide and a 400 px thumbnail; smaller photos are not enlarged. The stored WebP is the simple format (a single `VP8 ` chunk), so it carries no EXIF, XMP or ICC data.
 
-Memory: a 10 MB file can hold a 50-megapixel image, about 200 MB decoded. So images are decoded already shrunk (JPEG and PNG by source subsampling, WebP by libwebp's scaling) to about twice the stored width and at most 8 megapixels. At most `room.images.max-concurrent` uploads (default 2) are processed at once; the next waits `room.images.busy-wait` (default 3 s), then gets `503` with `Retry-After: 5`. `MinioImageStorage` puts both in MinIO (S3 API) under `rooms/{roomId}/{imageId}.webp` and `...-thumb.webp`. It makes the bucket on the first upload and lets anyone read `rooms/*`, so browsers and Search's listings load the URLs directly; listing the bucket stays closed.
+Memory: a 10 MB file can hold a 50-megapixel image, about 200 MB decoded. So images are decoded already shrunk (JPEG and PNG by source subsampling, WebP by libwebp's scaling) to about twice the stored width and at most 8 megapixels. At most `room.images.max-concurrent` uploads (default 2) are processed at once; the next waits `room.images.busy-wait` (default 3 s), then gets `503` with `Retry-After: 5`. `MinioImageStorage` (the MinIO client, for any S3 storage) puts both in the photo storage under `rooms/{roomId}/{imageId}.webp` and `...-thumb.webp`. It makes the bucket on the first upload and lets anyone read `rooms/*`, so browsers and Search's listings load the URLs directly; listing the bucket stays closed.
 
 Changes to one room's photos wait for each other, so the positions (`sortOrder`) stay 0, 1, 2 without gaps or repeats. The files are stored first, then the `room_image` row, the room's new version and its `room.upserted` are saved in one shard transaction. If that transaction fails before its commit, the files are deleted again. If the commit fails or gets no answer, they are kept, because the row may have been saved; at worst two unused files stay behind. A removed image's files are deleted after its row. Without `ROOM_IMAGES_ACCESS_KEY` and `ROOM_IMAGES_SECRET_KEY` the service still starts, and uploads answer `503`.
 
@@ -105,7 +105,7 @@ For consumers:
 ./mvnw -pl services/room-service -am verify   # from Project/Backend; needs Docker (PostgreSQL and Kafka containers)
 ```
 
-The API tests keep images in memory (`InMemoryImageStorage`); `MinioImageStorage` was checked by a local run against a real MinIO container.
+The API tests keep images in memory (`InMemoryImageStorage`). `StoredPhotosTest` checks `MinioImageStorage` against the photo storage that Compose runs, Versity S3 Gateway (`room-images`), because MinIO no longer publishes an image: browsers can load a photo, only the service can change one, and photos survive a new container.
 
 The joint checkout's test rooms (M2-49a) are set up through this API by `TestRoomSetup` in the test sources, run with `Project/Infra/scripts/setup-test-rooms.sh`. See `Project/Infra/scripts/test-rooms.md`.
 
@@ -115,10 +115,10 @@ The joint checkout's test rooms (M2-49a) are set up through this API by `TestRoo
 | `ROOM_SHARD_VN_URL`, `ROOM_SHARD_US_URL` | `jdbc:postgresql://localhost:5432/room_vn`, `.../room_us` |
 | `ROOM_DB_USER`, `ROOM_DB_PASSWORD` | `pp`, empty |
 | `KAFKA_BOOTSTRAP_SERVERS`, `EUREKA_URL`, `PORT` | `localhost:9092`, `http://localhost:8761/eureka`, `8082` |
-| `ROOM_IMAGES_ENDPOINT` | `http://localhost:9000` (MinIO's S3 API, as the service reaches it) |
+| `ROOM_IMAGES_ENDPOINT` | `http://localhost:9000` (the photo storage's S3 API, as the service reaches it). Compose: `http://room-images:9000` |
 | `ROOM_IMAGES_ACCESS_KEY`, `ROOM_IMAGES_SECRET_KEY` | empty: uploads fail until set |
 | `ROOM_IMAGES_BUCKET` | `room-images` |
-| `ROOM_IMAGES_PUBLIC_URL` | `http://localhost:9000/room-images` (the bucket as browsers reach it) |
+| `ROOM_IMAGES_PUBLIC_URL` | `http://localhost:9000/room-images` (the bucket as browsers reach it). Set it before the first upload: Search keeps the address it was sent |
 
 Discovery refuses clients without its login, so the `EUREKA_URL` default can't register. Set `http://<EUREKA_USERNAME>:<EUREKA_PASSWORD>@localhost:8761/eureka`.
 
