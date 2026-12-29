@@ -1,10 +1,5 @@
 package com.roomscanner.pp.booking.order;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Timestamp;
-import java.time.LocalDate;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.roomscanner.pp.booking.reservation.BookingPayment;
 import com.roomscanner.pp.booking.shard.BookingDatabases;
@@ -58,11 +53,11 @@ class OrderLookup {
     }
 
     /** The same limits as in PP-04, so PP can look up every order it accepts and nothing else. */
-    private static String id(JsonNode payload, String field, int limit) {
+    static String id(JsonNode payload, String field, int limit) {
         JsonNode value = payload.path(field);
         String text = value.isTextual() ? value.textValue() : "";
         if (text.isBlank() || text.indexOf('\0') >= 0 || text.codePointCount(0, text.length()) > limit) {
-            throw new IllegalArgumentException("Invalid PP-06b field " + field);
+            throw new IllegalArgumentException("Invalid field " + field);
         }
         return text;
     }
@@ -109,24 +104,7 @@ class OrderLookup {
             if ("REJECTED".equals(row.getString("decision"))) {
                 return OrderLookupReply.rejected(query.orderId(), Rejection.valueOf(row.getString("error_code")));
             }
-            if (row.getString("cp_payment_id") == null) {
-                log.error("PP-06b accepted order {}/{} has no payment", query.platformId(), query.orderId());
-                throw new DataRetrievalFailureException("Accepted order without a payment");
-            }
-            return OrderLookupReply.accepted(summary(row));
+            return OrderLookupReply.accepted(BookingSummary.from(row));
         }, query.platformId(), query.orderId(), query.customerId());
-    }
-
-    private static OrderLookupReply.BookingSummary summary(ResultSet row) throws SQLException {
-        String status = row.getString("status");
-        Timestamp reviewFrom = row.getTimestamp("review_eligible_from");
-        return new OrderLookupReply.BookingSummary(row.getString("booking_id"), row.getString("order_id"),
-                row.getString("platform_code"), row.getString("provider_id"), null, row.getString("branch_id"), null,
-                row.getString("room_id"), row.getString("room_name"),
-                row.getObject("check_in", LocalDate.class), row.getObject("check_out", LocalDate.class),
-                row.getInt("quantity"), row.getInt("adults"), row.getInt("children"), row.getInt("version"), status,
-                new Money(row.getLong("total_amount"), row.getString("currency")),
-                BookingPayment.from(row), reviewFrom == null ? null : reviewFrom.toInstant(),
-                BookingPayment.reviewEligibility(status), row.getString("property_timezone"));
     }
 }
