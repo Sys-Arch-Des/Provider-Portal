@@ -198,11 +198,11 @@ final class ProfileService {
                      WHERE a.account_id = ? AND g.mode IN ('SERVING', 'STAGED') FOR SHARE OF a, g
                     """, (rs, row) -> rs.getString("phone"), accountId).stream().findFirst()
                     .orElseThrow(ProfileFailure::migrating);
-            if (phone.equals(saved)) {
-                directoryTx.executeWithoutResult(finishing -> finishPhone(accountId, changeId, phone));
-            } else {
-                releasePhone(accountId, changeId, phone, reservedAt);
-            }
+            directoryTx.executeWithoutResult(settling -> {
+                limitLockWait(directory, lockWait);
+                if (phone.equals(saved)) finishPhone(accountId, changeId, phone);
+                else releasePhone(accountId, changeId, phone, reservedAt);
+            });
         });
     }
 
@@ -300,15 +300,11 @@ final class ProfileService {
      * the one that was read, so a reservation that a retry has renewed since then stays.
      */
     private void releasePhone(UUID accountId, UUID changeId, String phone, OffsetDateTime reservedAt) {
-        try {
-            directory.update("""
-                    DELETE FROM login_directory_entry
-                     WHERE identifier_type = 'PHONE' AND identifier_value = ? AND account_id = ? AND change_id = ?
-                       AND state = 'RESERVED' AND reserved_at = ?
-                    """, phone, accountId, changeId, reservedAt);
-        } catch (DataAccessException e) {
-            log.warn("Phone reservation {} is left for the recovery job", changeId);
-        }
+        directory.update("""
+                DELETE FROM login_directory_entry
+                 WHERE identifier_type = 'PHONE' AND identifier_value = ? AND account_id = ? AND change_id = ?
+                   AND state = 'RESERVED' AND reserved_at = ?
+                """, phone, accountId, changeId, reservedAt);
     }
 
     /** Makes the reserved number the account's sign-in phone and frees the old one. Safe to run twice. */

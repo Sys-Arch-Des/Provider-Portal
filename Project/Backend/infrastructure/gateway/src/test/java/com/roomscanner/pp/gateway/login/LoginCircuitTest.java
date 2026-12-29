@@ -23,6 +23,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -69,6 +70,8 @@ class LoginCircuitTest {
     private static final String REJECTED = "{\"error\":{\"code\":\"SIGN_IN_REJECTED\",\"message\":\"x\",\"retryable\":false}}";
     private static final String STORE_DOWN = "{\"error\":{\"code\":\"TEMPORARILY_UNAVAILABLE\",\"message\":\"x\",\"retryable\":true}}";
 
+    private static boolean warm;
+
     private final Stub first = new Stub();
     private final Stub second = new Stub();
 
@@ -93,9 +96,21 @@ class LoginCircuitTest {
 
     @BeforeEach
     void registerBothCopies(@Autowired SimpleReactiveDiscoveryProperties discovery, @Autowired LoginCircuits circuits) {
+        discovery.setInstances(Map.of("account-service", List.of(first.instance(), second.instance())));
+        if (!warm) {
+            // The first requests in a new JVM can take longer than the 400 ms limit on a busy machine.
+            for (int i = 0; i < 2; i++) {
+                google("POST /start");
+                signIn();
+            }
+            Stream.of(first, second).forEach(copy -> {
+                copy.answer(200, "{}");
+                copy.addresses.clear();
+            });
+            warm = true;
+        }
         circuits.of(first.instance()).reset();
         circuits.of(second.instance()).reset();
-        discovery.setInstances(Map.of("account-service", List.of(first.instance(), second.instance())));
     }
 
     @AfterEach

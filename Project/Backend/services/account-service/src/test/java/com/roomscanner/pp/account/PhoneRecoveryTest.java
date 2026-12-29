@@ -18,6 +18,8 @@ import com.roomscanner.pp.account.AccountFixtures.Account;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -94,24 +96,27 @@ class PhoneRecoveryTest {
         assertThat(phones(account)).containsExactly(account.phone() + ":CURRENT");
     }
 
+    /** With two requests, because the job waits too short a time to look at it. Both settle a number in the same way. */
     @Test
-    void anotherPhoneChangeWaitsUntilTheJobHasSettledTheLastOne() throws Exception {
+    void anotherPhoneChangeWaitsUntilTheLastOneIsSettled() throws Exception {
         Account account = accounts.activeAccount(1);
-        savedButNotSettled(account, "+84901000503");
 
-        CompletableFuture<Void> job;
+        CompletableFuture<ResponseEntity<JsonNode>> last;
         CompletableFuture<ResponseEntity<JsonNode>> change;
-        try (Connection blocker = begin("account_directory")) {
-            // The job has read the shard, and waits here before it changes the directory.
-            on(blocker).queryForList("SELECT 1 FROM login_directory_entry WHERE identifier_value = '+84901000503' FOR UPDATE");
-            job = CompletableFuture.runAsync(profiles::recoverPhoneChanges);
+        try (Connection shard = begin("account_shard_1"); Connection directory = begin("account_directory")) {
+            lockAccount(shard, account);
+            last = CompletableFuture.supplyAsync(() -> edit(account, "1", UUID.randomUUID(), "901000503"));
+            awaitWaiting("provider_account");
+            // The request has reserved its number. After it has saved it, it waits here before it changes the directory.
+            on(directory).queryForList("SELECT 1 FROM login_directory_entry WHERE identifier_value = '+84901000503' FOR UPDATE");
+            shard.commit();
             awaitWaiting("login_directory_entry");
-            change = CompletableFuture.supplyAsync(() -> edit(account, "1", UUID.randomUUID(), "901000504"));
+            change = CompletableFuture.supplyAsync(() -> edit(account, "2", UUID.randomUUID(), "901000504"));
             finishesWithinASecond(change);
-            blocker.commit();
+            directory.commit();
         }
-        job.get(10, TimeUnit.SECONDS);
 
+        assertThat(last.get(10, TimeUnit.SECONDS).getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(change.get(10, TimeUnit.SECONDS).getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(savedPhone(account)).isEqualTo("+84901000504");
         assertThat(phones(account)).containsExactly("+84901000504:CURRENT");
@@ -137,20 +142,18 @@ class PhoneRecoveryTest {
         assertThat(phones(account)).containsExactly("+84901000505:CURRENT");
     }
 
-    /** The job found the old reservation, but a retry renews it before the job releases it. */
+    /** The job finds the old reservation while a retry is renewing it. */
     @Test
-    void theJobKeepsAReservationThatARetryHasRenewed() throws Exception {
+    void theJobKeepsAReservationThatARetryRenews() throws Exception {
         Account account = accounts.activeAccount(1);
         reservedLongAgo(account, "+84901000506", UUID.randomUUID());
 
-        CompletableFuture<Void> job;
         try (Connection retry = begin("account_directory")) {
             renew(on(retry), "+84901000506");
-            job = CompletableFuture.runAsync(profiles::recoverPhoneChanges);
-            awaitWaiting("login_directory_entry");
+            profiles.recoverPhoneChanges();
             retry.commit();
         }
-        job.get(10, TimeUnit.SECONDS);
+        profiles.recoverPhoneChanges();
 
         assertThat(phones(account)).containsExactlyInAnyOrder(account.phone() + ":CURRENT", "+84901000506:RESERVED");
     }
@@ -189,6 +192,28 @@ class PhoneRecoveryTest {
             assertThat(waiting("provider_account")).isZero();
         }
         assertThat(phones(account)).containsExactlyInAnyOrder(account.phone() + ":CURRENT", "+84901000508:RESERVED");
+    }
+
+    /** The job holds the account's lock here, so it must not wait long, whether it finishes or releases the number. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void theJobGivesUpSoonOnALockedPhoneNumber(boolean saved) throws Exception {
+        Account account = accounts.activeAccount(1);
+        String phone = saved ? "+84901000509" : "+84901000510";
+        if (saved) savedButNotSettled(account, phone);
+        else reservedLongAgo(account, phone, UUID.randomUUID());
+
+        try (Connection blocker = begin("account_directory")) {
+            on(blocker).queryForList("SELECT 1 FROM login_directory_entry WHERE identifier_value = ? FOR UPDATE", phone);
+            long start = System.nanoTime();
+            profiles.recoverPhoneChanges();
+            assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
+            assertThat(waiting("login_directory_entry")).isZero();
+        }
+        assertThat(phones(account)).containsExactlyInAnyOrder(account.phone() + ":CURRENT", phone + ":RESERVED");
+
+        profiles.recoverPhoneChanges();
+        assertThat(phones(account)).containsExactly((saved ? phone : account.phone()) + ":CURRENT");
     }
 
     @Test
