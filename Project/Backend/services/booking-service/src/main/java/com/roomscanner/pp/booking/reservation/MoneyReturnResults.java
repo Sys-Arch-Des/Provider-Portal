@@ -15,8 +15,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Stores what became of a money return or an escrow release (CP-05, contract §4.9). The booking stays cancelled or
- * approved, whatever the result is.
+ * Stores what became of a money return or an escrow release (CP-05, contract §4.9). The booking keeps its
+ * status, whatever the result is.
  */
 @Component
 class MoneyReturnResults {

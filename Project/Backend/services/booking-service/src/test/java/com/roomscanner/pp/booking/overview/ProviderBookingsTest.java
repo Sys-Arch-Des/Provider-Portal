@@ -3,9 +3,11 @@ package com.roomscanner.pp.booking.overview;
 import static com.roomscanner.pp.booking.overview.OverviewFixture.book;
 import static com.roomscanner.pp.booking.overview.OverviewFixture.operation;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -227,6 +229,27 @@ class ProviderBookingsTest extends BookingDatabasesTestSupport {
                 .isEqualTo(Map.of("status", status, "version", 2));
         assertThat(count(shard2, "booking_status_history")).isOne();
         assertThat(count(shard2, "outbox_event")).isZero(); // CP is not told
+    }
+
+    /** The running service completes the stay by itself (M2-76). Before that, Archive is refused. */
+    @Test
+    void aStayThatIsOverIsCompletedByTheServiceAndCanThenBeArchived() throws Exception {
+        UUID booking = book(DATABASES_UNDER_TEST, SHARD_2, provider, "APPROVED", 9);
+        shard2.update("UPDATE booking SET check_in = current_date - 5, check_out = current_date - 3");
+        RequestBuilder archive = post("/api/v1/bookings/{id}/archive", booking).header("X-Provider-Id", provider);
+        assertThat(send(archive).error()).isEqualTo("BOOKING_NOT_ARCHIVABLE");
+
+        try (var service = startService("localhost:1", "--spring.kafka.listener.auto-startup=false",
+                "--booking.completion.check=PT0.2S")) {
+            await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(
+                    send(get("/api/v1/bookings").header("X-Provider-Id", provider)).body().get(0).path("bookingStatus")
+                            .asText()).isEqualTo("COMPLETED"));
+        }
+
+        Answer answer = send(archive);
+        assertThat(answer.status()).isEqualTo(200);
+        assertThat(answer.body().path("bookingStatus").asText()).isEqualTo("COMPLETED");
+        assertThat(answer.body().path("archivedAt").isNull()).isFalse();
     }
 
     /** A second click keeps the first time. */
