@@ -15,7 +15,7 @@ Every page of the web app, opened with sample data off (`VITE_USE_MOCK_API=false
 
 ## Pages
 
-Each page was opened at both widths with data, with an empty account, and with its service stopped. "Pass" means that the page showed what the services hold, said so when there was nothing, showed a message with "Try again" when the service was stopped, and did not scroll sideways.
+Each page was opened at both widths with data, with an empty account, and with its service stopped. "Pass" means that the page showed what the services hold, said so when there was nothing, showed a message with "Try again" when the service was stopped, and did not scroll sideways. A problem in any column makes the page a "Fail", also a small one. A button that only says "not available yet" does not, because the page is honest about it.
 
 | Page | With data | Empty | Service stopped | Result | Problem |
 |---|---|---|---|---|---|
@@ -27,10 +27,10 @@ Each page was opened at both widths with data, with an empty account, and with i
 | `/guest-view` | Fail: finds no property | Pass | Pass (Search, Room) | **Fail** | W3 |
 | `/guest-view/rooms/:id` | Pass | Pass: asks for dates | Pass (Search) | **Pass** | |
 | `/rooms` | Partly: no booked nights | Pass | Pass (Room, Account) | **Fail** | W6 |
-| `/rooms/new` | Pass, without photos | Pass | Pass (Room) | **Pass** | W4 for photos |
+| `/rooms/new` | Partly: the room is saved, its photos are not | Pass | Pass (Room) | **Fail** | W4 |
 | `/rooms/properties/new` | Pass | Pass | Pass (Room) | **Pass** | |
-| `/rooms/:id/edit` | Fail: no photos, no archiving | W7 | Pass (Room) | **Fail** | W4, W5 |
-| `/rooms/archived/:id` | Pass, with a room archived by SQL | W7 | Pass (Room) | **Pass** | |
+| `/rooms/:id/edit` | Fail: no photos, no archiving | Fail | Pass (Room) | **Fail** | W4, W5, W7 |
+| `/rooms/archived/:id` | Pass, with a room archived by SQL | Fail | Pass (Room) | **Fail** | W7 |
 | `/reviews` | Pass | Pass | Pass (Rating) | **Pass** | |
 | `/reviews/all` | Pass, first page of 13 reviews | Pass | Pass (Rating) | **Pass** | |
 | `/promotions` | Pass: create, switch a room on and off | Pass | Pass (Discount, Room) | **Pass** | |
