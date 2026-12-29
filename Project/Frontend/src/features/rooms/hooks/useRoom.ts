@@ -1,14 +1,18 @@
 // Loads one room for the edit page. The state records which room and attempt it answers, so a new room or a
 // retry reads as "loading" without a synchronous setState in the effect.
 import { useCallback, useEffect, useState } from 'react';
+import { isNotFound } from '../../../services/http/httpClient';
 import { useRoomService } from '../services/RoomServiceContext';
 import type { RoomView } from '../types';
 
-export type RoomState = { status: 'loading' } | { status: 'error' } | { status: 'ready'; room: RoomView };
+type RoomResult = { status: 'not-found' } | { status: 'error' } | { status: 'ready'; room: RoomView };
+
+/** 'not-found' when there is no such room, also for an archived one: trying again would not help. */
+export type RoomState = { status: 'loading' } | RoomResult;
 
 interface Answer {
   key: string;
-  result: { status: 'error' } | { status: 'ready'; room: RoomView };
+  result: RoomResult;
 }
 
 export function useRoom(roomId: string): RoomState & { retry: () => void } {
@@ -22,7 +26,8 @@ export function useRoom(roomId: string): RoomState & { retry: () => void } {
     service
       .getRoom(roomId, ctrl.signal)
       .then((room) => !ctrl.signal.aborted && setAnswer({ key, result: { status: 'ready', room } }))
-      .catch(() => !ctrl.signal.aborted && setAnswer({ key, result: { status: 'error' } }));
+      .catch((e: unknown) =>
+        !ctrl.signal.aborted && setAnswer({ key, result: { status: isNotFound(e) ? 'not-found' : 'error' } }));
     return () => ctrl.abort();
     // key already changes with roomId and attempt
     // eslint-disable-next-line react-hooks/exhaustive-deps

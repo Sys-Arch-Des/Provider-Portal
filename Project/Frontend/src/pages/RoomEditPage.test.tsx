@@ -33,6 +33,29 @@ describe('RoomEditPage', () => {
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /Bed/ }).value).toBe('DOUBLE_BED');
   });
 
+  it.each([
+    ['a room that does not exist', new HttpError(404, { code: 'ROOM_NOT_FOUND', message: '', retryable: false })],
+    ['an address that is not a room id', new HttpError(400, { code: 'VALIDATION_ERROR', message: '', retryable: false })],
+  ])('says that the room was not found for %s, without Try again', async (_, error) => {
+    renderPage({ getRoom: () => Promise.reject(error) });
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Room not found' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Go to Rooms' }).getAttribute('href')).toBe('/rooms');
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('offers Try again when the room cannot be loaded', async () => {
+    const user = userEvent.setup();
+    const mock = createMockRoomService(0);
+    const getRoom = vi.fn(mock.getRoom)
+      .mockRejectedValueOnce(new HttpError(503, { code: 'TEMPORARILY_UNAVAILABLE', message: '', retryable: true }));
+    renderPage({ getRoom });
+
+    expect(await screen.findByText('This room could not be loaded.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Deluxe Double' })).toBeTruthy();
+  });
+
   it('saves every field and returns to the rooms of the property', async () => {
     const user = userEvent.setup();
     const mock = createMockRoomService(0);
