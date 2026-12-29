@@ -42,6 +42,7 @@ class ProviderBookingsTest extends BookingDatabasesTestSupport {
     private final JdbcTemplate shard2 = DATABASES_UNDER_TEST.shard(SHARD_2);
     private final MockMvc http = MockMvcBuilders.standaloneSetup(new ProviderBookingController(
                     new ProviderBookingQuery(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST)),
+                    new RoomNightsQuery(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST)),
                     new BookingArchive(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST))))
             .setControllerAdvice(new OverviewExceptionHandler()).build();
     private final UUID provider = UUID.randomUUID();

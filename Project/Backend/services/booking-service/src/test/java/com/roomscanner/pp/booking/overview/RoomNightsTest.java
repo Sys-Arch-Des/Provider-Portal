@@ -2,13 +2,16 @@ package com.roomscanner.pp.booking.overview;
 
 import static com.roomscanner.pp.booking.overview.OverviewFixture.book;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.roomscanner.pp.booking.BookingDatabasesTestSupport;
 import com.roomscanner.pp.booking.overview.ProviderBookingViews.BranchNights;
 import com.roomscanner.pp.booking.overview.ProviderBookingViews.Night;
@@ -17,10 +20,13 @@ import com.roomscanner.pp.booking.shard.ShardRouter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /** "Next 14 nights" on the Rooms page (#346), on real databases. The fixture's stay is 10 to 12 January 2027. */
 class RoomNightsTest extends BookingDatabasesTestSupport {
 
+    private static final ObjectMapper JSON = new ObjectMapper();
     private static final Night FREE = new Night(0, 0);
 
     private final ShardRouter router = new ShardRouter(DATABASES_UNDER_TEST);
@@ -90,8 +96,52 @@ class RoomNightsTest extends BookingDatabasesTestSupport {
         assertThat(at("2027-01-09T05:00:00Z").next(provider, branch).rooms()).isEmpty();
     }
 
+    @Test
+    void theAnswerHasTheFieldsOfTheWebApp() throws Exception {
+        UUID branch = branchOf(SHARD_2, book(DATABASES_UNDER_TEST, SHARD_2, provider, "PENDING", 1));
+        UUID room = shard(SHARD_2).queryForObject("SELECT room_id FROM room_snapshot", UUID.class);
+
+        MockHttpServletResponse response = call(branch.toString());
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        String free = String.join(",",
+                IntStream.range(0, 12).mapToObj(i -> "{\"booked\": 0, \"newRequests\": 0}").toList());
+        assertThat(JSON.readTree(response.getContentAsString())).isEqualTo(JSON.readTree("""
+                {"from": "2027-01-10", "rooms": [{"roomId": "%s", "nights": [
+                    {"booked": 0, "newRequests": 1}, {"booked": 0, "newRequests": 1}, %s]}]}
+                """.formatted(room, free)));
+    }
+
+    @Test
+    void aWrongOrMissingBranchIs400AndAShardThatDoesNotAnswerIs503() throws Exception {
+        assertThat(error(call("not-a-uuid"), 400)).isEqualTo("VALIDATION_ERROR");
+        assertThat(error(call(null), 400)).isEqualTo("VALIDATION_ERROR");
+
+        UUID branch = branchOf(SHARD_1, book(DATABASES_UNDER_TEST, SHARD_1, provider, "PENDING", 1));
+        shard(SHARD_1).execute("ALTER TABLE booking RENAME TO booking_away");
+        try {
+            assertThat(error(call(branch.toString()), 503)).isEqualTo("TEMPORARILY_UNAVAILABLE");
+        } finally {
+            shard(SHARD_1).execute("ALTER TABLE booking_away RENAME TO booking");
+        }
+    }
+
     private RoomNightsQuery at(String now) {
         return new RoomNightsQuery(DATABASES_UNDER_TEST, router, Clock.fixed(Instant.parse(now), ZoneOffset.UTC));
+    }
+
+    private MockHttpServletResponse call(String branch) throws Exception {
+        var request = get("/api/v1/bookings/nights").header("X-Provider-Id", provider);
+        return MockMvcBuilders.standaloneSetup(new ProviderBookingController(
+                        new ProviderBookingQuery(DATABASES_UNDER_TEST, router), at("2027-01-10T05:00:00Z"),
+                        new BookingArchive(DATABASES_UNDER_TEST, router)))
+                .setControllerAdvice(new OverviewExceptionHandler()).build()
+                .perform(branch == null ? request : request.param("branchId", branch)).andReturn().getResponse();
+    }
+
+    private static String error(MockHttpServletResponse response, int status) throws Exception {
+        assertThat(response.getStatus()).isEqualTo(status);
+        return JSON.readTree(response.getContentAsString()).at("/error/code").asText();
     }
 
     private static UUID branchOf(ShardId id, UUID booking) {
