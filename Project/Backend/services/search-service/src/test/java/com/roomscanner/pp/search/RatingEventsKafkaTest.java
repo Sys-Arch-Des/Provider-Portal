@@ -22,6 +22,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataAccessException;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
+import org.springframework.kafka.listener.MessageListenerContainer;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.kafka.KafkaContainer;
@@ -45,6 +47,9 @@ class RatingEventsKafkaTest extends SearchDatabasesTestSupport {
 
     @Autowired
     private SearchShardRouter router;
+
+    @Autowired
+    private KafkaListenerEndpointRegistry listeners;
 
     private final EnvelopeCodec codec = new EnvelopeCodec();
 
@@ -114,6 +119,33 @@ class RatingEventsKafkaTest extends SearchDatabasesTestSupport {
 
         awaitRating("US", provider, new BigDecimal("4.6"), 10);
         awaitRating("VN", provider, new BigDecimal("4.6"), 10);
+    }
+
+    @Test
+    void onlyProviderRatingUpdatedIsStored() {
+        UUID other = UUID.randomUUID();
+        UUID provider = UUID.randomUUID();
+        send(other.toString(), codec.encode(MessageEnvelope.event("provider.rating.deleted", UUID.randomUUID().toString(),
+                event(other, "4.0", 3, "2026-12-29T09:00:00Z"))));
+        // Same key, so the same partition: once this one is stored, the one before it was handled.
+        send(other.toString(), codec.encode(MessageEnvelope.event("provider.rating.updated", UUID.randomUUID().toString(),
+                event(provider, "4.6", 10, "2026-12-29T09:00:00Z"))));
+
+        awaitRating("VN", provider, new BigDecimal("4.6"), 10);
+        assertThat(rating("VN", other)).isEmpty();
+    }
+
+    /**
+     * M2-64 review: a new Search group reads the ratings published before it started (earliest offset), and a topic
+     * it may not read yet (a Machine 4 grant missing) is tried again every 10 s instead of stopping the listener.
+     */
+    @Test
+    void theListenerReadsFromTheStartAndKeepsTryingATopicItMayNotReadYet() {
+        MessageListenerContainer container = listeners.getListenerContainer("search-rating-events");
+
+        assertThat(container.getContainerProperties().getKafkaConsumerProperties().getProperty("auto.offset.reset"))
+                .isEqualTo("earliest");
+        assertThat(container.getContainerProperties().getAuthExceptionRetryInterval()).isEqualTo(Duration.ofSeconds(10));
     }
 
     /** Open connections are closed, because they would keep the old setting. */

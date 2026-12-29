@@ -81,7 +81,8 @@ class RatingStatsKafkaTest {
                 AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers()))) {
             admin.createTopics(List.of(new NewTopic(REQUEST_TOPIC, 1, (short) 1),
                     new NewTopic(RESPONSE_TOPIC, 1, (short) 1),
-                    new NewTopic(Topics.RATING_EVENTS, 1, (short) 1))).all().get();
+                    new NewTopic(Topics.RATING_EVENTS, 1, (short) 1),
+                    new NewTopic(Topics.ROOM_EVENTS, 1, (short) 1))).all().get();
         }
         cp = new FakeCp(kafka.getBootstrapServers());
     }
@@ -236,6 +237,29 @@ class RatingStatsKafkaTest {
         assertThat(envelope.payload().get("overallRating").decimalValue()).isEqualByComparingTo("4.6");
         assertThat(envelope.payload().get("ratingCount").asInt()).isEqualTo(10);
         assertThat(envelope.payload().hasNonNull("refreshedAt")).isTrue();
+    }
+
+    @Test
+    void aRoomEventAddsItsProviderToTheHourlyRefresh() throws Exception {
+        // M2-64 review: the provider of every room is refreshed, also if it never opens its Reviews page.
+        try (KafkaProducer<String, String> producer = new KafkaProducer<>(Map.<String, Object>of(
+                ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers()),
+                new StringSerializer(), new StringSerializer())) {
+            UUID room = UUID.randomUUID();
+            producer.send(new ProducerRecord<>(Topics.ROOM_EVENTS, room.toString(), cp.codec.encode(MessageEnvelope.event(
+                    "room.upserted", Map.of("roomId", room, "providerId", provider, "status", "ACTIVE",
+                            "sourceVersion", 1))))).get(10, TimeUnit.SECONDS);
+        }
+
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (ratedProviders() == 0 && System.nanoTime() < deadline) {
+            Thread.sleep(100);
+        }
+        assertThat(ratedProviders()).isOne();
+    }
+
+    private int ratedProviders() {
+        return jdbc.queryForObject("SELECT count(*) FROM rated_provider WHERE provider_id = ?", Integer.class, provider);
     }
 
     /** Reads pp.rating.events from the start until the provider's event comes. */

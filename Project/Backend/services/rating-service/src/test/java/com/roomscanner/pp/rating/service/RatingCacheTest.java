@@ -69,7 +69,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  */
 // No Kafka: the relay never runs (1 h), so the events Search would get stay in outbox_event for the tests to read.
 @SpringBootTest(properties = {"eureka.client.enabled=false", "pp.messaging.reply-topics=", "rating.cache.ttl=10m",
-        "spring.datasource.hikari.connection-timeout=1000", "pp.messaging.outbox.poll-interval=1h"})
+        "spring.datasource.hikari.connection-timeout=1000", "pp.messaging.outbox.poll-interval=1h",
+        "rating.room-events.enabled=false"})
 @Testcontainers
 class RatingCacheTest {
 
@@ -425,6 +426,23 @@ class RatingCacheTest {
         awaitRecorded(3);
 
         assertThat(published()).extracting(event -> event.get("ratingCount").asInt()).containsExactly(12);
+    }
+
+    /**
+     * M2-64 review (Khoa): the cache row and its event are one transaction. An event that cannot be written leaves no
+     * cache row either, so Search never misses a rating the cache already has.
+     */
+    @Test
+    void anEventThatCannotBeWrittenLeavesNoCacheRow() throws Exception {
+        jdbc.execute("ALTER TABLE outbox_event RENAME TO outbox_event_hidden");
+        try {
+            answer(new RatingStatsResult.Found("c-1", stats(provider, 12), 1));
+            ratings.fetch(provider).get(5, TimeUnit.SECONDS);
+            awaitRecorded(1);
+            assertThat(cached()).isZero();
+        } finally {
+            jdbc.execute("ALTER TABLE outbox_event_hidden RENAME TO outbox_event");
+        }
     }
 
     /** The payloads of this provider's events in the outbox, oldest first. */

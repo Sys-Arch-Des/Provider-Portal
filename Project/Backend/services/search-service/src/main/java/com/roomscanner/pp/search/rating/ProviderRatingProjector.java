@@ -4,6 +4,7 @@ import com.roomscanner.pp.search.shard.SearchDatabases;
 import com.roomscanner.pp.search.shard.SearchShardRouter;
 import java.sql.Timestamp;
 import java.util.TreeSet;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
@@ -25,17 +26,38 @@ class ProviderRatingProjector {
         this.router = router;
     }
 
+    /**
+     * Writes every country, also after one fails, so a country that is down never holds back the others; then throws
+     * the first failure, so the error handler tries the event again. A country already written is written again
+     * harmlessly ({@code refreshed_at}).
+     */
     void apply(ProviderRatingUpdated rating) {
+        RuntimeException failure = null;
         for (String country : new TreeSet<>(databases.countries())) {
-            router.forCountry(country).update("""
-                    INSERT INTO search_provider_rating (provider_id, overall_rating, rating_count, refreshed_at)
-                    VALUES (?, ?, ?, ?)
-                    ON CONFLICT (provider_id) DO UPDATE
-                    SET overall_rating = excluded.overall_rating, rating_count = excluded.rating_count,
-                        refreshed_at = excluded.refreshed_at
-                    WHERE search_provider_rating.refreshed_at < excluded.refreshed_at
-                    """, rating.providerId(), rating.overallRating(), rating.ratingCount(),
-                    Timestamp.from(rating.refreshedAt()));
+            try {
+                write(router.forCountry(country), rating);
+            } catch (RuntimeException e) {
+                if (failure == null) {
+                    failure = e;
+                } else {
+                    failure.addSuppressed(e);
+                }
+            }
         }
+        if (failure != null) {
+            throw failure;
+        }
+    }
+
+    private static void write(JdbcTemplate country, ProviderRatingUpdated rating) {
+        country.update("""
+                INSERT INTO search_provider_rating (provider_id, overall_rating, rating_count, refreshed_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT (provider_id) DO UPDATE
+                SET overall_rating = excluded.overall_rating, rating_count = excluded.rating_count,
+                    refreshed_at = excluded.refreshed_at
+                WHERE search_provider_rating.refreshed_at < excluded.refreshed_at
+                """, rating.providerId(), rating.overallRating(), rating.ratingCount(),
+                Timestamp.from(rating.refreshedAt()));
     }
 }

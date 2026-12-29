@@ -32,7 +32,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  */
 // No Kafka here: an empty reply-topic list keeps the CP reply listener off, and the outbox relay waits an hour.
 @SpringBootTest(properties = {"eureka.client.enabled=false", "pp.messaging.reply-topics=",
-        "pp.messaging.outbox.poll-interval=1h"})
+        "pp.messaging.outbox.poll-interval=1h",
+        "rating.room-events.enabled=false"})
 @Testcontainers
 class RatingSchemaTest {
 

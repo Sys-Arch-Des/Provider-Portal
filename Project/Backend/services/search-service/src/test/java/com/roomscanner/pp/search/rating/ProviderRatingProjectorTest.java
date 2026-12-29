@@ -12,6 +12,8 @@ import com.roomscanner.pp.search.query.SearchCriteria;
 import com.roomscanner.pp.search.query.SearchRepository;
 import com.roomscanner.pp.search.query.SearchService;
 import com.roomscanner.pp.search.query.Stay;
+import com.roomscanner.pp.search.shard.SearchDatabaseUnavailableException;
+import com.roomscanner.pp.search.shard.SearchShardRouter;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -97,6 +99,28 @@ class ProviderRatingProjectorTest extends SearchDatabasesTestSupport {
         projector.apply(rating("4.25", 12, MORNING));
 
         assertThat(stored("VN")).containsExactly(new BigDecimal("4.3"), 12);
+    }
+
+    @Test
+    void aCountryThatIsDownDoesNotHoldBackTheOthersAndTheEventIsTriedAgain() {
+        ProviderRatingProjector usDown = new ProviderRatingProjector(DATABASES, new SearchShardRouter(DATABASES) {
+            @Override
+            public JdbcTemplate forCountry(String country) {
+                if (country.equals("US")) {
+                    throw new SearchDatabaseUnavailableException("US");
+                }
+                return super.forCountry(country);
+            }
+        });
+
+        assertThatThrownBy(() -> usDown.apply(rating("4.6", 10, MORNING)))
+                .isInstanceOf(SearchDatabaseUnavailableException.class); // the error handler tries again
+        assertThat(stored("VN")).containsExactly(new BigDecimal("4.6"), 10); // US comes first, VN is written anyway
+        assertThat(stored("US")).isEmpty();
+
+        projector.apply(rating("4.6", 10, MORNING)); // the retry once US is back
+        assertThat(stored("US")).containsExactly(new BigDecimal("4.6"), 10);
+        assertThat(stored("VN")).containsExactly(new BigDecimal("4.6"), 10);
     }
 
     @ParameterizedTest // rating, count

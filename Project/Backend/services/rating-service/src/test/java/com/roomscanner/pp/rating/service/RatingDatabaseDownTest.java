@@ -43,6 +43,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  */
 @SpringBootTest(properties = {"eureka.client.enabled=false", "pp.messaging.reply-topics=",
         "pp.messaging.outbox.poll-interval=1h",
+        "rating.room-events.enabled=false",
         "spring.datasource.hikari.connection-timeout=1000"})
 @Testcontainers
 class RatingDatabaseDownTest {

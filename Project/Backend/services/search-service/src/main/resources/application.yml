@@ -11,6 +11,10 @@ spring:
       auto-offset-reset: earliest  # a new Search Service loads the rooms that already exist
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      # Keep trying a topic this service may not read yet (a Machine 4 grant missing, M2-64 review), instead of
+      # stopping the listener for good until a restart.
+      auth-exception-retry-interval: 10s
 
 # One Search Directory DB + one search DB per country (PP-SEARCH-U01). To add a country, give it a URL, user and password
 # here or as SEARCH_DATABASES_COUNTRIES_<code>_URL, _USERNAME and _PASSWORD; its tables are created at the next start.

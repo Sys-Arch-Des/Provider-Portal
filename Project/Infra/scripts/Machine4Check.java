@@ -36,7 +36,7 @@ class Machine4Check {
         TOPICS.put("rs.pp.payment.command.result", Set.of(READ));
         // Both endpoints of these internal flows run as pp.
         for (String name : List.of("pp.room.events", "pp.discount.request", "pp.discount.response",
-                "pp.search.top.request", "pp.search.top.response"))
+                "pp.search.top.request", "pp.search.top.response", "pp.rating.events"))
             TOPICS.put(name, Set.of(READ, WRITE));
     }
 
@@ -193,7 +193,7 @@ class Machine4Check {
 
     static void dryRun() {
         if (up(200, "{\"status\":\"UP\",") || !up(200, "{\"details\":{},\"status\":\"UP\"}")
-                || TOPICS.size() != 21 || !up(200, "{\"status\":\"UP\"}") || up(503, "{\"status\":\"UP\"}")
+                || TOPICS.size() != 22 || !up(200, "{\"status\":\"UP\"}") || up(503, "{\"status\":\"UP\"}")
                 || up(200, "{\"status\":\"DOWN\"}") || up(200, "{\"child\":{\"status\":\"UP\"}}")
                 || !missing(TOPICS.get("rs.pp.booking.request"), Set.of(READ)).isEmpty()
                 || !missing(TOPICS.get("rs.pp.booking.outcome"), Set.of(WRITE)).isEmpty()

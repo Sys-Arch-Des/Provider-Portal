@@ -20,6 +20,8 @@ import org.springframework.stereotype.Component;
 @Component
 class RatingEventListener {
 
+    static final String LISTENER_ID = "search-rating-events";
+
     private static final Logger log = LoggerFactory.getLogger(RatingEventListener.class);
 
     private final ProviderRatingProjector projector;
@@ -30,7 +32,9 @@ class RatingEventListener {
         this.codec = codec;
     }
 
-    @KafkaListener(topics = "${search.rating-events.topic}", groupId = "${search.rating-events.group}")
+    // From the earliest offset, so a new Search group reads the ratings published before it started.
+    @KafkaListener(id = LISTENER_ID, topics = "${search.rating-events.topic}", groupId = "${search.rating-events.group}",
+            properties = "auto.offset.reset=earliest")
     void onMessage(String message) {
         ProviderRatingUpdated rating;
         try {
