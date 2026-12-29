@@ -74,15 +74,6 @@ export interface Country {
 /** Minor units, as in api-contract.md. Shared with other features, so it lives in utils/. */
 export type { Money };
 
-/** Read-only data for the "How guests see you" card. [GUESS] endpoint, see README. */
-export interface GuestPreviewStats {
-  photoUrl: string | null;
-  rating: number | null;
-  reviewCount: number;
-  amenities: string[];
-  fromPrice: Money | null;
-}
-
 /** The reviews on the "How guests see you" card. */
 export interface GuestPreviewReviews {
   /** null without a rating yet. */

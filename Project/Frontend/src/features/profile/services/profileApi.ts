@@ -9,7 +9,6 @@ import type {
   Country,
   GuestPreviewReviews,
   GuestPreviewRooms,
-  GuestPreviewStats,
   LogoView,
   PartnerSharing,
   ProfileApiError,
@@ -38,7 +37,6 @@ export interface ProfileApi {
   updateProfile(patch: ProfilePatchRequest, opts: UpdateProfileOptions): Promise<ProfileView>;
   uploadLogo(file: File): Promise<LogoView>;
   getCountries(signal?: AbortSignal): Promise<Country[]>;
-  getGuestPreview(signal?: AbortSignal): Promise<GuestPreviewStats>;
   /** The provider's rating and review count. Can take 30 seconds while the Customer Portal does not answer. */
   getGuestPreviewReviews(signal?: AbortSignal): Promise<GuestPreviewReviews>;
   /** The lowest price, facilities and cover photo of the rooms that guests can book. */
@@ -102,9 +100,6 @@ export function createHttpProfileApi(http: HttpClient): ProfileApi {
     },
 
     getCountries: (signal) => http.get<Country[]>('/api/v1/reference/countries', { signal }),
-
-    // [GUESS] not in the design's endpoint table yet; see README.
-    getGuestPreview: (signal) => http.get<GuestPreviewStats>('/api/v1/providers/me/guest-preview', { signal }),
 
     // No service has an endpoint for the preview card, so it is put together from Rating and Room Service (#346).
     getGuestPreviewReviews: async (signal) => {
