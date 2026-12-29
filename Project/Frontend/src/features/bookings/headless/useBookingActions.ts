@@ -14,7 +14,7 @@ export type ActionOutcome =
   | { kind: 'changed'; booking: BookingListItem | null }
   /**
    * The booking is still as it was. `other` can be tried again; the two others cannot: the payment has not arrived, or
-   * the check-in day has started, so the booking can no longer be cancelled (known only once the booking was read again).
+   * the check-in day has started, so the booking can no longer be cancelled.
    */
   | { kind: 'failed'; reason: FailReason }
   /** The bookings could not be read either: the action may or may not have worked. */
@@ -56,9 +56,9 @@ export function useBookingActions({ apply, refresh }: UseBookingActionsOptions) 
         const code = e instanceof HttpError ? e.code : undefined;
         const reason: FailReason = (code && REFUSALS.get(code)) || 'other';
         const items = await refresh();
-        // Only a missing payment is certain without reading the booking again. BOOKING_NOT_CANCELLABLE also comes for a
-        // booking that is already cancelled or completed, perhaps by this very action, so it needs the read (#310 review).
-        if (!items) return reason === 'payment-not-received' ? { kind: 'failed', reason } : { kind: 'unknown' };
+        // The two refusals with a reason are certain without reading the booking again. BOOKING_CHANGED is not: this very
+        // action may have changed the booking in an earlier try whose answer was lost.
+        if (!items) return reason === 'other' ? { kind: 'unknown' } : { kind: 'failed', reason };
         const now = items.find((b) => b.bookingId === id) ?? null;
         if (now && isDone(now)) return { kind: 'done' };
         if (now?.bookingStatus === booking.bookingStatus) return { kind: 'failed', reason };
@@ -74,7 +74,7 @@ export function useBookingActions({ apply, refresh }: UseBookingActionsOptions) 
   /** All resolve to null when an action on the same booking is still running. */
   const confirm = useCallback((b: BookingListItem) => run(b, hasStatus('APPROVED'), () => service.approve(b.bookingId)), [run, service]);
   const cancel = useCallback(
-    (b: BookingListItem, reason: string) => run(b, hasStatus('CANCELLED_BY_PROVIDER'), () => service.cancel(b.bookingId, reason)),
+    (b: BookingListItem, reason: string) => run(b, hasStatus('CANCELLED_BY_PROVIDER'), () => service.cancel(b.bookingId, reason, b.bookingStatus)),
     [run, service],
   );
 

@@ -115,7 +115,7 @@ class MoneyReturnResultsTest extends BookingDatabasesTestSupport {
         assertThat(snapshot.at("/payment/releaseReference").textValue()).isEqualTo(released);
         assertChangedOnce();
 
-        receptionist().cancel(seeded.provider(), seeded.booking(), "Closed");
+        receptionist().cancel(seeded.provider(), seeded.booking(), "Closed", "APPROVED");
         assertThat(shard.queryForList("SELECT type FROM payment_operation WHERE status = 'PENDING'", String.class))
                 .containsExactly("REFUND");
     }
@@ -126,7 +126,7 @@ class MoneyReturnResultsTest extends BookingDatabasesTestSupport {
     void aReleaseResultAfterACancellationChangesOnlyTheRelease(String status, String reference, String failure,
             String released) throws Exception {
         UUID release = approveEscrow();
-        receptionist().cancel(seeded.provider(), seeded.booking(), "Closed");
+        receptionist().cancel(seeded.provider(), seeded.booking(), "Closed", "APPROVED");
         UUID refund = shard.queryForObject("SELECT operation_id FROM payment_operation WHERE type = 'REFUND'", UUID.class);
 
         results.apply(releaseResult(release, status, reference, failure));
@@ -215,7 +215,7 @@ class MoneyReturnResultsTest extends BookingDatabasesTestSupport {
     /** Pays the booking in this way, cancels it, and gives the operation that CP must answer. */
     private UUID cancel(String paymentStatus) {
         shard.update("UPDATE payment SET status = ?", paymentStatus);
-        receptionist().cancel(seeded.provider(), seeded.booking(), "Closed");
+        receptionist().cancel(seeded.provider(), seeded.booking(), "Closed", "PENDING");
         return shard.queryForObject("SELECT operation_id FROM payment_operation", UUID.class);
     }
 

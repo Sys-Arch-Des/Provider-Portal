@@ -35,6 +35,15 @@ class BookingRefused extends RuntimeException {
                         + bookingStatus + ".");
     }
 
+    static BookingRefused changed(String bookingStatus) {
+        return new BookingRefused(HttpStatus.CONFLICT, "BOOKING_CHANGED",
+                "The booking has changed since it was shown. It is now " + bookingStatus + ".");
+    }
+
+    static BookingRefused missingExpectedStatus() {
+        return new BookingRefused(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "The expected status is required.");
+    }
+
     static BookingRefused invalidReason(int maxLength) {
         return new BookingRefused(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR",
                 "A reason of 1 to " + maxLength + " characters is required.");

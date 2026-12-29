@@ -8,18 +8,18 @@ import type { BookingListItem } from '../types';
 import { useBookingActions } from './useBookingActions';
 
 const mock = createMockBookingService(0, () => new Date('2027-01-08T09:00:00Z'));
-const notCancellable = new HttpError(409, { code: 'BOOKING_NOT_CANCELLABLE', message: 'x', retryable: false });
+const refusal = (code: string) => new HttpError(409, { code, message: 'x', retryable: false });
 
-function renderActions(refresh: () => Promise<BookingListItem[] | null>) {
-  const service = { ...mock, cancel: vi.fn().mockRejectedValue(notCancellable) };
+function renderActions(code: string, refresh: () => Promise<BookingListItem[] | null>) {
+  const service = { ...mock, cancel: vi.fn().mockRejectedValue(refusal(code)) };
   const wrapper = ({ children }: { children: ReactNode }) => <BookingServiceProvider service={service}>{children}</BookingServiceProvider>;
   return renderHook(() => useBookingActions({ apply: () => {}, refresh }), { wrapper });
 }
 
 describe('useBookingActions', () => {
-  it('says a request can’t be declined any more when its check-in day has started, not "try again"', async () => {
+  it.each([['read again', true], ['not read again', false]])('says a request can’t be declined any more when its check-in day has started: %s', async (_, read) => {
     const [request] = (await mock.listBookings()).filter((b) => b.bookingStatus === 'PENDING');
-    const { result } = renderActions(async () => [request]);
+    const { result } = renderActions('BOOKING_NOT_CANCELLABLE', async () => (read ? [request] : null));
 
     let outcome;
     await act(async () => {
@@ -29,10 +29,10 @@ describe('useBookingActions', () => {
     expect(outcome).toEqual({ kind: 'failed', reason: 'not-cancellable' });
   });
 
-  /** The same 409 comes for a booking that is already cancelled, perhaps by an earlier try whose answer was lost. */
-  it('says it can’t tell when the bookings can’t be read again, instead of blaming the check-in day', async () => {
+  /** The booking may have changed through an earlier try of the same action, whose answer was lost. */
+  it('says it can’t tell when the booking changed and can’t be read again', async () => {
     const [request] = (await mock.listBookings()).filter((b) => b.bookingStatus === 'PENDING');
-    const { result } = renderActions(async () => null);
+    const { result } = renderActions('BOOKING_CHANGED', async () => null);
 
     let outcome;
     await act(async () => {
@@ -40,5 +40,17 @@ describe('useBookingActions', () => {
     });
 
     expect(outcome).toEqual({ kind: 'unknown' });
+  });
+
+  it('says a second try worked when the first one did but its answer was lost', async () => {
+    const [request] = (await mock.listBookings()).filter((b) => b.bookingStatus === 'PENDING');
+    const { result } = renderActions('BOOKING_CHANGED', async () => [{ ...request, bookingStatus: 'CANCELLED_BY_PROVIDER' }]);
+
+    let outcome;
+    await act(async () => {
+      outcome = await result.current.cancel(request, '');
+    });
+
+    expect(outcome).toEqual({ kind: 'done' });
   });
 });
