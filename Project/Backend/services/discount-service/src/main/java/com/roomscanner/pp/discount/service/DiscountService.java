@@ -99,7 +99,7 @@ public class DiscountService {
      * Give one of the provider's own rooms an active package of the same provider. A room has at most one package,
      * so this replaces the package it had before. The owner comes from the Room Service's room events (#106):
      * 404 while no event has arrived for the room, 403 if it is another provider's room, even when it has no
-     * package yet.
+     * package yet, and 409 ROOM_ARCHIVED for an archived room (#201).
      */
     public RoomPolicy assignPackage(UUID providerId, UUID roomId, UUID packageId) {
         DiscountPackage pkg = lockOwnedPackage(providerId, packageId);
@@ -110,6 +110,9 @@ public class DiscountService {
                 .orElseThrow(() -> DiscountException.notFound("Room not found"));
         if (!owner.equals(providerId)) {
             throw DiscountException.forbidden("This room belongs to another provider");
+        }
+        if (rooms.isArchived(roomId)) {
+            throw DiscountException.conflict("ROOM_ARCHIVED", "An archived room can't get a package");
         }
         int changed = policies.upsertForProvider(roomId, packageId, providerId, now());
         if (changed == 0) {
