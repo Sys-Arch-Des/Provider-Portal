@@ -143,8 +143,11 @@ public class Room extends AssignedIdEntity {
         return roomId;
     }
 
-    /** Its images were added, removed or moved: a new version, so readers of room.upserted see the change. */
-    void imagesChanged(Instant now) {
+    /**
+     * A new version without new details: its images changed, or Booking Service must take the room as open again.
+     * Readers of room.upserted then see it.
+     */
+    public void touch(Instant now) {
         this.updatedAt = now;
     }
 

@@ -26,7 +26,7 @@ public record RoomView(
     public record ImageView(UUID imageId, String url, String thumbUrl, int sortOrder, String altText) {
     }
 
-    static RoomView from(Room room) {
+    public static RoomView from(Room room) {
         return new RoomView(room.getRoomId(), room.getBranchId(), room.getName(), room.getDescription(),
                 room.getRoomType(), room.getMaxGuests(), room.getQuantity(), room.getPricePerNight(),
                 room.getAvailableFrom(), room.getAvailableUntil(), room.isBookable(), room.getAmenities(),

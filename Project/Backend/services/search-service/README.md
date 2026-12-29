@@ -26,7 +26,7 @@ A database that is down at start, or a country in the directory that this instan
 - **A room with a status other than `ACTIVE` leaves search.**
 - **A missing field:** the event is logged and dropped. Only the address and the sale window dates may be missing.
 - **A database is down:** the event is tried again without a limit, waiting 1 s to 30 s (`search.room-events.retry.*`). Later events of that partition wait, also those of other countries.
-- **Any other failure** (unknown country, a room that changed country, refused value): the event is kept in `room_event_failure` and the next one goes on. After the cause is fixed, send its `payload` to `pp.room.events` again with the same key, then delete the row.
+- **Any other failure** (unknown country, a room that changed country, refused value): the event is kept in `room_event_failure` and the next one goes on. After the cause is fixed, send its `payload` again to the topic in that row (`pp.room.events` or `pp.rating.events`) with the same key, then delete the row.
 
 ## Requests from the Customer Portal (contract §3)
 
@@ -81,11 +81,24 @@ A keyword matches in one of three ways:
 
 Providers are ordered by text relevance, name similarity, rating (unrated last) and ID. A cursor holds the place where the page ended.
 
+## Rating events (`pp.rating.events`, M2-64)
+
+`RatingEventListener` (group `rs.pp.search.rating-events`) reads `provider.rating.updated` from the Rating Service: `{ providerId, overallRating, ratingCount, refreshedAt }`. `ProviderRatingProjector` writes it to `search_provider_rating` in every country's database, because a search reads only one database and a provider can have rooms in any country. PP-01, PP-02, PP-03 and the top providers show it from there.
+
+- **Older or repeated events change nothing:** only a newer `refreshed_at` replaces the stored rating. Kafka may deliver an event twice.
+- **No reviews:** `overall_rating` is null and `rating_count` 0, never 0 stars (also when a sender writes 0 with a count of 0).
+- **CP does not answer:** the Rating Service publishes nothing, so the last known rating stays.
+- **Every provider with a room gets a rating:** the Rating Service asks CP for each provider once an hour (and when the provider opens its Reviews page), so a provider who never opens that page is rated too.
+- **From the earliest offset:** a new Search group reads every rating still on the topic; `pp.rating.events` is compacted by `providerId`, so the newest rating of every provider stays on it. A database emptied under an existing group is not read again from the topic (the group has passed those events); the Rating Service's hourly refresh fills it within an hour.
+- **The average has one decimal** (`numeric(2,1)`), as Search shows it: 4.25 is stored as 4.3.
+- **An invalid event** (a rating outside 0 to 5, a negative count, a count without a rating, a missing field) is logged and dropped.
+- **A database is down:** the event being tried is still written to every other country, then it is tried again without a limit, as for room events (`search.room-events.retry.*`, one error handler for both topics); a country already written is written again harmlessly. The events behind it on the partition wait until it succeeds, also for the healthy countries. If one country refuses the rating for good and another is only down, the temporary failure wins, so the event is retried and not set aside. Any other failure is kept in `room_event_failure` with its topic.
+- **The topic is not granted yet** (Machine 4): the listener tries again every 10 s (`spring.kafka.listener.auth-exception-retry-interval`) and reads the waiting ratings once the grant exists, without a restart. After the grant it can take up to 5 minutes, until Kafka refreshes its list of topics (`metadata.max.age.ms`). PP-01 to PP-03 and room events are not affected.
+
 ## Known limits
 
 - **Provider name, category and logo** are not in room events, and the Account Service does not publish them yet. A provider without a name or category is left out of PP-01 and PP-02. A new room copies them from another room of the same provider.
 - **Bookings do not lower the free rooms yet:** nothing fills `search_availability`. PP-08 checks again before a booking.
-- **Ratings** are null until a rating feed fills `search_provider_rating`.
 
 ## When a database is down
 

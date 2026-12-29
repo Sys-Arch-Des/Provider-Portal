@@ -5,6 +5,7 @@ import com.roomscanner.pp.messaging.outbox.OutboxWriter;
 import com.roomscanner.pp.room.branch.Branch;
 import com.roomscanner.pp.room.branch.ServiceCity;
 import com.roomscanner.pp.room.listing.Room;
+import java.time.Instant;
 import org.springframework.stereotype.Component;
 
 /**
@@ -28,5 +29,11 @@ public class RoomEventOutbox {
     public void roomUpserted(Room room, Branch branch, ServiceCity city) {
         writer.enqueueEvent(Topics.ROOM_EVENTS, room.getRoomId().toString(), RoomUpserted.TYPE,
                 RoomUpserted.of(room, branch, city));
+    }
+
+    /** The last event of a room that moved to the archive: the next version, no longer {@code ACTIVE}. */
+    public void roomArchived(Room room, Branch branch, ServiceCity city, Instant archivedAt) {
+        writer.enqueueEvent(Topics.ROOM_EVENTS, room.getRoomId().toString(), RoomUpserted.TYPE,
+                RoomUpserted.of(room, branch, city).archived(archivedAt));
     }
 }

@@ -15,7 +15,7 @@ import java.util.UUID;
  * {@code room_locator} and Search for {@code search_listing}, so neither has to call back or wait for the branch event.
  * Consumers keep the highest {@code sourceVersion} per room.
  *
- * @param status always {@code ACTIVE}; an archived room gets its own event
+ * @param status {@code ACTIVE}, or {@code ARCHIVED} in the last event of a room: consumers stop offering it
  */
 record RoomUpserted(
         UUID roomId,
@@ -54,5 +54,12 @@ record RoomUpserted(
                 room.getImages().stream()
                         .map(i -> new Image(i.getPublicUrl(), i.getThumbUrl(), i.getSortOrder())).toList(),
                 room.getVersion(), room.getUpdatedAt());
+    }
+
+    /** The version after this one, with the same details, no longer on sale. */
+    RoomUpserted archived(Instant at) {
+        return new RoomUpserted(roomId, branchId, providerId, countryCode, cityCode, branchAddress, timezone, name,
+                description, roomType, capacity, quantity, pricePerNight, availableFrom, availableUntil, false,
+                "ARCHIVED", amenities, images, sourceVersion + 1, at);
     }
 }

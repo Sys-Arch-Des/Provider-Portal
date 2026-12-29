@@ -2,6 +2,8 @@ package com.roomscanner.pp.rating.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.roomscanner.pp.messaging.Topics;
+import com.roomscanner.pp.messaging.outbox.OutboxWriter;
 import com.roomscanner.pp.rating.cp.RatingStatistics;
 import com.roomscanner.pp.rating.cp.RatingStatsClient;
 import com.roomscanner.pp.rating.cp.RatingStatsResult;
@@ -26,6 +28,9 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * CP-02 statistics with a cache in {@code provider_rating_cache} (M2-38c, PP-RATING-U01/U02). The summary API uses
@@ -47,6 +52,10 @@ import org.springframework.stereotype.Component;
  * that cannot be reached only costs a cache miss: Hikari gives up after 2 s
  * ({@code spring.datasource.hikari.connection-timeout}) and a query that hangs after 5 s ({@code socketTimeout}). The review list
  * is not cached ({@code comments} stays empty): it is paged by CP and must drop an archived review at once.
+ *
+ * <p>M2-64: when a new answer replaces the row, a {@code provider.rating.updated} event is written to the outbox in the
+ * same transaction, and the relay publishes it on pp.rating.events for Search. So Search gets every answer the cache
+ * keeps and nothing else: a refusal or no reply publishes nothing, and Search keeps the last known rating.
  */
 @Component
 @Primary
@@ -61,11 +70,14 @@ class CachedRatingStats implements RatingStatsSource {
     private final Clock clock;
     private final ExecutorService workers;
     private final Duration ttl;
+    private final TransactionTemplate transactions;
+    private final OutboxWriter outbox;
     private final ConcurrentMap<UUID, CompletableFuture<RatingStatsResult>> inFlight = new ConcurrentHashMap<>();
 
     CachedRatingStats(RatingStatsClient cp, RatingRequestLog requests, JdbcTemplate jdbc, ObjectMapper json,
                       Clock clock, @Qualifier("ratingWorkers") ExecutorService workers,
-                      @Value("${rating.cache.ttl:10m}") Duration ttl) {
+                      @Value("${rating.cache.ttl:10m}") Duration ttl, PlatformTransactionManager transactions,
+                      OutboxWriter outbox) {
         this.cp = cp;
         this.requests = requests;
         this.jdbc = jdbc;
@@ -73,6 +85,8 @@ class CachedRatingStats implements RatingStatsSource {
         this.clock = clock;
         this.workers = workers;
         this.ttl = ttl;
+        this.transactions = new TransactionTemplate(transactions);
+        this.outbox = outbox;
     }
 
     @Override
@@ -160,22 +174,30 @@ class CachedRatingStats implements RatingStatsSource {
 
     /**
      * Keeps CP's answer, stamped with the time the request was made: a reply to an older request never replaces the
-     * answer to a newer one. A failed write only costs a cache miss.
+     * answer to a newer one. Only when the row is replaced is the answer published for Search, in the same transaction
+     * (M2-64). A failed write only costs a cache miss, and then nothing is published.
      */
     private void store(UUID providerId, RatingStatistics statistics, Instant askedAt) {
         try {
-            jdbc.update("""
-                    INSERT INTO provider_rating_cache (provider_id, overall_average, overall_count, statistics,
-                                                       comments, fetched_at, expires_at)
-                    VALUES (?, ?, ?, ?::jsonb, '[]'::jsonb, ?, ?)
-                    ON CONFLICT (provider_id) DO UPDATE
-                        SET overall_average = EXCLUDED.overall_average, overall_count = EXCLUDED.overall_count,
-                            statistics = EXCLUDED.statistics, fetched_at = EXCLUDED.fetched_at,
-                            expires_at = EXCLUDED.expires_at
-                        WHERE provider_rating_cache.fetched_at < EXCLUDED.fetched_at
-                    """, providerId, statistics.overall().average(), statistics.overall().count(),
-                    json.writeValueAsString(statistics), Timestamp.from(askedAt), Timestamp.from(askedAt.plus(ttl)));
-        } catch (DataAccessException | JsonProcessingException e) {
+            String body = json.writeValueAsString(statistics);
+            transactions.executeWithoutResult(status -> {
+                int replaced = jdbc.update("""
+                        INSERT INTO provider_rating_cache (provider_id, overall_average, overall_count, statistics,
+                                                           comments, fetched_at, expires_at)
+                        VALUES (?, ?, ?, ?::jsonb, '[]'::jsonb, ?, ?)
+                        ON CONFLICT (provider_id) DO UPDATE
+                            SET overall_average = EXCLUDED.overall_average, overall_count = EXCLUDED.overall_count,
+                                statistics = EXCLUDED.statistics, fetched_at = EXCLUDED.fetched_at,
+                                expires_at = EXCLUDED.expires_at
+                            WHERE provider_rating_cache.fetched_at < EXCLUDED.fetched_at
+                        """, providerId, statistics.overall().average(), statistics.overall().count(), body,
+                        Timestamp.from(askedAt), Timestamp.from(askedAt.plus(ttl)));
+                if (replaced == 1) {
+                    outbox.enqueueEvent(Topics.RATING_EVENTS, providerId.toString(), ProviderRatingUpdated.TYPE,
+                            ProviderRatingUpdated.of(providerId, statistics, askedAt));
+                }
+            });
+        } catch (DataAccessException | TransactionException | JsonProcessingException e) {
             log.warn("Rating cache not written for provider {}: {}", providerId, e.getClass().getSimpleName());
         }
     }
