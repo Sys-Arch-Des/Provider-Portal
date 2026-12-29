@@ -68,7 +68,8 @@ never open their Reviews page:
 - `RatingRefresh` runs every minute (`rating.refresh.tick`). It takes up to 50 due providers (`rating.refresh.batch-size`)
   and moves their turn one hour on (`rating.refresh.interval`, `RATING_REFRESH_INTERVAL`) in the same statement, with
   `FOR UPDATE SKIP LOCKED`, so two copies never ask for the same provider. Each one goes through the cache: a new
-  answer is stored and published, a failure publishes nothing and waits for the next turn.
+  answer is stored and published; a failure publishes nothing, and that provider is asked again after 5 minutes
+  (`rating.refresh.retry-after`), so a provider who was due while CP was stopped gets its rating soon after CP is back.
 - So CP gets one CP-02 request per provider per hour, plus the page loads after the 10-minute cache.
 
 - **Same figures as CP:** `overallRating` and `ratingCount` are CP's overall average and count. With no reviews the

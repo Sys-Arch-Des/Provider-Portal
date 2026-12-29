@@ -28,6 +28,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** M2-64 on real PostgreSQL: a provider's rating from the Rating Service in every country's search database. */
@@ -121,6 +122,24 @@ class ProviderRatingProjectorTest extends SearchDatabasesTestSupport {
         projector.apply(rating("4.6", 10, MORNING)); // the retry once US is back
         assertThat(stored("US")).containsExactly(new BigDecimal("4.6"), 10);
         assertThat(stored("VN")).containsExactly(new BigDecimal("4.6"), 10);
+    }
+
+    @Test
+    void whenOneCountryRefusesForGoodAndAnotherIsOnlyDownTheEventIsTriedAgain() {
+        ProviderRatingProjector mixed = new ProviderRatingProjector(DATABASES, new SearchShardRouter(DATABASES) {
+            @Override
+            public JdbcTemplate forCountry(String country) {
+                if (country.equals("US")) { // comes first, refuses for good
+                    throw new DataIntegrityViolationException("refused");
+                }
+                throw new SearchDatabaseUnavailableException(country);
+            }
+        });
+
+        assertThatThrownBy(() -> mixed.apply(rating("4.6", 10, MORNING)))
+                .isInstanceOf(SearchDatabaseUnavailableException.class) // retried, not set aside
+                .satisfies(failure -> assertThat(failure.getSuppressed())
+                        .hasOnlyElementsOfType(DataIntegrityViolationException.class));
     }
 
     @ParameterizedTest // rating, count

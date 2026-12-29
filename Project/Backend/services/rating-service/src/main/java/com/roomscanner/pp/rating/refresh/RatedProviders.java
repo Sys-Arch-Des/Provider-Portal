@@ -30,6 +30,16 @@ class RatedProviders {
     }
 
     /**
+     * Brings a provider's next turn forward to {@code delay} from now, for a provider CP did not answer (M2-64 review):
+     * it is asked again in minutes, not after a full interval. A turn that is already sooner is kept.
+     */
+    void retrySoon(UUID providerId, Duration delay) {
+        var next = Timestamp.from(clock.instant().plus(delay));
+        jdbc.update("UPDATE rated_provider SET next_refresh_at = ? WHERE provider_id = ? AND next_refresh_at > ?",
+                next, providerId, next);
+    }
+
+    /**
      * Takes up to {@code limit} due providers, oldest turn first, and moves their next turn {@code interval} on in the
      * same statement. {@code SKIP LOCKED}: two Rating Service copies never take the same provider.
      */

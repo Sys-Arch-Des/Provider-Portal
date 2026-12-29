@@ -36,6 +36,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -52,7 +53,9 @@ import org.testcontainers.kafka.KafkaContainer;
 @SpringBootTest(properties = {
         "eureka.client.enabled=false",
         "pp.messaging.retry.max-resends=1",
-        "pp.messaging.retry.reply-timeout=1s"
+        "pp.messaging.retry.reply-timeout=1s",
+        // M2-64 review: the refresh really runs here, every second.
+        "rating.refresh.tick=1s", "rating.refresh.initial-delay=1s"
 })
 @Testcontainers
 class RatingStatsKafkaTest {
@@ -106,6 +109,9 @@ class RatingStatsKafkaTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    KafkaListenerEndpointRegistry listeners;
 
     private final UUID provider = UUID.randomUUID();
 
@@ -242,6 +248,7 @@ class RatingStatsKafkaTest {
     @Test
     void aRoomEventAddsItsProviderToTheHourlyRefresh() throws Exception {
         // M2-64 review: the provider of every room is refreshed, also if it never opens its Reviews page.
+        cp.answer = request -> RatingStatsClientTest.statistics(provider);
         try (KafkaProducer<String, String> producer = new KafkaProducer<>(Map.<String, Object>of(
                 ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers()),
                 new StringSerializer(), new StringSerializer())) {
@@ -256,6 +263,16 @@ class RatingStatsKafkaTest {
             Thread.sleep(100);
         }
         assertThat(ratedProviders()).isOne();
+        // The schedule asked CP and published the answer, without any page load.
+        assertThat(ratingEventFor(provider)).isNotNull();
+    }
+
+    @Test
+    void theRoomListenerReadsFromTheStartAndKeepsTryingATopicItMayNotReadYet() {
+        var settings = listeners.getListenerContainer("rating-room-events").getContainerProperties();
+
+        assertThat(settings.getKafkaConsumerProperties().getProperty("auto.offset.reset")).isEqualTo("earliest");
+        assertThat(settings.getAuthExceptionRetryInterval()).isEqualTo(Duration.ofSeconds(10));
     }
 
     private int ratedProviders() {

@@ -55,6 +55,7 @@ rating:
     # Each provider's statistics are asked from CP this often and published for Search.
     interval: ${RATING_REFRESH_INTERVAL:PT1H}
     batch-size: 50  # providers asked per tick (one tick a minute)
+    retry-after: PT5M  # a provider CP did not answer is asked again this soon
   cache:
     # How long CP's statistics are kept before PP asks CP again (M2-38c).
     ttl: ${RATING_CACHE_TTL:10m}

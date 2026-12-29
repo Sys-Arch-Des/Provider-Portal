@@ -20,7 +20,8 @@ import org.springframework.stereotype.Component;
  * Asks CP for the statistics of every provider with a room, each once per {@code rating.refresh.interval} (1 h), so
  * Search shows a rating for every provider (M2-64 review). It goes through the cache ({@link RatingStatsSource}): a
  * new answer is stored and published on pp.rating.events, a fresh cached answer was already published, and a failure
- * publishes nothing, so Search keeps the last rating and the provider is tried again at its next turn.
+ * publishes nothing, so Search keeps the last rating. A provider without an answer is asked again after
+ * {@code rating.refresh.retry-after} (5 minutes), not a full interval later.
  */
 @Component
 class RatingRefresh {
@@ -32,16 +33,19 @@ class RatingRefresh {
     private final Duration interval;
     private final int batchSize;
     private final Duration wait;
+    private final Duration retryAfter;
 
     RatingRefresh(RatedProviders providers, RatingStatsSource ratings,
                   @Value("${rating.refresh.interval:PT1H}") Duration interval,
                   @Value("${rating.refresh.batch-size:50}") int batchSize,
-                  @Value("${rating.refresh.wait:PT30S}") Duration wait) {
+                  @Value("${rating.refresh.wait:PT30S}") Duration wait,
+                  @Value("${rating.refresh.retry-after:PT5M}") Duration retryAfter) {
         this.providers = providers;
         this.ratings = ratings;
         this.interval = interval;
         this.batchSize = batchSize;
         this.wait = wait;
+        this.retryAfter = retryAfter;
     }
 
     /** One turn: the due providers, at most {@code batch-size}, asked at the same time. */
@@ -66,8 +70,22 @@ class RatingRefresh {
             Thread.currentThread().interrupt();
             return;
         }
-        long failed = asked.stream().filter(answer -> !(answer.getNow(null) instanceof RatingStatsResult.Found)).count();
+        int failed = 0;
+        for (int i = 0; i < due.size(); i++) {
+            if (!(asked.get(i).getNow(null) instanceof RatingStatsResult.Found)) {
+                failed++;
+                retrySoon(due.get(i));
+            }
+        }
         log.info("Rating refresh asked CP for {} providers, {} without an answer yet", due.size(), failed);
+    }
+
+    private void retrySoon(UUID providerId) {
+        try {
+            providers.retrySoon(providerId, retryAfter);
+        } catch (DataAccessException e) {
+            // The provider keeps its normal turn.
+        }
     }
 
     private CompletableFuture<RatingStatsResult> ask(UUID providerId) {

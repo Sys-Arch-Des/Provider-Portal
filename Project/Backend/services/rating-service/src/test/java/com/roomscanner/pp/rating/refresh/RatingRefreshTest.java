@@ -128,7 +128,7 @@ class RatingRefreshTest {
     }
 
     @Test
-    void noAnswerFromCpPublishesNothingAndTheProviderIsAskedAtItsNextTurn() throws Exception {
+    void noAnswerFromCpPublishesNothingAndTheProviderIsAskedAgainInFiveMinutes() throws Exception {
         answer(new RatingStatsResult.Unavailable("c-1", "CP did not reply after 4 attempts", 4));
         roomEvents.onMessage(roomEvent(provider));
 
@@ -137,9 +137,9 @@ class RatingRefreshTest {
 
         assertThat(published()).isEmpty(); // Search keeps the last rating
         assertThat(jdbc.queryForObject("SELECT next_refresh_at FROM rated_provider WHERE provider_id = ?",
-                Timestamp.class, provider).toInstant()).isEqualTo(Instant.parse("2026-12-29T10:00:00Z"));
+                Timestamp.class, provider).toInstant()).isEqualTo(Instant.parse("2026-12-29T09:05:00Z")); // 5 min, not 1 h
 
-        clock.advance(Duration.ofHours(1));
+        clock.advance(Duration.ofMinutes(5));
         answer(new RatingStatsResult.Refused("c-2", new ReplyError("FORBIDDEN", "not on this platform", false), 1));
         refresh.refreshDue();
         verify(cp, times(2)).fetch(eq(provider), any(UUID.class));
