@@ -34,7 +34,8 @@ import org.testcontainers.kafka.KafkaContainer;
  * #300 on a real Kafka 4.1.1 (the Machine 4 version), with a one-partition reply topic as on Machine 4. Two copies of
  * one service that share a reply group (both Compose files set INSTANCE=1, so two machines get the same group): Kafka
  * gives the reply partition to one copy only, and every request of the other copy ends as UNKNOWN (503 for a
- * provider), as R1 in ratings-joint-test.md. With a reply group of its own each copy gets its replies.
+ * provider), the same symptom as R1 in ratings-joint-test.md (whose cause turned out to be a stopped listener, see
+ * {@link ListenerAuthRetryTest}). With a reply group of its own each copy gets its replies.
  */
 @Testcontainers
 class SharedReplyGroupKafkaTest {

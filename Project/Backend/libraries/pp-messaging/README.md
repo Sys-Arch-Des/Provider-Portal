@@ -43,6 +43,8 @@ Add `pp-messaging` to the service's `pom.xml` (and Flyway, JDBC and the PostgreS
 
 Broker address and login come from `spring.kafka.*`. For Machine 4 see `pp-messaging-machine4.yml` (the password is an environment variable, never in git). The library never creates topics: the Machine 4 operator does.
 
+If the broker refuses the request or reply listener (a topic or group ACL is missing, or the sign-in fails), the listener logs `Authentication/Authorization Exception, retrying in 10000 ms` and tries again every 10 s. It does not stop, so a topic or ACL that Team 14 creates after the service started is picked up without a restart (#300). Spring's `spring.kafka.listener.auth-exception-retry-interval` does not reach these two listeners, because the library builds them itself.
+
 ## Ask (request/reply)
 
 ```java

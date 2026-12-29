@@ -27,16 +27,30 @@ import org.springframework.kafka.listener.MessageListener;
  *
  * <p>{@link #ready()} completes once partitions are assigned <em>and</em> the position on each is fixed. Only replies
  * published after that are guaranteed to be read, so {@link RequestReplyClient} holds back its first send until then.
+ *
+ * <p>If the broker refuses the listener (for example the reply topic's ACL is granted after the service started), it
+ * tries again every {@link #AUTH_RETRY_INTERVAL} instead of stopping (#300).
  */
 public final class ReplyListener implements SmartLifecycle {
 
     private static final Logger log = LoggerFactory.getLogger(ReplyListener.class);
+
+    /**
+     * #300: how long a listener waits before it tries again after the broker refused it (a missing ACL on a topic or
+     * group, or a failed sign-in). Without it Spring stops the listener for good: no reply is read until a restart.
+     */
+    static final Duration AUTH_RETRY_INTERVAL = Duration.ofSeconds(10);
 
     private final KafkaMessageListenerContainer<String, String> container;
     private final CompletableFuture<Void> ready = new CompletableFuture<>();
 
     public ReplyListener(ConsumerFactory<String, String> consumerFactory, List<String> replyTopics, String groupId,
                          ReplyCorrelator correlator) {
+        this(consumerFactory, replyTopics, groupId, correlator, AUTH_RETRY_INTERVAL);
+    }
+
+    ReplyListener(ConsumerFactory<String, String> consumerFactory, List<String> replyTopics, String groupId,
+                  ReplyCorrelator correlator, Duration authRetryInterval) {
         if (replyTopics.isEmpty()) {
             this.container = null;
             this.ready.complete(null); // no replies expected, nothing to wait for
@@ -44,6 +58,7 @@ public final class ReplyListener implements SmartLifecycle {
         }
         ContainerProperties properties = new ContainerProperties(replyTopics.toArray(String[]::new));
         properties.setGroupId(groupId);
+        properties.setAuthExceptionRetryInterval(authRetryInterval);
         Properties overrides = new Properties();
         overrides.setProperty(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "latest");
         properties.setKafkaConsumerProperties(overrides);
