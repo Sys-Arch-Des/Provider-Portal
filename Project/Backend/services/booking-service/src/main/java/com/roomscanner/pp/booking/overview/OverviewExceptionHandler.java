@@ -15,6 +15,7 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -47,6 +48,11 @@ class OverviewExceptionHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     ResponseEntity<ErrorResponse> badValue(MethodArgumentTypeMismatchException bad) {
         return answer(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", bad.getName() + " is not valid", false);
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    ResponseEntity<ErrorResponse> missingValue(MissingServletRequestParameterException missing) {
+        return answer(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", missing.getParameterName() + " is missing", false);
     }
 
     /** One shard that does not answer is enough: a list without its bookings would look complete. */
