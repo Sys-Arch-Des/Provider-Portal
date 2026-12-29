@@ -1,6 +1,6 @@
 package com.roomscanner.pp.gateway.error;
 
-import io.netty.handler.timeout.ReadTimeoutException;
+import io.netty.handler.timeout.TimeoutException;
 import java.net.ConnectException;
 import org.springframework.cloud.gateway.support.NotFoundException;
 import org.springframework.core.annotation.Order;
@@ -13,7 +13,7 @@ import reactor.core.publisher.Mono;
 /**
  * BE-U07: when no instance of a service is registered, or the one chosen refuses the connection, the web app gets
  * {@code 503 TEMPORARILY_UNAVAILABLE} with {@code Retry-After}, not Spring's default error page.
- * A service that has the request and does not answer in time ({@link ResponseLimit}) gives
+ * A service that does not take the request or does not answer it in time ({@link ResponseLimit}) gives
  * {@code 504 GATEWAY_TIMEOUT} instead: it may have done what it was asked, so a resend could repeat it.
  * Every other error, such as the 404 for a path no route matches, goes on to Spring's default handler.
  */
@@ -32,7 +32,7 @@ class ServiceUnavailableHandler implements WebExceptionHandler {
         if (exchange.getResponse().isCommitted()) {
             return Mono.error(error);
         }
-        if (error instanceof ReadTimeoutException) {
+        if (error instanceof TimeoutException) { // while the request was written, or while waiting for the answer
             return errors.timedOut(exchange);
         }
         return isUnreachable(error) ? errors.unavailable(exchange) : Mono.error(error);

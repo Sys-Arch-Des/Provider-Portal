@@ -152,14 +152,14 @@ describe('http booking service', () => {
     expect((error as HttpError).code).toBe('BOOKING_NOT_PENDING');
   });
 
-  it('cancels with the message to the guest as the reason', async () => {
+  it('cancels with the reason and the status that was on the screen', async () => {
     const change = { bookingId: 'b', bookingStatus: 'CANCELLED_BY_PROVIDER', reservationVersion: 3 };
     const { fetchMock, service } = setUp({ '/api/v1/bookings/b/cancel': () => answer(200, change) });
 
-    await expect(service.cancel('b', 'A pipe burst.')).resolves.toEqual(change);
+    await expect(service.cancel('b', 'A pipe burst.', 'APPROVED')).resolves.toEqual(change);
     const request = call(fetchMock, '/api/v1/bookings/b/cancel');
     expect(request?.method).toBe('POST');
-    expect(JSON.parse(String(request?.body))).toEqual({ reason: 'A pipe burst.' });
+    expect(JSON.parse(String(request?.body))).toEqual({ reason: 'A pipe burst.', expectedStatus: 'APPROVED' });
   });
 
   it('archives and unarchives, and keeps archivedAt: null so the answer is told from an approve', async () => {

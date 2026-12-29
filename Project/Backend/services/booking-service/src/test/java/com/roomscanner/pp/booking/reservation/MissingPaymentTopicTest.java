@@ -48,7 +48,8 @@ class MissingPaymentTopicTest extends BookingDatabasesTestSupport {
                     "pp.discount.response", "pp.room.events");
             try (var booking = startService(kafka.getBootstrapServers()); var cp = consumer(kafka)) {
                 cp.subscribe(List.of(OUTCOMES));
-                assertThat(post(booking, cancelled, "cancel", "{\"reason\": \"Closed\"}")).isEqualTo(200);
+                assertThat(post(booking, cancelled, "cancel", "{\"reason\": \"Closed\", \"expectedStatus\": \"PENDING\"}"))
+                        .isEqualTo(200);
                 Awaitility.await().atMost(Duration.ofSeconds(20)).until(() -> failedSends() > 0);
                 assertThat(post(booking, approved, "approve", "")).isEqualTo(200); // while the money return is stuck
 

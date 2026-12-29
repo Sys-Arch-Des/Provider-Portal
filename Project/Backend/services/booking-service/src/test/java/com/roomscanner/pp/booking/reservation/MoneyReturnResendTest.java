@@ -79,7 +79,7 @@ class MoneyReturnResendTest extends BookingDatabasesTestSupport {
         receptionist().approve(seeded.provider(), seeded.booking());
         lastSentSecondsAgo(61);
         resend.sweep();
-        receptionist().cancel(seeded.provider(), seeded.booking(), "Closed");
+        receptionist().cancel(seeded.provider(), seeded.booking(), "Closed", "APPROVED");
         lastSentSecondsAgo(121);
         resend.sweep();
 
@@ -234,7 +234,7 @@ class MoneyReturnResendTest extends BookingDatabasesTestSupport {
 
     private void cancel(String paymentStatus) {
         shard.update("UPDATE payment SET status = ? WHERE booking_id = ?", paymentStatus, seeded.booking());
-        receptionist().cancel(seeded.provider(), seeded.booking(), "Closed");
+        receptionist().cancel(seeded.provider(), seeded.booking(), "Closed", "PENDING");
     }
 
     private ReceptionistBookingService receptionist() {
