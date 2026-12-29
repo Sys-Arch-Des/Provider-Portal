@@ -70,7 +70,9 @@ never open their Reviews page:
   `FOR UPDATE SKIP LOCKED`, so two copies never ask for the same provider. Each one goes through the cache: a new
   answer is stored and published; a failure publishes nothing, and that provider is asked again after 5 minutes
   (`rating.refresh.retry-after`), so a provider who was due while CP was stopped gets its rating soon after CP is back.
-- So CP gets one CP-02 request per provider per hour, plus the page loads after the 10-minute cache.
+- So CP gets one CP-02 request per provider per hour while it answers, plus the page loads after the 10-minute cache.
+  A provider without an answer is asked again every 5 minutes, up to 12 times an hour, and while CP is silent each try
+  sends up to four messages (first send plus three resends, D1).
 
 - **Same figures as CP:** `overallRating` and `ratingCount` are CP's overall average and count. With no reviews the
   rating is `null` and the count `0`, never 0 stars.
@@ -80,12 +82,14 @@ never open their Reviews page:
   last known rating.
 - **A database that cannot be written** costs the cache row and the event together; the next page load asks CP again.
 - **Machine 4:** `pp.rating.events` is internal to PP and not provisioned yet (requested from Team 14, PP contract §2):
-  compacted by `providerId`, so a new or emptied Search database still finds every provider's newest rating. Until it
+  compacted by `providerId`, so a new Search group still reads every provider's newest rating. A Search database
+  emptied under an existing group is not read again from the topic; the hourly refresh fills it within an hour. Until it
   exists the relay keeps the events and retries; nothing is lost. Reading `pp.room.events` uses the grant `pp`
   already has; the group is covered by the `rs.pp.` group grant.
 - Tests: `RatingCacheTest` (the events in `outbox_event`, the relay is held for an hour), `RatingRefreshTest` (the
-  hourly refresh with a fake clock) and `RatingStatsKafkaTest` (real Kafka: the relay publishes, a room event adds its
-  provider).
+  hourly refresh with a fake clock), `RatingStatsKafkaTest` (real Kafka: the relay publishes, a room event adds its
+  provider) and `RoomEventErrorHandlingTest` (a room event is retried while the Rating DB is down, anything else
+  skipped).
 
 ## Review list from CP (CP-03, M2-38b)
 
