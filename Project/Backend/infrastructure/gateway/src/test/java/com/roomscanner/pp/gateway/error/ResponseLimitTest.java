@@ -5,9 +5,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -46,6 +52,10 @@ class ResponseLimitTest {
                             (request, response) -> response.sendString(
                                     request.receive().aggregate().asString().map(body -> "got " + body.length()))))
             .bindNow();
+    /** Reads only what a test reads from it. */
+    private static final ServerSocket byHand = listen();
+    private static final int SOCKET_LIMIT = 4_000; // @Timeout does not interrupt a socket
+    private static final int PHOTO = 10_000_000; // the largest photo Room Service takes, more than the network buffers hold
 
     @LocalServerPort
     private int port;
@@ -61,16 +71,22 @@ class ResponseLimitTest {
 
     @DynamicPropertySource
     static void route(DynamicPropertyRegistry registry) {
-        String route = "spring.cloud.gateway.server.webflux.routes[0].";
-        registry.add(route + "id", () -> "slow");
-        registry.add(route + "uri", () -> "http://127.0.0.1:" + service.port());
-        registry.add(route + "predicates[0]", () -> "Path=/slow/**");
+        addRoute(registry, 0, "slow", service.port());
+        addRoute(registry, 1, "by-hand", byHand.getLocalPort());
+    }
+
+    private static void addRoute(DynamicPropertyRegistry registry, int index, String name, int port) {
+        String route = "spring.cloud.gateway.server.webflux.routes[" + index + "].";
+        registry.add(route + "id", () -> name);
+        registry.add(route + "uri", () -> "http://127.0.0.1:" + port);
+        registry.add(route + "predicates[0]", () -> "Path=/" + name + "/**");
         registry.add(route + "metadata.public", () -> "true");
     }
 
     @AfterAll
-    static void stop() {
+    static void stop() throws IOException {
         service.disposeNow();
+        byHand.close();
     }
 
     /** The service may have done what it was asked, so only a request that is safe to repeat is called retryable. */
@@ -105,6 +121,38 @@ class ResponseLimitTest {
         }
     }
 
+    /** A service that hangs reads nothing, so the gateway never finishes writing the photo. */
+    @Test
+    void aLargeUploadToAServiceThatHangsEnds() throws Exception {
+        try (var browser = new Socket("127.0.0.1", port)) {
+            sendPhoto(browser);
+            try (var ignored = byHand.accept()) {
+                assertThat(answer(browser)).startsWith("HTTP/1.1 504").contains("GATEWAY_TIMEOUT");
+            } catch (SocketException reset) {
+                // The gateway closes while the browser still sends. Some systems then drop the answer.
+            }
+        }
+    }
+
+    /** The limit is for each write, not for the whole photo. */
+    @Test
+    void aServiceThatReadsALargeUploadSlowlyIsNotCutOff() throws Exception {
+        try (var browser = new Socket("127.0.0.1", port)) {
+            sendPhoto(browser);
+            try (var connection = byHand.accept()) {
+                var in = connection.getInputStream();
+                skipHeaders(in);
+                for (int i = 0; i < 5; i++) {
+                    Thread.sleep(200); // 1 second in all, while the gateway still has part of the photo to write
+                    assertThat(in.readNBytes(PHOTO / 10)).hasSize(PHOTO / 10);
+                }
+                assertThat(in.readNBytes(PHOTO / 2)).hasSize(PHOTO / 2);
+                write(connection, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+                assertThat(answer(browser)).startsWith("HTTP/1.1 200");
+            }
+        }
+    }
+
     /** Rating Service waits up to 30 seconds for CP (D1), and its own answer has to arrive first. */
     @Test
     void theDefaultLimitIsLongerThanAnyServiceTakes() throws Exception {
@@ -112,6 +160,44 @@ class ResponseLimitTest {
 
         assertThat(DurationStyle.detectAndParse(String.valueOf(settings.getProperty("pp.gateway.response-timeout"))))
                 .isGreaterThan(Duration.ofSeconds(30));
+    }
+
+    private static ServerSocket listen() {
+        try {
+            var socket = new ServerSocket();
+            socket.setReceiveBufferSize(65_536); // a larger one would hide how far the service has read
+            socket.setSoTimeout(SOCKET_LIMIT);
+            socket.bind(new InetSocketAddress("127.0.0.1", 0));
+            return socket;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** Sends in the background, because the gateway stops reading when the service does. */
+    private static void sendPhoto(Socket browser) {
+        CompletableFuture.runAsync(() -> {
+            try {
+                write(browser, "POST /by-hand/photo HTTP/1.1\r\nHost: localhost\r\nContent-Length: " + PHOTO + "\r\n\r\n");
+                browser.getOutputStream().write(new byte[PHOTO]);
+            } catch (IOException closed) {
+                // the gateway gave up
+            }
+        });
+    }
+
+    private static void skipHeaders(InputStream in) throws IOException {
+        for (String end = ""; !end.equals("\r\n\r\n"); ) {
+            String next = end + (char) in.read();
+            end = next.substring(Math.max(0, next.length() - 4));
+        }
+    }
+
+    private static String answer(Socket browser) throws IOException {
+        browser.setSoTimeout(SOCKET_LIMIT);
+        byte[] answer = new byte[1000];
+        int length = browser.getInputStream().read(answer);
+        return new String(answer, 0, Math.max(0, length), StandardCharsets.UTF_8);
     }
 
     private static void write(Socket browser, String text) throws IOException {
