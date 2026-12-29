@@ -5,7 +5,7 @@ Booking data is sharded by `branch_id` (BE-M07): every row of one branch lives o
 | Database | Schema | Tables |
 |---|---|---|
 | Booking shard × 2 | `src/main/resources/db/shard` | `room_snapshot`, `room_inventory_day`, `booking_quote`, `quote_hold_night`, `booking`, `order_decision`, `payment`, `payment_operation`, `booking_status_history`, `cancellation_command` (plus `outbox_event` and `inbox_message`, created in every shard by `pp-messaging`'s `MessagingSchema.migrate` at start-up; the directory has no outbox) |
-| Booking Directory | `src/main/resources/db/directory` | `branch_shard_map`, `room_locator`, `booking_locator`, `order_locator`, `command_dispatch`, `customer_booking_index` |
+| Booking Directory | `src/main/resources/db/directory` | `branch_shard_map`, `room_locator`, `booking_locator`, `order_locator`, `command_dispatch`, `customer_booking_index` (not used, see PP-06a) |
 
 Flyway migrates the directory and every shard at startup. Shards are listed under `booking.databases.shards` in `application.yml`.
 
@@ -123,7 +123,7 @@ The quote freezes the package, percentage, amounts and currency, so later change
 - **A pending booking does not expire.** The expiry job only looks at `HELD` quotes.
 - **The price comes from the quote.** A room taken off sale after the hold is still booked, because the customer already paid.
 - **The `BOOKING` locator is stored last, just before the commit.** Approve, cancel and PP-05 find the shard with it. If that write fails, the whole order rolls back, the rooms stay held and CP's resend tries again. If only the commit fails, the locator points to no booking, which harms nothing.
-- **Own threads.** Orders, their lookups (PP-06b) and releases (PP-10) run on `orderPool` (at most 64, no queue), so quotes that wait for CP cannot block a paid order, and a stuck shard cannot hold the Kafka listener.
+- **Own threads.** Orders, their lookups (PP-06b), customers' lists (PP-06a) and releases (PP-10) run on `orderPool` (at most 64, no queue), so quotes that wait for CP cannot block a paid order, and a stuck shard cannot hold the Kafka listener.
 
 | Shown by | What |
 |---|---|
@@ -297,6 +297,23 @@ When CP loses a PP-04 reply, it asks for the decision with `booking.lookup.reque
 - **`providerName` and `branchAddress` are null:** no event brings them to Booking yet.
 
 Shown by the PP-06b tests in `OrderServiceTest` and by `QuoteKafkaTest.aLostReplyIsRecoveredWithoutASecondBooking`.
+
+## A customer's bookings (PP-06a, #283)
+
+CP asks with `booking.list.request`: `platformId`, `customerId`, and optionally `statuses`, `limit` (1 to 50, default 10) and `cursor`. `BookingList` answers one page, ordered by `checkIn` (latest first), then `bookingId`.
+
+- **Every shard is asked.** Bookings are sharded by branch, so one customer's can be on all shards. Each shard gives its next `limit + 1` bookings, and the first `limit` of all of them are the page. The status is therefore always the current one, and bookings from before this feature are listed too.
+- **`customer_booking_index` is not used.** It would be a copy of every status in the directory, to be updated after each change. That pays off with many shards, not with two.
+- **The cursor** holds the last check-in day and booking ID, and belongs to one platform, customer and status filter. `limit` may change between pages. The two values never change, so pages do not repeat or skip a booking, also when a new one arrives. With a status filter, a booking whose status changes between two pages can enter or leave the list.
+- **Ordering by ID uses the text form.** PostgreSQL orders a `uuid` by its bytes; Java's `UUID.compareTo` is signed and would skip bookings.
+
+| Answer | When |
+|---|---|
+| `items` and `nextCursor` | `nextCursor` is null on the last page. An unknown customer gets an empty list |
+| `TEMPORARILY_UNAVAILABLE` | A shard does not answer, every order thread is busy, or the service is stopping. Never a list without the bookings of that shard |
+| `VALIDATION_ERROR` | A missing or wrong field, an unknown status, or a cursor of another list |
+
+Shown by `BookingListTest` and `QuoteKafkaTest.aCustomerListsTheirBookingsFromBothShards`.
 
 ## Release of an unused hold (PP-10, #147)
 

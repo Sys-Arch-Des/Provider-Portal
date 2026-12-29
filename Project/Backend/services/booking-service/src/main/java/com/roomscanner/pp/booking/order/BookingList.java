@@ -51,7 +51,7 @@ class BookingList {
         try {
             return Reply.ok(page(request));
         } catch (DataAccessException failure) {
-            // Never a list without the bookings of a shard that is down. An error when asking again will not help.
+            // Never a list without the bookings of a shard that is down.
             log.atLevel(failure instanceof NonTransientDataAccessException ? Level.ERROR : Level.WARN)
                     .log("PP-06a bookings not listed ({})", failure.getClass().getSimpleName());
             return Reply.failed(ErrorCode.TEMPORARILY_UNAVAILABLE, "Booking list temporarily unavailable");
