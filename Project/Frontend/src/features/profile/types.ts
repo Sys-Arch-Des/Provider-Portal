@@ -83,6 +83,21 @@ export interface GuestPreviewStats {
   fromPrice: Money | null;
 }
 
+/** The reviews on the "How guests see you" card. */
+export interface GuestPreviewReviews {
+  /** null without a rating yet. */
+  rating: number | null;
+  reviewCount: number;
+}
+
+/** What the "How guests see you" card shows of the rooms that guests can book. */
+export interface GuestPreviewRooms {
+  photoUrl: string | null;
+  /** Labels, such as "Free Wi-Fi". */
+  amenities: string[];
+  fromPrice: Money | null;
+}
+
 export interface PartnerSharing {
   status: 'ACTIVE' | 'INACTIVE' | 'EXPIRED';
   /** YYYY-MM-DD */
