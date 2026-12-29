@@ -42,6 +42,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * wait for a new connection (1 s here) instead of failing at once on a dead one.
  */
 @SpringBootTest(properties = {"eureka.client.enabled=false", "pp.messaging.reply-topics=",
+        "pp.messaging.outbox.poll-interval=1h",
+        "rating.room-events.enabled=false",
         "spring.datasource.hikari.connection-timeout=1000"})
 @Testcontainers
 class RatingDatabaseDownTest {

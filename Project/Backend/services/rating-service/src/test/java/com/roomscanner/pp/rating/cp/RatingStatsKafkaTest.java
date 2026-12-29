@@ -7,6 +7,7 @@ import com.roomscanner.pp.messaging.EnvelopeCodec;
 import com.roomscanner.pp.messaging.KafkaOperations;
 import com.roomscanner.pp.messaging.MessageEnvelope;
 import com.roomscanner.pp.messaging.Reply;
+import com.roomscanner.pp.messaging.Topics;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -35,6 +36,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -51,7 +53,9 @@ import org.testcontainers.kafka.KafkaContainer;
 @SpringBootTest(properties = {
         "eureka.client.enabled=false",
         "pp.messaging.retry.max-resends=1",
-        "pp.messaging.retry.reply-timeout=1s"
+        "pp.messaging.retry.reply-timeout=1s",
+        // M2-64 review: the refresh really runs here, every second.
+        "rating.refresh.tick=1s", "rating.refresh.initial-delay=1s"
 })
 @Testcontainers
 class RatingStatsKafkaTest {
@@ -79,7 +83,9 @@ class RatingStatsKafkaTest {
         try (Admin admin = Admin.create(Map.<String, Object>of(
                 AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers()))) {
             admin.createTopics(List.of(new NewTopic(REQUEST_TOPIC, 1, (short) 1),
-                    new NewTopic(RESPONSE_TOPIC, 1, (short) 1))).all().get();
+                    new NewTopic(RESPONSE_TOPIC, 1, (short) 1),
+                    new NewTopic(Topics.RATING_EVENTS, 1, (short) 1),
+                    new NewTopic(Topics.ROOM_EVENTS, 1, (short) 1))).all().get();
         }
         cp = new FakeCp(kafka.getBootstrapServers());
     }
@@ -103,6 +109,9 @@ class RatingStatsKafkaTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    KafkaListenerEndpointRegistry listeners;
 
     private final UUID provider = UUID.randomUUID();
 
@@ -218,6 +227,77 @@ class RatingStatsKafkaTest {
         cp.requestsFor(correlationId.toString(), 1);
         // The reply arrived, so pp-messaging must not resend: wait past the 1 s reply timeout and look again.
         cp.assertNoMoreRequestsFor(correlationId.toString(), Duration.ofMillis(2_500));
+    }
+
+    @Test
+    void aNewAnswerReachesSearchOnPpRatingEvents() throws Exception {
+        // M2-64 end to end: CP answers, the cache keeps it, the outbox relay publishes it for Search.
+        cp.answer = request -> RatingStatsClientTest.statistics(provider);
+
+        assertThat(cachedRatings.fetch(provider).get(20, TimeUnit.SECONDS)).isInstanceOf(RatingStatsResult.Found.class);
+
+        ConsumerRecord<String, String> event = ratingEventFor(provider);
+        MessageEnvelope<JsonNode> envelope = cp.codec.decode(event.value());
+        assertThat(envelope.type()).isEqualTo("provider.rating.updated");
+        assertThat(envelope.payload().get("providerId").asText()).isEqualTo(provider.toString());
+        assertThat(envelope.payload().get("overallRating").decimalValue()).isEqualByComparingTo("4.6");
+        assertThat(envelope.payload().get("ratingCount").asInt()).isEqualTo(10);
+        assertThat(envelope.payload().hasNonNull("refreshedAt")).isTrue();
+    }
+
+    @Test
+    void aRoomEventAddsItsProviderToTheHourlyRefresh() throws Exception {
+        // M2-64 review: the provider of every room is refreshed, also if it never opens its Reviews page.
+        cp.answer = request -> RatingStatsClientTest.statistics(provider);
+        try (KafkaProducer<String, String> producer = new KafkaProducer<>(Map.<String, Object>of(
+                ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers()),
+                new StringSerializer(), new StringSerializer())) {
+            UUID room = UUID.randomUUID();
+            producer.send(new ProducerRecord<>(Topics.ROOM_EVENTS, room.toString(), cp.codec.encode(MessageEnvelope.event(
+                    "room.upserted", Map.of("roomId", room, "providerId", provider, "status", "ACTIVE",
+                            "sourceVersion", 1))))).get(10, TimeUnit.SECONDS);
+        }
+
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (ratedProviders() == 0 && System.nanoTime() < deadline) {
+            Thread.sleep(100);
+        }
+        assertThat(ratedProviders()).isOne();
+        // The schedule asked CP and published the answer, without any page load.
+        assertThat(ratingEventFor(provider)).isNotNull();
+    }
+
+    @Test
+    void theRoomListenerReadsFromTheStartAndKeepsTryingATopicItMayNotReadYet() {
+        var settings = listeners.getListenerContainer("rating-room-events").getContainerProperties();
+
+        assertThat(settings.getKafkaConsumerProperties().getProperty("auto.offset.reset")).isEqualTo("earliest");
+        assertThat(settings.getAuthExceptionRetryInterval()).isEqualTo(Duration.ofSeconds(10));
+    }
+
+    private int ratedProviders() {
+        return jdbc.queryForObject("SELECT count(*) FROM rated_provider WHERE provider_id = ?", Integer.class, provider);
+    }
+
+    /** Reads pp.rating.events from the start until the provider's event comes. */
+    private static ConsumerRecord<String, String> ratingEventFor(UUID provider) {
+        Properties properties = new Properties();
+        properties.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers());
+        properties.put(ConsumerConfig.GROUP_ID_CONFIG, "test-search-" + UUID.randomUUID());
+        properties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        try (KafkaConsumer<String, String> consumer =
+                     new KafkaConsumer<>(properties, new StringDeserializer(), new StringDeserializer())) {
+            consumer.subscribe(List.of(Topics.RATING_EVENTS));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (System.nanoTime() < deadline) {
+                for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofMillis(500))) {
+                    if (provider.toString().equals(record.key())) {
+                        return record;
+                    }
+                }
+            }
+        }
+        throw new AssertionError("No event for " + provider + " on " + Topics.RATING_EVENTS);
     }
 
     /** Waits until the provider's request is logged with its outcome: the cache is written before the log. */
