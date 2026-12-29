@@ -73,7 +73,7 @@ export function createHttpBookingService(http: HttpClient): BookingService {
     },
     getBooking: (bookingId, signal) => http.get<BookingDetail>(path(bookingId), { signal }),
     approve: (bookingId) => http.post<BookingChange>(path(bookingId, '/approve')),
-    cancel: (bookingId, message) => http.post<BookingChange>(path(bookingId, '/cancel'), { body: { reason: message } }),
+    cancel: (bookingId, reason) => http.post<BookingChange>(path(bookingId, '/cancel'), { body: { reason } }),
     archive: (bookingId) => http.post<BookingChange>(path(bookingId, '/archive')),
     unarchive: (bookingId) => http.post<BookingChange>(path(bookingId, '/unarchive')),
   };
