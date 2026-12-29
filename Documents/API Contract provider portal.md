@@ -136,7 +136,7 @@ Covers `PP-BOOK-S01`, `S02`, `U01`, `PP-MONEY-S01`, `M01–M03`, `U01`, `PP-DISC
 
 ### 4.2 How PP routes and protects each command
 
-- **Shard routing (BE-M07).** Booking data is sharded by `branch_id`. PP-08 finds the shard from `roomId` (`room_locator` → `branch_shard_map`). PP-04 and PP-10 find it from `quoteId` (`booking_locator`). PP-05 finds it from `bookingId`. PP-06a reads `customer_booking_index`; PP-06b reads the command claim or `order_locator`. CP never sees a shard.
+- **Shard routing (BE-M07).** Booking data is sharded by `branch_id`. PP-08 finds the shard from `roomId` (`room_locator` → `branch_shard_map`). PP-04 and PP-10 find it from `quoteId` (`booking_locator`). PP-05 finds it from `bookingId`. PP-06a asks every shard for the customer's next page and merges them; PP-06b reads the command claim. CP never sees a shard.
 - **Command claim.** Before any shard write, the Booking Directory claims each PP-08 and PP-04 once in `command_dispatch` by `(platformId, command type, quoteRequestId or orderId)`, together with the verified customer and the canonical request hash.
   - An identical resend gets the bound shard or the stored rejection.
   - A changed hash gets `IDEMPOTENCY_CONFLICT` before any branch is touched.
@@ -286,7 +286,7 @@ Reply data: `bookingId`, `reservationVersion`, `bookingStatus`, `payment` (mirro
 
 ### 4.8 PP-06a and PP-06b
 
-- **PP-06a** `booking.list.request`: `platformId`, `customerId`, `statuses?: ReservationStatus[]`, `PageInput` → `items: BookingSummary[]`, `nextCursor`. Only that customer's bookings, across all branches, ordered by `checkIn` descending, then `bookingId`, so pages never repeat or skip. PP reads `customer_booking_index`, which each shard's outbox keeps current. An unknown customer gets an empty list. Never used to recover an order decision.
+- **PP-06a** `booking.list.request`: `platformId`, `customerId`, `statuses?: ReservationStatus[]`, `PageInput` → `items: BookingSummary[]`, `nextCursor`. Only that customer's bookings, across all branches, ordered by `checkIn` descending, then `bookingId`, so pages never repeat or skip. PP asks every shard and merges the answers, so each status is the current one. With a `statuses` filter, a booking whose status changes between two pages can enter or leave the list. An unknown customer gets an empty list. Never used to recover an order decision.
 - **PP-06b** `booking.lookup.request`: `platformId`, `customerId`, `orderId` → `orderId`, `orderDecision`, `bookingId|null`, `booking: BookingSummary|null`, `error: Error|null`.
 
 | `orderDecision` | `booking` | `error` | Meaning for CP |
@@ -391,7 +391,7 @@ Each PP service owns its databases (BE-U03). The final model is `Documents/diagr
 |---|---|---|
 | Search (2.5) | Search DB × N, one shard per country | `search_listing`, `search_availability`, `search_provider_rating` |
 | Booking (2.6) | Booking DB × N, sharded by `branch_id`, hot standby per shard | `booking_quote`, `quote_hold_night`, `room_inventory_day`, `room_snapshot`, `order_decision`, `booking`, `payment` (mirror of CP's), `payment_operation` (PP-09 requests), `booking_status_history`, `cancellation_command`, `outbox_event` |
-| Booking (2.6) | Booking Directory DB, not sharded, hot standby | `command_dispatch`, `room_locator`, `branch_shard_map`, `booking_locator`, `order_locator`, `customer_booking_index` |
+| Booking (2.6) | Booking Directory DB, not sharded, hot standby | `command_dispatch`, `room_locator`, `branch_shard_map`, `booking_locator`, `order_locator` (not used), `customer_booking_index` (not used) |
 | Rating (2.7) | Rating DB | `rating_request`, `provider_rating_cache` |
 | Discount (2.8) | Discount DB | `discount_package`, `room_policy`, `room_owner` (local copy of each room's owner and whether it is archived, from `room.upserted`; #106, #201) |
 | Event (2.10) | Event DB | `event_request`, `event_message` |
