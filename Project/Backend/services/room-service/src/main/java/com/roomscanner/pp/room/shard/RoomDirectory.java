@@ -51,6 +51,11 @@ public class RoomDirectory {
                 .param(roomId).query(Route.class).optional();
     }
 
+    /** Safe to repeat. */
+    public void markRoomArchived(UUID roomId) {
+        directory.sql("UPDATE room_route SET archived = true WHERE room_id = ?").param(roomId).update();
+    }
+
     /** An archived room's shard and owner. Its branch may be archived too: the room is still the owner's. */
     public Optional<Route> findArchivedRoom(UUID roomId) {
         return directory.sql("""

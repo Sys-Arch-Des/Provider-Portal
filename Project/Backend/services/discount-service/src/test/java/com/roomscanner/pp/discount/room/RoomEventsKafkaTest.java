@@ -191,7 +191,48 @@ class RoomEventsKafkaTest {
         assertThat(faults.attempts).doesNotContainKey(branchRoom);
     }
 
+    /** #201: Room Service archives with a room.upserted whose status is not ACTIVE, as Search reads it. */
+    @Test
+    void anArchiveEventRemovesTheRoomsPackage() throws Exception {
+        UUID room = UUID.randomUUID();
+        UUID owner = UUID.randomUUID();
+        send(room.toString(), roomEvent("room.upserted", room, owner, 1));
+        awaitOwner(room, owner);
+        UUID pkg = UUID.randomUUID();
+        jdbc.update("INSERT INTO discount_package (package_id, provider_id, name, discount_percent) VALUES (?, ?, 'A', 10)",
+                pkg, owner);
+        jdbc.update("INSERT INTO room_policy (room_id, package_id, provider_id) VALUES (?, ?, ?)", room, pkg, owner);
+
+        send(room.toString(), roomEvent("room.upserted", room, owner, 2, "ARCHIVED"));
+
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (policiesOn(room) > 0 && System.nanoTime() < deadline) {
+            Thread.sleep(100);
+        }
+        assertThat(policiesOn(room)).isZero();
+        assertThat(jdbc.queryForObject("SELECT archived FROM room_owner WHERE room_id = ?", Boolean.class, room)).isTrue();
+    }
+
+    @Test
+    void aRoomEventWithoutAStatusIsDropped() throws Exception {
+        UUID room = UUID.randomUUID();
+        UUID owner = UUID.randomUUID();
+        send(room.toString(), new EnvelopeCodec().encode(MessageEnvelope.event("room.upserted", Map.of(
+                "roomId", room.toString(), "providerId", owner.toString(), "sourceVersion", 1)))); // no status
+        send(room.toString(), roomEvent("room.upserted", room, owner, 2));
+
+        awaitOwner(room, owner);
+        assertThat(jdbc.queryForObject("SELECT source_version FROM room_owner WHERE room_id = ?", Long.class, room))
+                .isEqualTo(2);
+        // #201 review: the event without a status never reached the database, so only the second one was written.
+        assertThat(faults.attempts.get(room).get()).isOne();
+    }
+
     // ---- Helpers ----
+
+    private int policiesOn(UUID room) {
+        return jdbc.queryForObject("SELECT count(*) FROM room_policy WHERE room_id = ?", Integer.class, room);
+    }
 
     /** A superuser connection to the maintenance database, so the test database can be closed and reopened. */
     private static Connection adminConnection() throws Exception {
@@ -200,9 +241,13 @@ class RoomEventsKafkaTest {
     }
 
     private static String roomEvent(String type, UUID room, UUID owner, long version) {
+        return roomEvent(type, room, owner, version, "ACTIVE");
+    }
+
+    private static String roomEvent(String type, UUID room, UUID owner, long version, String status) {
         return new EnvelopeCodec().encode(MessageEnvelope.event(type, Map.of(
                 "roomId", room.toString(), "providerId", owner.toString(), "branchId", UUID.randomUUID().toString(),
-                "name", "Double", "status", "ACTIVE", "sourceVersion", version)));
+                "name", "Double", "status", status, "sourceVersion", version)));
     }
 
     private static void send(String key, String value) throws Exception {
@@ -265,7 +310,7 @@ class RoomEventsKafkaTest {
         }
 
         @Override
-        public boolean apply(UUID roomId, UUID providerId, long sourceVersion) {
+        public boolean apply(UUID roomId, UUID providerId, long sourceVersion, boolean active) {
             faults.attempts.computeIfAbsent(roomId, id -> new AtomicInteger()).incrementAndGet();
             if (faults.outagesLeft.getAndUpdate(left -> Math.max(0, left - 1)) > 0) {
                 throw new CannotGetJdbcConnectionException("simulated outage");
@@ -278,7 +323,7 @@ class RoomEventsKafkaTest {
             if (faults.brokenRooms.contains(roomId)) {
                 throw new IllegalStateException("simulated bug");
             }
-            return super.apply(roomId, providerId, sourceVersion);
+            return super.apply(roomId, providerId, sourceVersion, active);
         }
     }
 

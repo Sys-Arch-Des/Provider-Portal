@@ -25,6 +25,11 @@ export interface RoomService {
   uploadRoomImage(roomId: string, file: File, signal?: AbortSignal): Promise<RoomView>;
   /** Removes a photo; the next one moves up. DELETE /api/v1/rooms/{roomId}/images/{imageId} */
   removeRoomImage(roomId: string, imageId: string, signal?: AbortSignal): Promise<RoomView>;
+  /**
+   * Moves the room to the archive. POST /api/v1/rooms/{roomId}/archive. Can take 8 seconds: Room Service first asks
+   * Booking Service. Rejects with 409 ROOM_HAS_BOOKINGS or ROOM_BEING_BOOKED while the room is in use.
+   */
+  archiveRoom(roomId: string, signal?: AbortSignal): Promise<ArchivedRoomDetail>;
   /** Booked and requested nights per room; null while no backend provides them. */
   getOccupancy(branchId: string, signal?: AbortSignal): Promise<Occupancy | null>;
   /** The archived rooms of one branch, most recently archived first; null while no backend provides them. */
@@ -55,6 +60,8 @@ export function createHttpRoomService(http: HttpClient): RoomService {
     removeRoomImage: (roomId, imageId, signal) =>
       http.delete<RoomView>(
         `/api/v1/rooms/${encodeURIComponent(roomId)}/images/${encodeURIComponent(imageId)}`, { signal }),
+    archiveRoom: (roomId, signal) =>
+      http.post<ArchivedRoomDetail>(`/api/v1/rooms/${encodeURIComponent(roomId)}/archive`, { signal }),
     // Nights belong to Booking Service (2.6), which has no endpoint for them yet.
     getOccupancy: async () => null,
     listArchivedRooms: (branchId, signal) =>

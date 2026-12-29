@@ -38,6 +38,18 @@ Rules:
 - `RoomEventsRedeliveryTest` shows all three: an event that fails 12 times (more than Spring's default of 10) is still handled; a refused event and a bug each leave one row in `room_event_failure` and the next event is handled.
 - `source_version` is a `bigint`, like the Room Service's version.
 
+## May this room be archived? (PP-BOOKING-CHECK, M2-66)
+
+Before the Room Service archives a room, it sends `booking.check.request` on `pp.booking.check.request` (key `roomId`, payload `{ roomId, sourceVersion }`). `RoomArchiveResponder` answers on `pp.booking.check.response` with `{ roomId, sourceVersion, closed, activeBookings, activeHolds }`.
+
+- **What blocks:** `PENDING` and `APPROVED` bookings up to and including their check-out day at the property, and every quote that is still `HELD`.
+- **Nothing blocks:** `RoomArchiveCheck` sets `bookable = false` on `room_snapshot` in the same transaction and answers `closed: true`. It locks the snapshot row that a quote reads with a shared lock, so a quote is either counted or finds the room closed.
+- **Another version of the room is stored,** or a database is down: `TEMPORARILY_UNAVAILABLE`. The Room Service asks again, and does not archive without an answer.
+- **The room opens again** with its next `room.upserted`, which the Room Service publishes when it does not archive.
+- **Old bookings keep the room's name:** it is copied into `booking` when the booking is made.
+
+`booking.room-check.enabled` (`BOOKING_ROOM_CHECK_ENABLED`) is off by default and on in Compose. All requests share one Kafka listener, so a topic that the broker refuses would also stop CP's orders. Turn it on at Machine 4 only after both topics exist and `pp` may use them.
+
 ## Nightly availability (PP-08, #139)
 
 Call `InventoryService.forStay(roomId, checkIn, checkOut)` for an ordered stream of local nights, including check-in and excluding checkout. Both sale-window bounds are inclusive when present. Inactive, unbookable and out-of-window nights return zero.
@@ -147,18 +159,20 @@ Tests: `ApproveBookingTest` (every answer, two instances, rollback, the `RELEASE
 
 ## Cancel a booking (#263)
 
-`POST /api/v1/bookings/{bookingId}/cancel` with `{"reason": "..."}`, through the Gateway, for the receptionist. The booking becomes `CANCELLED_BY_PROVIDER` with the next version. In the same transaction its nights become free, and the history row, the request to return the money (PP-09) and the message to CP (CP-01) are stored (`BookingCancellation`).
+`POST /api/v1/bookings/{bookingId}/cancel` with `{"reason": "...", "expectedStatus": "PENDING"}`, through the Gateway, for the receptionist. The booking becomes `CANCELLED_BY_PROVIDER` with the next version. In the same transaction its nights become free, and the history row, the request to return the money (PP-09) and the message to CP (CP-01) are stored (`BookingCancellation`).
 
 | Answer | When |
 |---|---|
 | `200` `{bookingId, bookingStatus, reservationVersion}` | Cancelled now |
-| `400 VALIDATION_ERROR` | No reason, or more than 500 characters |
+| `400 VALIDATION_ERROR` | No reason, more than 500 characters, or no `expectedStatus` |
 | `404 BOOKING_NOT_FOUND` | No such booking, or it belongs to another provider |
-| `409 BOOKING_NOT_CANCELLABLE` | Already cancelled or completed, or the check-in day has started. A repeated cancel ends here |
+| `409 BOOKING_CHANGED` | The booking no longer has the `expectedStatus`. A repeated cancel ends here |
+| `409 BOOKING_NOT_CANCELLABLE` | The check-in day has started, or the receptionist already saw a cancelled or completed booking |
 | `401 UNAUTHORIZED` / `503 TEMPORARILY_UNAVAILABLE` | As for approve |
 
 - **Cutoff:** until the check-in day starts in the property's time zone. This is contract D18, agreed with CP.
-- **Cancel and approve at once** wait for each other on the booking row. A cancelled booking can never be approved, so with escrow PP never stores a new `RELEASE` after the `REFUND`. CP can still receive them in the other order, see the escrow release below.
+- **`expectedStatus`** is the status on the receptionist's screen (#336). Decline and Cancel are the same request. Without it, a Decline from an old list would cancel a booking that a colleague has just approved. It is the status and not the version, because the version also goes up when only the payment changes.
+- **Cancel and approve at once** wait for each other on the booking row. When both started from a new request, only the first one succeeds. A cancelled booking can never be approved, so with escrow PP never stores a new `RELEASE` after the `REFUND`. CP can still receive them in the other order, see the escrow release below.
 
 ### The customer cancels (PP-05)
 
@@ -194,7 +208,7 @@ Tests: `CustomerCancellationTest` and, over real Kafka, `QuoteKafkaTest.aCustome
 
 **CP can receive the `RELEASE` after the `REFUND`:** when the release is sent again, or when its first send failed. CP must then not start the release, or the provider is paid as well. Customer-Portal#143 adds this check, so do not use escrow before it is merged.
 
-**A failed release needs manual work.** The booking stays approved, but nothing asks CP again, for example when the provider's PayPal account was not registered yet. The log then has an error with the booking ID. `RELEASE_SUPERSEDED_BY_REFUND` is normal and only logged as information.
+**A failed release needs manual work.** The booking stays approved (and is completed after the stay), but nothing asks CP again, for example when the provider's PayPal account was not registered yet. The log then has an error with the booking ID. `RELEASE_SUPERSEDED_BY_REFUND` is normal and only logged as information.
 
 - **Amount:** `gateway_amount` in `gateway_currency`, what the customer really paid. CP refuses any other currency than that of the capture.
 - **One return per booking:** its idempotency key is `pp-booking-<bookingId>-return-v1`, and it is unique.
@@ -202,7 +216,7 @@ Tests: `CustomerCancellationTest` and, over real Kafka, `QuoteKafkaTest.aCustome
 - **If the payment topic does not exist yet,** the request waits in the outbox and goes out once it does. CP-01 messages still arrive meanwhile.
 - **Sent again until CP gives a final answer:** `MoneyReturnResend` looks every 30 s (`booking.money-returns.check`). The wait doubles from 1 minute to 1 hour and it never gives up. It skips a request that still waits in the outbox. After a long Kafka outage a return can go out twice in a row, which CP answers with the same operation. If a shard does not answer, its returns wait for the next turn. If the payment no longer matches `payload_hash`, nothing is sent and an error is logged.
 
-**CP's answer.** `MoneyReturnListener` (group `rs.pp.booking.money-returns`) reads the acknowledgement on `rs.pp.payment.command.response` and the final result (CP-05) on `rs.pp.payment.command.result`. `MoneyReturnResults` stores a final status. In the same transaction it raises the booking version, adds a `PAYMENT` history row and tells CP (CP-01). The booking stays cancelled or approved.
+**CP's answer.** `MoneyReturnListener` (group `rs.pp.booking.money-returns`) reads the acknowledgement on `rs.pp.payment.command.response` and the final result (CP-05) on `rs.pp.payment.command.result`. `MoneyReturnResults` stores a final status. In the same transaction it raises the booking version, adds a `PAYMENT` history row and tells CP (CP-01). The booking keeps its status.
 
 | Answer | `payment_operation` | `payment`, pay-now return | `payment`, escrow refund | `payment`, escrow release |
 |---|---|---|---|---|
@@ -215,6 +229,20 @@ Tests: `CustomerCancellationTest` and, over real Kafka, `QuoteKafkaTest.aCustome
 - **A database is down:** the message waits, as a room event does. One that cannot be read or stored is set aside in `room_event_failure`. To apply it again, send its `payload` to the topic in that row.
 
 Tests: `CancelBookingTest` (every answer, two instances, cancel against approve, time zones, rollback, the PP-09 payload), `MissingPaymentTopicTest` (real Kafka without the payment topic), `MoneyReturnResultsTest` (every answer, two copies at once, rollback), `MoneyReturnResendTest` (same content, waiting times, two instances, a bad return before a good one, a shard that fails or does not answer) and `MoneyReturnKafkaTest` (CP's messages over real Kafka, a broken one, a database that does not answer).
+
+## Complete a booking after check-out (#337)
+
+`StayCompletion` looks every 10 minutes (`booking.completion.check`) for `APPROVED` bookings whose stay is over. The booking becomes `COMPLETED` with the next version, and the history row (`SYSTEM`) and the message to CP (CP-01) are stored in the same transaction. The provider then sees it under "Checked out" and can archive it.
+
+- **When:** once the check-out day is over in the property's time zone. A stay in Hanoi until 12 January is completed from 13 January 00:00 there, which is 12 January 17:00 UTC. We store no check-out hour, and on that day the guest can still be in the room.
+- **A booking that nobody approved** stays `PENDING`, because a request never expires (PP-BOOK-S02). If it is approved after the stay, the next turn completes it.
+- **Every copy of the service runs the job.** The check of the status lets only one copy complete a booking, and `SKIP LOCKED` means that the others do not wait for it.
+- **After a stop** the next turn completes everything it missed, 100 bookings at a time.
+- **Failures:** a booking that cannot be saved is logged and tried again in the next turn, and the others go on. If a shard does not answer, its bookings wait and the other shard goes on.
+- **A result from CP that comes later,** for example of an escrow release, is still stored. The booking stays `COMPLETED`.
+- **Index:** `V3` adds one on `check_out` for approved bookings only, so a turn reads the ended stays and not every approved booking.
+
+Tests: `StayCompletionTest` (time zones, rollback, two instances, 205 missed bookings, a shard that fails or does not answer), `ProviderBookingsTest` (the running service completes a stay, then it is archived) and `MoneyReturnResultsTest` (a release result after the stay).
 
 ## The Bookings pages: list, one booking, Archive (M2-62)
 
@@ -312,7 +340,6 @@ The table also keeps CP's answers to money returns; `topic` tells them apart. Af
 ## Known limits
 
 - **Room history depends on Kafka retention.** Booking rebuilds an empty directory from `pp.room.events`, keyed by `roomId`. Compaction keeps the latest value per key. Enabling it cannot restore records Kafka already deleted.
-- **Archive propagation depends on Room Service.** Booking stores `bookable=true` only for an `ACTIVE` full `room.upserted` snapshot with the flag set. Room Service currently publishes only active snapshots. Until it publishes an archive update and Booking consumes it, an archived room can retain its previous active snapshot. Track the event contract in #119 and #124.
 
 ### Existing PostgreSQL volume
 

@@ -29,6 +29,11 @@ spring:
         request.timeout.ms: 5000
         delivery.timeout.ms: 10000
 
+# Booking Service's answer before a room is archived (PP-BOOKING-CHECK).
+pp:
+  messaging:
+    reply-topics: pp.booking.check.response
+
 room:
   # 1 Room Directory DB + one shard per squad country (report §3.3, Room Service).
   databases:

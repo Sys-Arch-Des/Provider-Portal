@@ -13,8 +13,10 @@ interface ReceptionistBookingApi {
 
     /**
      * @param reason why, 1 to 500 characters
-     * @throws BookingRefused if the reason is not valid, or the booking is unknown, not this provider's, already over, or
-     *         its check-in day has started
+     * @param expectedStatus the status the receptionist saw. Decline and Cancel both come here, so without it a Decline
+     *         from an old list would cancel a booking that a colleague has just approved
+     * @throws BookingRefused if the reason or the expected status is not valid, or the booking is unknown, not this
+     *         provider's, no longer in the expected status, already over, or its check-in day has started
      */
-    BookingChange cancel(UUID providerId, UUID bookingId, String reason);
+    BookingChange cancel(UUID providerId, UUID bookingId, String reason, String expectedStatus);
 }

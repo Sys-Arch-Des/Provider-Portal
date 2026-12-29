@@ -6,10 +6,12 @@ import com.roomscanner.pp.room.shard.RoomDatabases;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -35,7 +37,9 @@ import org.testcontainers.kafka.KafkaContainer;
 @Import(InMemoryImageStorage.Config.class)
 public abstract class RoomServiceTestSupport {
 
-    protected static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
+    protected static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine")
+            // Spring keeps the context of every test class with its own mocks, each with three connection pools.
+            .withCommand("postgres", "-c", "fsync=off", "-c", "max_connections=300");
     protected static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.1.1");
 
     static {
@@ -75,7 +79,7 @@ public abstract class RoomServiceTestSupport {
     void emptyTables() {
         directory().execute("TRUNCATE room_route, branch_route");
         for (String country : List.of("VN", "US")) {
-            shard(country).execute("TRUNCATE outbox_event, room_archive, room_amenity, room_image, room, branch, provider_snapshot");
+            shard(country).execute("TRUNCATE outbox_event, room_archive_request, room_archive, room_amenity, room_image, room, branch, provider_snapshot");
         }
     }
 
@@ -86,6 +90,18 @@ public abstract class RoomServiceTestSupport {
     /** Direct access to one shard, around the service's routing. */
     protected JdbcTemplate shard(String country) {
         return new JdbcTemplate(databases.shards().get(country));
+    }
+
+    /** Waits until a transaction on the shard is stopped by another one's lock. */
+    protected void awaitBlockedTransaction(String country) {
+        for (int i = 0; i < 400; i++) {
+            if (shard(country).queryForObject("SELECT count(*) FROM pg_stat_activity "
+                    + "WHERE datname = current_database() AND wait_event_type = 'Lock'", Integer.class) > 0) {
+                return;
+            }
+            LockSupport.parkNanos(Duration.ofMillis(25).toNanos());
+        }
+        throw new AssertionError("No transaction waits for a lock");
     }
 
     protected int count(String country, String table) {

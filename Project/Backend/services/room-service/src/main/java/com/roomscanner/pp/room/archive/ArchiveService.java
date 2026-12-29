@@ -9,10 +9,7 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-/**
- * Reads archived rooms (PP-ROOM-S04). Archiving itself is not here yet: it must first ask Booking Service that the
- * room has no active bookings, and Booking has no such check yet.
- */
+/** Reads archived rooms (PP-ROOM-S04). {@link RoomArchiver} moves them here. */
 @Service
 public class ArchiveService {
 

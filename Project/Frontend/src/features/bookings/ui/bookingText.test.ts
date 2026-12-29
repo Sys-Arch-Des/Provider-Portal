@@ -45,7 +45,7 @@ describe('the message after an action', () => {
   it.each([
     ['CANCELLED_BY_CUSTOMER', 'This booking just changed: Nguyen Thi Mai cancelled it. We’ve updated your list.'],
     ['CANCELLED_BY_PROVIDER', 'This booking just changed: it was already declined. We’ve updated your list.'],
-    ['APPROVED', 'This booking just changed: it was already confirmed. We’ve updated your list.'],
+    ['APPROVED', 'This booking just changed: it was already confirmed, so nothing was cancelled. We’ve updated your list.'],
     ['COMPLETED', 'This booking just changed: it is not a new request any more. We’ve updated your list.'],
   ] as const)('explains %s, and stays until it is closed', (bookingStatus, message) => {
     expect(outcomeToast('decline', booking(), { kind: 'changed', booking: booking({ bookingStatus }) })).toMatchObject({ message, durationMs: 0 });

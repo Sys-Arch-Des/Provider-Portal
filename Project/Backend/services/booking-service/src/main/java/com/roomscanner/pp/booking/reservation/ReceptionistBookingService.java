@@ -57,15 +57,21 @@ class ReceptionistBookingService implements ReceptionistBookingApi {
 
     /** Like {@link #approve}, and the rooms become free in the same transaction. */
     @Override
-    public BookingChange cancel(UUID providerId, UUID bookingId, String reason) {
+    public BookingChange cancel(UUID providerId, UUID bookingId, String reason, String expectedStatus) {
         String text = reason == null ? "" : reason.strip();
         if (text.isEmpty() || !BookingCancellation.fits(text, BookingCancellation.MAX_REASON_LENGTH)) {
             throw BookingRefused.invalidReason(BookingCancellation.MAX_REASON_LENGTH);
         }
+        if (expectedStatus == null) {
+            throw BookingRefused.missingExpectedStatus();
+        }
         ShardId id = shardOf(bookingId);
         JdbcTemplate shard = databases.shard(id);
         return inTransaction(shard, () -> {
-            lockOwn(shard, bookingId, providerId);
+            Current booking = lockOwn(shard, bookingId, providerId);
+            if (!booking.status().equals(expectedStatus)) {
+                throw BookingRefused.changed(booking.status());
+            }
             return cancellation.cancel(id, shard, bookingId, Canceller.RECEPTIONIST, text);
         });
     }

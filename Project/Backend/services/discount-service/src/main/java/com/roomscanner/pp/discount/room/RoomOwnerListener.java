@@ -11,7 +11,8 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Reads {@code room.upserted} events on {@code pp.room.events} and keeps {@link RoomOwners} up to date (#106).
+ * Reads {@code room.upserted} events on {@code pp.room.events} and keeps {@link RoomOwners} up to date (#106), also
+ * whether the room is archived (#201).
  * Its own consumer group reads from the earliest offset, so rooms published before Discount started are known too.
  * Other event types are skipped. A message that is not a valid envelope or lacks a field is logged and dropped, so
  * one bad message cannot block the partition. A failure while applying the event that {@link DatabaseOutage} sees as
@@ -47,7 +48,7 @@ class RoomOwnerListener {
             return;
         }
         try {
-            owners.apply(event.roomId(), event.providerId(), event.sourceVersion());
+            owners.apply(event.roomId(), event.providerId(), event.sourceVersion(), event.active());
         } catch (RuntimeException failure) {
             if (DatabaseOutage.isOutage(failure)) {
                 throw new RoomEventOutage(failure);

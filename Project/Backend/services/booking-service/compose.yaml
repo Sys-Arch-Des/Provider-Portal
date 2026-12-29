@@ -81,6 +81,8 @@ services:
         create --topic rs.cp.customer.response
         create --topic pp.discount.request
         create --topic pp.discount.response
+        create --topic pp.booking.check.request
+        create --topic pp.booking.check.response
     restart: "no"
 
   booking-service:
@@ -88,6 +90,7 @@ services:
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       EUREKA_CLIENT_ENABLED: "false"
+      BOOKING_ROOM_CHECK_ENABLED: "true"
       BOOKING_DB_USER: ${BOOKING_DB_USER:-booking}
       BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD:-booking}
       BOOKING_DIRECTORY_URL: jdbc:postgresql://booking-directory-db:5432/booking_directory

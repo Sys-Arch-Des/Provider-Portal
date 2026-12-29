@@ -20,8 +20,11 @@ export interface BookingService {
   getBooking(bookingId: string, signal?: AbortSignal): Promise<BookingDetail>;
   /** Confirms a new request (409 BOOKING_NOT_PENDING when it is not new any more). */
   approve(bookingId: string): Promise<BookingChange>;
-  /** Cancels a booking for the provider; on a new request this is "Decline". Booking saves the reason; the guest does not see it. */
-  cancel(bookingId: string, reason: string): Promise<BookingChange>;
+  /**
+   * Cancels a booking for the provider; on a new request this is "Decline". Booking saves the reason; the guest does not
+   * see it. `expectedStatus` is the status on the screen: 409 BOOKING_CHANGED when the booking has another one by now.
+   */
+  cancel(bookingId: string, reason: string, expectedStatus: BookingStatus): Promise<BookingChange>;
   /** Moves a booking to the Archived tab, or back. Nothing changes for the guest or the money. */
   archive(bookingId: string): Promise<BookingChange>;
   unarchive(bookingId: string): Promise<BookingChange>;
@@ -73,7 +76,7 @@ export function createHttpBookingService(http: HttpClient): BookingService {
     },
     getBooking: (bookingId, signal) => http.get<BookingDetail>(path(bookingId), { signal }),
     approve: (bookingId) => http.post<BookingChange>(path(bookingId, '/approve')),
-    cancel: (bookingId, message) => http.post<BookingChange>(path(bookingId, '/cancel'), { body: { reason: message } }),
+    cancel: (bookingId, reason, expectedStatus) => http.post<BookingChange>(path(bookingId, '/cancel'), { body: { reason, expectedStatus } }),
     archive: (bookingId) => http.post<BookingChange>(path(bookingId, '/archive')),
     unarchive: (bookingId) => http.post<BookingChange>(path(bookingId, '/unarchive')),
   };
