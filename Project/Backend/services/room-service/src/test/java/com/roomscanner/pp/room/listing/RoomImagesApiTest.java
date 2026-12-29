@@ -2,6 +2,7 @@ package com.roomscanner.pp.room.listing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -9,6 +10,7 @@ import com.roomscanner.pp.room.RoomServiceTestSupport;
 import com.roomscanner.pp.room.image.ImageProcessingBusyException;
 import com.roomscanner.pp.room.image.ImageProcessor;
 import com.roomscanner.pp.room.image.InMemoryImageStorage;
+import com.roomscanner.pp.room.outbox.RoomEventOutbox;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
@@ -16,6 +18,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -39,6 +43,9 @@ class RoomImagesApiTest extends RoomServiceTestSupport {
 
     @MockitoSpyBean
     private ImageProcessor processor;
+
+    @MockitoSpyBean
+    private RoomEventOutbox outbox;
 
     @AfterEach
     void storageUp() {
@@ -102,6 +109,29 @@ class RoomImagesApiTest extends RoomServiceTestSupport {
         assertThat(left.get(0).get("sortOrder").asInt()).isZero();
         assertThat(response.getBody().get("version").asLong()).isEqualTo(4);
         assertThat(storage.files.keySet()).noneMatch(k -> k.contains(first)).hasSize(2);
+    }
+
+    /** Two people change the photos at once. Two photos with the same position would have no fixed order. */
+    @Test
+    void aPhotoAddedWhileAnotherIsRemovedGetsTheNextPosition() throws Exception {
+        String room = createRoom();
+        String first = upload(alice, room, png(), "a.png").getBody().get("images").get(0).get("imageId").asText();
+        upload(alice, room, png(), "b.png");
+        byte[] photo = png();
+        var adding = new CompletableFuture<ResponseEntity<JsonNode>>();
+        doAnswer(call -> {
+            // The first photo is removed, but that is not committed yet.
+            adding.completeAsync(() -> upload(alice, room, photo, "c.png"));
+            awaitBlockedTransaction("VN");
+            return call.callRealMethod();
+        }).doCallRealMethod().when(outbox).roomUpserted(any(), any(), any());
+
+        assertThat(remove(alice, room, first).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        ResponseEntity<JsonNode> added = adding.get(20, TimeUnit.SECONDS);
+        assertThat(added.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(added.getBody().get("images").findValues("sortOrder")).extracting(JsonNode::asInt)
+                .containsExactly(0, 1);
     }
 
     @Test

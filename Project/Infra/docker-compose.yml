@@ -233,6 +233,7 @@ services:
       BOOKING_SHARD_2_URL: jdbc:postgresql://postgres:5432/booking_shard_2
       BOOKING_DB_USER: ${POSTGRES_USER}
       BOOKING_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      BOOKING_ROOM_CHECK_ENABLED: ${BOOKING_ROOM_CHECK_ENABLED:-true}
     depends_on:
       discovery:
         condition: service_healthy

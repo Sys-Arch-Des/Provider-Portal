@@ -36,7 +36,8 @@ class Machine4Check {
         TOPICS.put("rs.pp.payment.command.result", Set.of(READ));
         // Both endpoints of these internal flows run as pp.
         for (String name : List.of("pp.room.events", "pp.discount.request", "pp.discount.response",
-                "pp.search.top.request", "pp.search.top.response"))
+                "pp.search.top.request", "pp.search.top.response",
+                "pp.booking.check.request", "pp.booking.check.response"))
             TOPICS.put(name, Set.of(READ, WRITE));
     }
 

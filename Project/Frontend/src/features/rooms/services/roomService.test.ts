@@ -66,6 +66,16 @@ describe('createHttpRoomService', () => {
     expect(JSON.parse(init.body as string)).toMatchObject({ bookable: false, amenities: [] });
   });
 
+  it('archives a room with POST', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await createHttpRoomService(new HttpClient({ baseUrl: '' })).archiveRoom('r 1');
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect([init.method, url]).toEqual(['POST', '/api/v1/rooms/r%201/archive']);
+  });
+
   it('reads archived rooms', async () => {
     const fetchMock = vi.fn(async () => new Response('[]', { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);

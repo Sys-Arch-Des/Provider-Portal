@@ -76,6 +76,8 @@ public class RoomImageService {
         try {
             storage.put(thumbKey, processed.thumb().bytes(), WEBP);
             return shards.write(route.countryCode(), () -> {
+                // First, so the count includes a change that was still being saved. Empty: archived during the upload.
+                rooms.lock(roomId).orElseThrow(RoomService::notFound);
                 int count = (int) images.countByRoomId(roomId);
                 if (count >= properties.maxPerRoom()) {
                     throw RoomServiceException.imageLimitReached(properties.maxPerRoom());
@@ -103,6 +105,8 @@ public class RoomImageService {
         Route route = roomService.requireOwned(providerId, roomId);
         RoomImage[] removed = new RoomImage[1];
         RoomView view = shards.write(route.countryCode(), () -> {
+            // The room before its images, the order in which archiving locks them. The other order can deadlock.
+            rooms.lock(roomId).orElseThrow(RoomService::notFound);
             List<RoomImage> current = images.findByRoomIdOrderBySortOrder(roomId);
             RoomImage image = current.stream().filter(i -> i.getImageId().equals(imageId)).findFirst()
                     .orElseThrow(() -> RoomServiceException.notFound("Image not found"));
@@ -125,7 +129,7 @@ public class RoomImageService {
     /** Loads the room after the image rows are flushed, so its images are read fresh, then publishes it. */
     private RoomView changed(UUID roomId, Instant now) {
         Room room = rooms.findById(roomId).orElseThrow(RoomService::notFound);
-        room.imagesChanged(now);
+        room.touch(now);
         rooms.saveAndFlush(room);
         Branch branch = branches.load(room.getBranchId());
         outbox.roomUpserted(room, branch, cities.require(branch.getCityCode()));
