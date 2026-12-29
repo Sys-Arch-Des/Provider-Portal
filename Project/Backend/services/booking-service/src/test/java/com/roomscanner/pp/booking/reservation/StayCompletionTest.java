@@ -131,7 +131,7 @@ class StayCompletionTest extends BookingDatabasesTestSupport {
     @Test
     void aBookingThatIsApprovedAfterItsStayIsCompletedInTheNextTurn() {
         var seeded = BookingFixture.pending(DATABASES_UNDER_TEST.directory(), shard, SHARD_2);
-        shard.update("UPDATE booking SET check_in = current_date - 5, check_out = current_date - 3");
+        shard.update("UPDATE booking SET check_in = '2026-12-01', check_out = '2026-12-03'");
         sweepAt(LONG_AFTER);
         assertThat(statuses(shard)).containsExactly("PENDING");
 
