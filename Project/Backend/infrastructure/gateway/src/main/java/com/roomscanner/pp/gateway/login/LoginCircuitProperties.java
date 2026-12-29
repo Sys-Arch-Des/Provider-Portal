@@ -13,10 +13,12 @@ import org.springframework.validation.annotation.Validated;
  * @param failures sign-ins in a row that a copy of Account Service does not answer before its circuit opens
  * @param openFor how long the copy is skipped before one sign-in probes it
  * @param responseTimeout how long a copy may take to answer a sign-in
+ * @param googleResponseTimeout how long a copy may take to answer a Google request, longer than all its own waits
  */
 @Validated
 @ConfigurationProperties("pp.gateway.login-circuit")
 record LoginCircuitProperties(@DefaultValue("3") @Min(1) int failures,
                               @DefaultValue("10s") Duration openFor,
-                              @DefaultValue("5s") Duration responseTimeout) {
+                              @DefaultValue("5s") Duration responseTimeout,
+                              @DefaultValue("25s") Duration googleResponseTimeout) {
 }

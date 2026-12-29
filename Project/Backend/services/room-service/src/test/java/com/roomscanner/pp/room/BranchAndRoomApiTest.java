@@ -187,6 +187,7 @@ class BranchAndRoomApiTest extends RoomServiceTestSupport {
             "quantity, 0, quantity",
             "maxGuests, 0, maxGuests",
             "pricePerNightMinor, 0, pricePerNightMinor",
+            "pricePerNightMinor, 10000000001, pricePerNightMinor", // one above the limit
             "roomType, PENTHOUSE, roomType",
             "availableUntil, 2027-01-01, availableUntil",
     })
@@ -202,6 +203,18 @@ class BranchAndRoomApiTest extends RoomServiceTestSupport {
         assertThat(errorCode(response)).isEqualTo("VALIDATION_ERROR");
         assertThat(response.getBody().at("/error/message").asText()).contains(named);
         assertThat(count("VN", "room")).isZero();
+    }
+
+    @Test
+    void theHighestPriceIsAccepted() {
+        Map<String, Object> body = room();
+        body.put("pricePerNightMinor", 10_000_000_000L);
+
+        ResponseEntity<JsonNode> response =
+                post(alice, "/api/v1/branches/" + createBranch(alice, "hcmc") + "/rooms", body);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(response.getBody().at("/pricePerNight/amount").asLong()).isEqualTo(10_000_000_000L);
     }
 
     @Test

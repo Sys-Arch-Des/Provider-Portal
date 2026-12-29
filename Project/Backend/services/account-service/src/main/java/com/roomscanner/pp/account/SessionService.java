@@ -106,14 +106,21 @@ final class SessionService {
         revocations.revokeSession(credential.sessionId(), latestAccessExpiry);
     }
 
-    /** Accepts an access token only if neither Redis nor the saved session has ended it. */
+    /**
+     * Accepts an access token only if neither Redis nor the saved session has ended it. Also during an account move:
+     * the shard the placement names holds the session, and nothing can change it until the move ends.
+     */
     Access authenticate(String accessToken) {
         Access access = tokens.readAccess(accessToken).orElseThrow(SessionFailures::invalidSession);
         if (revocations.isRevoked(access.sessionId(), access.tokenId())) throw SessionFailures.invalidSession();
         SavedSession session = shards.on(placement(access.accountId()).destination(),
                 shard -> findSession(shard, access.sessionId(), access.accountId(), ""))
                 .orElseThrow(SessionFailures::invalidSession);
-        if (session.revoked()) throw SessionFailures.invalidSession();
+        // The saved refresh token was issued with this access token's ID, so an access token that a refresh replaced no
+        // longer matches, also when its Redis marker is lost.
+        if (session.revoked() || !RegistrationSecrets.matches(session.refreshHash(), access.tokenId().toString())) {
+            throw SessionFailures.invalidSession();
+        }
         return access;
     }
 
@@ -184,8 +191,9 @@ final class SessionService {
         Instant accessExpiry = now.plus(ACCESS_LIFETIME);
         // Access never outlives the session's refresh deadline, so logout always covers a usable access token.
         if (accessExpiry.isAfter(refreshDeadline)) accessExpiry = refreshDeadline;
-        var access = new Access(UUID.randomUUID(), sessionId, accountId, role, identity, accessExpiry);
-        var refresh = new Refresh(UUID.randomUUID(), sessionId, accountId, access.tokenId(), refreshDeadline);
+        UUID pair = UUID.randomUUID(); // both tokens have the same ID, see authenticate
+        var access = new Access(pair, sessionId, accountId, role, identity, accessExpiry);
+        var refresh = new Refresh(pair, sessionId, accountId, pair, refreshDeadline);
         return new IssuedTokens(access, tokens.encrypt(access), refresh, tokens.encrypt(refresh));
     }
 
@@ -202,8 +210,13 @@ final class SessionService {
     }
 
     private static Optional<SavedSession> lockSession(JdbcTemplate shard, Refresh credential) {
-        return findSession(shard, credential.sessionId(), credential.accountId(),
-                "FOR UPDATE OF session FOR SHARE OF guard");
+        // The guard first, like the clean-up of an account move, so the two never deadlock.
+        shard.queryForList("SELECT mode FROM shard_account_guard WHERE account_id = ? FOR SHARE", String.class,
+                credential.accountId());
+        var session = findSession(shard, credential.sessionId(), credential.accountId(), "FOR UPDATE OF session");
+        // An account being moved between shards keeps its session as it is. The caller can retry when the move ends.
+        if (session.isPresent() && !session.get().serving()) throw SessionFailures.unavailable();
+        return session;
     }
 
     private static Optional<SavedSession> findSession(JdbcTemplate shard, UUID sessionId, UUID accountId, String lock) {
@@ -217,10 +230,7 @@ final class SessionService {
                 """ + lock, (rs, row) -> new SavedSession(rs.getString("role"), "SERVING".equals(rs.getString("mode")),
                 rs.getString("refresh_secret_hash"), rs.getBoolean("revoked"),
                 rs.getTimestamp("latest_access_expires_at").toInstant()), sessionId, accountId).stream().findFirst();
-        // An account being moved between shards keeps its session. The caller can retry when the move ends.
-        if (found.isPresent() ? !found.get().serving() : !holdsAccount(shard, accountId)) {
-            throw SessionFailures.unavailable();
-        }
+        if (found.isEmpty() && !holdsAccount(shard, accountId)) throw SessionFailures.unavailable();
         return found;
     }
 

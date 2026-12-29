@@ -77,6 +77,8 @@ pp:
       failures: 3  # sign-ins in a row that a copy does not answer before it is skipped
       open-for: 10s  # how long it is skipped before one sign-in tries it again
       response-timeout: 5s  # longer than Account Service waits for a database, so a shard outage is not blamed on a copy
+      # Account Service gives up after 20 s: 7 s for Google's token, 7 s for Google's keys, 6 s for a database.
+      google-response-timeout: 25s
 
 eureka:
   client:

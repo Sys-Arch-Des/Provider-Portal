@@ -445,6 +445,18 @@ class ProfileLogoTest {
         assertThat(logoRows(id)).isZero();
     }
 
+    /** The upload read the old shard just before the move ended. */
+    @Test
+    void anUploadForAnAccountThatHasJustMovedCanBeRepeated() throws IOException {
+        UUID id = seed("MOVED", "+84901000748");
+        new JdbcTemplate(shard1).update("DELETE FROM provider_account WHERE account_id = ?", id);
+
+        var refused = upload(id.toString(), png(solid(400, 400, Color.BLUE)), "logo.png");
+
+        assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.LOCKED);
+        assertThat(code(refused)).isEqualTo("ACCOUNT_MIGRATING");
+    }
+
     @Test
     void answersBusyWhenEveryProcessingSlotIsTaken() throws IOException {
         UUID id = seed("SERVING", "+84901000709");

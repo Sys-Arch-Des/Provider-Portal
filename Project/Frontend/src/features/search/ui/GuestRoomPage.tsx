@@ -13,6 +13,7 @@ import { formatMoney } from '../../../utils/money';
 import { AMENITIES, useCities } from '../../rooms';
 import { checkStay, localToday, nightsOf, readStay } from '../criteria';
 import { useGuestRoom } from '../hooks/useGuestRoom';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import type { GuestRoom, Stay } from '../types';
 import { datesText, freeText, partyText, plural, ratingText, roomMetaText } from './searchText';
 import '../../../components/common/ui.css';
@@ -147,10 +148,11 @@ function Preview({ room, stay }: { room: GuestRoom; stay: Stay }) {
 
 /** Every photo, the cover first and largest. On phones they stand in one row to swipe through. */
 function Photos({ room }: { room: GuestRoom }) {
+  const phone = useMediaQuery('(max-width: 767px)');
   if (room.images.length === 0) return <div className="gr-photos gr-photos--none">No photos yet</div>;
   return (
-    // Safari lets the keyboard scroll the row only if the row can take focus.
-    <ul className="gr-photos" aria-label="Photos" tabIndex={room.images.length > 1 ? 0 : undefined}>
+    // Safari lets the keyboard scroll the row only if the row can take focus. From 768px it is a grid that never scrolls.
+    <ul className="gr-photos" aria-label="Photos" tabIndex={phone && room.images.length > 1 ? 0 : undefined}>
       {room.images.map((url, i) => (
         <li key={i} className="gr-photo">
           <img src={url} alt={`${room.name}, photo ${i + 1} of ${room.images.length}`} />
