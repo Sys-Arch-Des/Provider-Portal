@@ -83,9 +83,9 @@ never open their Reviews page:
 - **A database that cannot be written** costs the cache row and the event together; the next page load asks CP again.
 - **Machine 4:** `pp.rating.events` is internal to PP and not provisioned yet (requested from Team 14, PP contract §2):
   compacted by `providerId`, so a new Search group still reads every provider's newest rating. A Search database
-  emptied under an existing group is not read again from the topic; the hourly refresh fills it within an hour. Until it
-  exists the relay keeps the events and retries; nothing is lost. Reading `pp.room.events` uses the grant `pp`
-  already has; the group is covered by the `rs.pp.` group grant.
+  emptied under an existing group is not read again from the topic; the hourly refresh fills it in about an hour, once
+  CP answers. Until it exists the relay keeps the events and retries; nothing is lost. Reading `pp.room.events` uses
+  the grant `pp` already has; the group is covered by the `rs.pp.` group grant.
 - Tests: `RatingCacheTest` (the events in `outbox_event`, the relay is held for an hour), `RatingRefreshTest` (the
   hourly refresh with a fake clock), `RatingStatsKafkaTest` (real Kafka: the relay publishes, a room event adds its
   provider) and `RoomEventErrorHandlingTest` (a room event is retried while the Rating DB is down, anything else
