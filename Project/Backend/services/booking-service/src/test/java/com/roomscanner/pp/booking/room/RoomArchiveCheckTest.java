@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.UUID;
 
 import com.roomscanner.pp.booking.BookingDatabasesTestSupport;
@@ -66,6 +68,18 @@ class RoomArchiveCheckTest extends BookingDatabasesTestSupport {
     @Test
     void theCheckOutDayAtThePropertyStillCounts() {
         booking(room, "APPROVED", today.minusDays(2), today);
+
+        assertThat(check.closeIfFree(room, 3).activeBookings()).isEqualTo(1);
+    }
+
+    /** At any moment one of these zones has another date than UTC, so counting with the UTC date gives 0 or 2 here. */
+    @Test
+    void theDateIsTheOneAtThePropertyAndNotInUtc() {
+        String zone = LocalTime.now(ZoneOffset.UTC).getHour() < 11 ? "Etc/GMT+12" : "Pacific/Kiritimati";
+        LocalDate there = LocalDate.now(ZoneId.of(zone));
+        assertThat(there).isNotEqualTo(LocalDate.now(ZoneOffset.UTC));
+        booking(room, "APPROVED", there.minusDays(3), there.minusDays(1), zone);
+        booking(room, "APPROVED", there.minusDays(1), there, zone);
 
         assertThat(check.closeIfFree(room, 3).activeBookings()).isEqualTo(1);
     }
@@ -158,12 +172,16 @@ class RoomArchiveCheckTest extends BookingDatabasesTestSupport {
     }
 
     private void booking(UUID roomId, String status, LocalDate checkIn, LocalDate checkOut) {
+        booking(roomId, status, checkIn, checkOut, ZONE);
+    }
+
+    private void booking(UUID roomId, String status, LocalDate checkIn, LocalDate checkOut, String zone) {
         UUID quote = quote(roomId, "CONVERTED", checkIn, checkOut);
         shard.update("""
                 INSERT INTO booking (booking_id, platform_code, order_id, quote_id, provider_id, branch_id, room_id,
                     room_name, customer_id, membership, check_in, check_out, quantity, adults, children, total_amount,
                     currency, status, property_timezone)
                 VALUES (?, 'platform-14', ?, ?, ?, ?, ?, 'Double', 'c-9', 'STANDARD', ?, ?, 1, 2, 0, 12000, 'USD', ?, ?)
-                """, UUID.randomUUID(), "o-" + quote, quote, provider, branch, roomId, checkIn, checkOut, status, ZONE);
+                """, UUID.randomUUID(), "o-" + quote, quote, provider, branch, roomId, checkIn, checkOut, status, zone);
     }
 }
