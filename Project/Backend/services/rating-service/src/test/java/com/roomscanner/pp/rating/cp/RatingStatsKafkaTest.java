@@ -7,6 +7,7 @@ import com.roomscanner.pp.messaging.EnvelopeCodec;
 import com.roomscanner.pp.messaging.KafkaOperations;
 import com.roomscanner.pp.messaging.MessageEnvelope;
 import com.roomscanner.pp.messaging.Reply;
+import com.roomscanner.pp.messaging.Topics;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -79,7 +80,8 @@ class RatingStatsKafkaTest {
         try (Admin admin = Admin.create(Map.<String, Object>of(
                 AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers()))) {
             admin.createTopics(List.of(new NewTopic(REQUEST_TOPIC, 1, (short) 1),
-                    new NewTopic(RESPONSE_TOPIC, 1, (short) 1))).all().get();
+                    new NewTopic(RESPONSE_TOPIC, 1, (short) 1),
+                    new NewTopic(Topics.RATING_EVENTS, 1, (short) 1))).all().get();
         }
         cp = new FakeCp(kafka.getBootstrapServers());
     }
@@ -218,6 +220,43 @@ class RatingStatsKafkaTest {
         cp.requestsFor(correlationId.toString(), 1);
         // The reply arrived, so pp-messaging must not resend: wait past the 1 s reply timeout and look again.
         cp.assertNoMoreRequestsFor(correlationId.toString(), Duration.ofMillis(2_500));
+    }
+
+    @Test
+    void aNewAnswerReachesSearchOnPpRatingEvents() throws Exception {
+        // M2-64 end to end: CP answers, the cache keeps it, the outbox relay publishes it for Search.
+        cp.answer = request -> RatingStatsClientTest.statistics(provider);
+
+        assertThat(cachedRatings.fetch(provider).get(20, TimeUnit.SECONDS)).isInstanceOf(RatingStatsResult.Found.class);
+
+        ConsumerRecord<String, String> event = ratingEventFor(provider);
+        MessageEnvelope<JsonNode> envelope = cp.codec.decode(event.value());
+        assertThat(envelope.type()).isEqualTo("provider.rating.updated");
+        assertThat(envelope.payload().get("providerId").asText()).isEqualTo(provider.toString());
+        assertThat(envelope.payload().get("overallRating").decimalValue()).isEqualByComparingTo("4.6");
+        assertThat(envelope.payload().get("ratingCount").asInt()).isEqualTo(10);
+        assertThat(envelope.payload().hasNonNull("refreshedAt")).isTrue();
+    }
+
+    /** Reads pp.rating.events from the start until the provider's event comes. */
+    private static ConsumerRecord<String, String> ratingEventFor(UUID provider) {
+        Properties properties = new Properties();
+        properties.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers());
+        properties.put(ConsumerConfig.GROUP_ID_CONFIG, "test-search-" + UUID.randomUUID());
+        properties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        try (KafkaConsumer<String, String> consumer =
+                     new KafkaConsumer<>(properties, new StringDeserializer(), new StringDeserializer())) {
+            consumer.subscribe(List.of(Topics.RATING_EVENTS));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (System.nanoTime() < deadline) {
+                for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofMillis(500))) {
+                    if (provider.toString().equals(record.key())) {
+                        return record;
+                    }
+                }
+            }
+        }
+        throw new AssertionError("No event for " + provider + " on " + Topics.RATING_EVENTS);
     }
 
     /** Waits until the provider's request is logged with its outcome: the cache is written before the log. */

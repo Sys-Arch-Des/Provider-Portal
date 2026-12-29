@@ -40,6 +40,9 @@ search:
     retry:  # wait between tries of an event that failed because a database is down
       initial: 1s
       max: 30s
+  rating-events:  # M2-64: provider ratings from the Rating Service, written to every country's search database
+    topic: pp.rating.events
+    group: rs.pp.search.rating-events
   top-providers:
     enabled: ${SEARCH_TOP_PROVIDERS_ENABLED:false}  # true only after pp may read pp.search.top.request, see the README
 

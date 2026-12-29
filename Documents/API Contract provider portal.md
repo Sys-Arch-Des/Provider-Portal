@@ -92,6 +92,8 @@ Same IDs, topics and types as CP v0.5 §3. The "PP service" column shows which P
 
 **PP-internal request/reply.** Not used by CP; listed here so Booking and Discount use the same names. `PP-DISCOUNT-QUOTE`, Booking → Discount: `pp.discount.request` · `discount.quote.request` → `pp.discount.response` · `discount.quote.response`, key `roomId`, consumer group `rs.pp.discount`. Both topics were provisioned on Machine 4 on 16 Dec (one partition, one replica each); `pp` has Read and Write on both and CP is denied. The `rs.pp.discount` group is covered by the `rs.pp.` group grant. Team 14 maintains the provisioning script in `Customer-Portal/deploy/machine4` (D2). Request `{ roomId, providerId }`; reply `{ roomId, providerId, discountPackageId, discountPercent }`, with `null` and `0` when the room has no active package of that provider. Booking uses it in §4.3 step 3.
 
+**PP-internal events.** Not used by CP. `pp.rating.events` · `provider.rating.updated`, Rating → Search (M2-64), key `providerId`, consumer group `rs.pp.search.rating-events`. Payload `{ providerId, overallRating: number|null, ratingCount, refreshedAt }`: the provider's overall average and count from CP-02, and when PP asked CP. `overallRating` is `null` when `ratingCount` is 0, never 0. The Rating Service publishes it through its outbox each time a new CP-02 answer replaces the cached one; a refusal or no reply publishes nothing, so Search keeps the last known rating. Search writes it to `search_provider_rating` in every country shard and keeps only the newest `refreshedAt`, so a repeated or older event changes nothing. Not on Machine 4 yet: requested from Team 14 (D2) with one partition and one replica, Read and Write for `pp`, CP denied; the group is covered by the `rs.pp.` group grant.
+
 **Removed from PP v0.2.** `event.favorite.request` with `notifyFrom`, and PP-07b `event.suggestions.published`: CP now owns the schedule and asks PP when a favourite is due (PP-07a).
 
 ## 3. Search (PP-01, PP-02, PP-03)
@@ -413,7 +415,7 @@ IDs follow CP v0.5 §12.
 | ID | Topic | PP position |
 |---|---|---|
 | D1 | Retries and idempotency retention | Agree: first send + 3 resends, 5 s each; a timed-out write is `UNKNOWN`. Keep order decisions and command claims for the agreed reconciliation period. |
-| D2 | Broker identities, ACLs, topics | Agree. PP provisions `rs.pp.*` topics; CP provisions `rs.cp.*`. PP's internal `pp.discount.request` / `pp.discount.response` (§2) were provisioned on Machine 4 on 16 Dec; `pp` has Read and Write, CP is denied, and the `rs.pp.` group grant covers `rs.pp.discount`. The provisioning script is maintained by Team 14 in `Customer-Portal/deploy/machine4`. |
+| D2 | Broker identities, ACLs, topics | Agree. PP provisions `rs.pp.*` topics; CP provisions `rs.cp.*`. PP's internal `pp.discount.request` / `pp.discount.response` (§2) were provisioned on Machine 4 on 16 Dec; `pp` has Read and Write, CP is denied, and the `rs.pp.` group grant covers `rs.pp.discount`. `pp.rating.events` (§2, M2-64) is requested. The provisioning script is maintained by Team 14 in `Customer-Portal/deploy/machine4`. |
 | D3 / D5 (search) | Search matching | Open. PP proposal in §3.1; agree fixtures first. |
 | D4 | Gateways and currency | CP's decision; PP mirrors `paymentProvider`, base and gateway amounts. |
 | D5 | Quote price and hold | Agree: hold per night until `expiresAt` (proposed 10 min), idempotent `quoteRequestId`, atomic hold → booking, PP-10 early release, expiry job always releases. |

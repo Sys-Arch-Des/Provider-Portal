@@ -39,6 +39,9 @@ spring:
 pp:
   messaging:
     reply-topics: rs.cp.rating.response
+    # M2-64: each new CP answer is published on pp.rating.events for Search, through the outbox in the Rating DB.
+    outbox:
+      enabled: true
 
 rating:
   cache:

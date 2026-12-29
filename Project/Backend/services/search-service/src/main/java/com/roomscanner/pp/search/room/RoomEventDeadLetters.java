@@ -7,7 +7,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.kafka.listener.ConsumerRecordRecoverer;
 
 /**
- * Keeps a room event that could not be applied in the directory (room_event_failure) and lets the listener go on.
+ * Keeps a room or rating event that could not be applied in the directory (room_event_failure, with its topic) and
+ * lets the listener go on.
  * If this insert fails too (the directory is down), the exception tells the error handler the event is not recovered,
  * so Kafka delivers it again instead of losing it.
  */
@@ -30,7 +31,7 @@ class RoomEventDeadLetters implements ConsumerRecordRecoverer {
                 ON CONFLICT (topic, kafka_partition, kafka_offset) DO NOTHING
                 """, record.topic(), record.partition(), record.offset(), record.key(), String.valueOf(record.value()),
                 cause.getClass().getSimpleName() + ": " + cause.getMessage());
-        log.error("Set aside the room event at {}-{}@{} in room_event_failure: {}", record.topic(), record.partition(),
+        log.error("Set aside the event at {}-{}@{} in room_event_failure: {}", record.topic(), record.partition(),
                 record.offset(), cause.toString());
     }
 

@@ -81,11 +81,22 @@ A keyword matches in one of three ways:
 
 Providers are ordered by text relevance, name similarity, rating (unrated last) and ID. A cursor holds the place where the page ended.
 
+## Rating events (`pp.rating.events`, M2-64)
+
+`RatingEventListener` (group `rs.pp.search.rating-events`) reads `provider.rating.updated` from the Rating Service: `{ providerId, overallRating, ratingCount, refreshedAt }`. `ProviderRatingProjector` writes it to `search_provider_rating` in every country's database, because a search reads only one database and a provider can have rooms in any country. PP-01, PP-02, PP-03 and the top providers show it from there.
+
+- **Older or repeated events change nothing:** only a newer `refreshed_at` replaces the stored rating. Kafka may deliver an event twice.
+- **No reviews:** `overall_rating` is null and `rating_count` 0, never 0 stars (also when a sender writes 0 with a count of 0).
+- **CP does not answer:** the Rating Service publishes nothing, so the last known rating stays.
+- **The average has one decimal** (`numeric(2,1)`), as Search shows it: 4.25 is stored as 4.3.
+- **An invalid event** (a rating outside 0 to 5, a negative count, a count without a rating, a missing field) is logged and dropped.
+- **A database is down:** as for room events, the event is tried again without a limit (`search.room-events.retry.*`, one error handler for both topics); a country already written is written again harmlessly. Any other failure is kept in `room_event_failure` with its topic.
+- A provider's rating is published when PP gets a new answer from CP, that is when someone opens the provider's rating page and the 10 minute cache has expired. A provider nobody looked at yet has no row, and Search shows it as not rated.
+
 ## Known limits
 
 - **Provider name, category and logo** are not in room events, and the Account Service does not publish them yet. A provider without a name or category is left out of PP-01 and PP-02. A new room copies them from another room of the same provider.
 - **Bookings do not lower the free rooms yet:** nothing fills `search_availability`. PP-08 checks again before a booking.
-- **Ratings** are null until a rating feed fills `search_provider_rating`.
 
 ## When a database is down
 
