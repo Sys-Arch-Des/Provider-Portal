@@ -11,7 +11,7 @@ Every page of the web app, opened with sample data off (`VITE_USE_MOCK_API=false
 | Where | One Mac, the whole `docker-compose.yml` without `pms-service`. **Not the deployed machines** (#282) |
 | Browser | Chrome 159, 1440 × 900 (desktop) and 390 × 844 (phone) |
 | Sign-in | The "Sign in" button does not work on this build (W1). The test signed in through `POST /api/v1/auth/login` and the browser sent that token, so the Gateway checked it as usual. The dev Gateway was not used |
-| Customer Portal | Played by a script on the local Kafka: membership (CP-04), ratings (CP-02, CP-03), quotes (PP-08) and orders (PP-04) |
+| Customer Portal | Played by a script on the local Kafka (now `play-customer-portal.mjs`, see [Run it again](#run-it-again)): membership (CP-04), ratings (CP-02, CP-03), quotes (PP-08) and orders (PP-04) |
 
 ## Pages
 
@@ -76,3 +76,47 @@ So the full path does not work on `staging` yet. It works once #230 is merged. T
 - The pages on `staging` after `f9ab5ca`. #338 changed Decline and Cancel: the request now needs `expectedStatus`, and Booking Service answers `400` without it. Repeat both steps, with the web app and Booking Service from the same build.
 
 On a busy Mac, the Gateway sometimes answered `503` because its check of the session took longer than 2 seconds. The same calls worked when they were repeated.
+
+## Run it again
+
+You need Docker, Node 20 or newer, and `Project/Infra/.env` filled in from `.env.example`. For this check, also set these two in `.env`:
+
+- `ACCOUNT_ACTIVATION_BASE_URL=http://localhost:3000`, so that the link in the activation email opens this web app.
+- `BOOKING_ROOM_CHECK_ENABLED=true`, or no room can be archived. On Machine 4, read the note in `.env.example` first.
+
+**1. Start the services and the web app.** Run this from the project root:
+
+```sh
+docker compose -f Project/Infra/docker-compose.yml up -d --build --wait --scale pms-service=0
+docker build --build-arg VITE_USE_MOCK_API=false -t provider-portal/web Project/Frontend
+docker run -d --rm --name pp-web --network provider-portal_default -p 127.0.0.1:3000:80 provider-portal/web
+```
+
+- **Do not forget the build argument.** The image uses sample data without it, and the check would then say nothing about the services.
+- The web app is not in `docker-compose.yml`. Its Nginx sends `/api` to `http://gateway:8080`, so the container must be in the Compose network. If the Gateway runs somewhere else, add `-e API_UPSTREAM=http://<host>:8080`.
+- Open `http://localhost:3000`. Emails are at `http://localhost:8025`. If a page answers `503` in the first minute, the services are still registering: wait and try again.
+
+**2. Prepare the data.** Register and activate a provider in the browser, and choose a "Type of property" on the profile (W3). Then add a property and a room. The room ID is in the address of "Edit a room". For the empty pages, use a second account with nothing in it.
+
+**3. Play the Customer Portal,** on a local stack only. The script answers the membership and rating questions until Ctrl+C. With `--room`, it also sends one paid booking:
+
+```sh
+mkdir -p /tmp/pp-check && cp Project/Infra/scripts/play-customer-portal.mjs /tmp/pp-check && cd /tmp/pp-check
+npm install --no-save kafkajs
+node play-customer-portal.mjs --room <roomId> --check-in 2027-02-01 --check-out 2027-02-03 --name "Ana"
+```
+
+It prints every message it receives, so a confirmed booking shows `rs.pp.booking.outcome … APPROVED`. Use `--reviews 0` for a provider without reviews.
+
+**4. Archive a room** with "Archive room" on "Edit a room". The build of this check could not do that yet (W5), so the room was moved by hand with SQL, from `room` to `room_archive` in `room_us`. SQL is not needed any more.
+
+**5. Stop one service at a time** and open its pages, then start it again:
+
+```sh
+docker compose -f Project/Infra/docker-compose.yml stop booking-service
+docker compose -f Project/Infra/docker-compose.yml start booking-service
+```
+
+**6. Clean up** with `docker stop pp-web`, then `docker compose -f Project/Infra/docker-compose.yml down`. Add `-v` only if the data in the local databases can go too.
+
+On the deployed web app (#282), skip steps 1, 3 and 6: Team 14's real portal sends the bookings there.
