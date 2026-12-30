@@ -36,6 +36,7 @@ describe('RoomEditPage', () => {
   it.each([
     ['a room that does not exist', new HttpError(404, { code: 'ROOM_NOT_FOUND', message: '', retryable: false })],
     ['an address that is not a room id', new HttpError(400, { code: 'VALIDATION_ERROR', message: '', retryable: false })],
+    ['another provider’s room', new HttpError(403, { code: 'FORBIDDEN', message: '', retryable: false })],
   ])('says that the room was not found for %s, without Try again', async (_, error) => {
     renderPage({ getRoom: () => Promise.reject(error) });
 

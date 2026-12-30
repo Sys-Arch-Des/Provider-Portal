@@ -1,13 +1,13 @@
 // Loads one room for the edit page. The state records which room and attempt it answers, so a new room or a
 // retry reads as "loading" without a synchronous setState in the effect.
 import { useCallback, useEffect, useState } from 'react';
-import { isNotFound } from '../../../services/http/httpClient';
 import { useRoomService } from '../services/RoomServiceContext';
+import { isRoomNotFound } from '../services/isRoomNotFound';
 import type { RoomView } from '../types';
 
 type RoomResult = { status: 'not-found' } | { status: 'error' } | { status: 'ready'; room: RoomView };
 
-/** 'not-found' when there is no such room, also for an archived one: trying again would not help. */
+/** 'not-found' when there is no such room, also for an archived one or another provider's: trying again would not help. */
 export type RoomState = { status: 'loading' } | RoomResult;
 
 interface Answer {
@@ -27,7 +27,7 @@ export function useRoom(roomId: string): RoomState & { retry: () => void } {
       .getRoom(roomId, ctrl.signal)
       .then((room) => !ctrl.signal.aborted && setAnswer({ key, result: { status: 'ready', room } }))
       .catch((e: unknown) =>
-        !ctrl.signal.aborted && setAnswer({ key, result: { status: isNotFound(e) ? 'not-found' : 'error' } }));
+        !ctrl.signal.aborted && setAnswer({ key, result: { status: isRoomNotFound(e) ? 'not-found' : 'error' } }));
     return () => ctrl.abort();
     // key already changes with roomId and attempt
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { RoomServiceProvider, createMockRoomService, type RoomService } from '../features/rooms';
+import { HttpError } from '../services/http/httpClient';
 import { ArchivedRoomPage } from './ArchivedRoomPage';
 
 function renderPage(overrides: Partial<RoomService> = {}) {
@@ -37,8 +38,12 @@ describe('ArchivedRoomPage', () => {
     expect(screen.getByRole('link', { name: '‹ Rooms' }).getAttribute('href')).toBe('/rooms?property=riverside');
   });
 
-  it('says that the room was not found, without Try again', async () => {
-    renderPage({ getArchivedRoom: () => createMockRoomService(0).getArchivedRoom('no-such-room') });
+  it.each([
+    ['a room that does not exist', () => createMockRoomService(0).getArchivedRoom('no-such-room')],
+    ['another provider’s room',
+      () => Promise.reject(new HttpError(403, { code: 'FORBIDDEN', message: '', retryable: false }))],
+  ])('says that the room was not found for %s, without Try again', async (_, getArchivedRoom) => {
+    renderPage({ getArchivedRoom });
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Room not found' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Go to Rooms' }).getAttribute('href')).toBe('/rooms');
