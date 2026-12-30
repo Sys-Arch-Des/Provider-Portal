@@ -67,7 +67,7 @@ So the full path does not work on `staging` yet. It works once #230 is merged. T
 | W6 | "Next 14 nights" on Rooms always says "Bookings not available yet". No service provides the booked nights to this page | #346 | MilkySin |
 | W7 | A room that does not exist (`404`) shows "could not be loaded" and "Try again", which can never help. Small | #346 | MilkySin |
 | W8 | "How guests see you" on the profile always says "Reviews and prices are unavailable right now". `GET /api/v1/providers/me/guest-preview` does not exist (`404`) | #346 | MilkySin |
-| W9 | "Forgot it?" on `/sign-in` and "Change password" on `/profile/password` only say "not available yet" | **No issue yet** | – |
+| W9 | "Forgot it?" on `/sign-in` and "Change password" on `/profile/password` only say "not available yet". A provider who forgets the password cannot recover the account alone | No issue needed: out of scope for Milestone 2, decided in the review of #347 | – |
 
 ## Not checked
 
