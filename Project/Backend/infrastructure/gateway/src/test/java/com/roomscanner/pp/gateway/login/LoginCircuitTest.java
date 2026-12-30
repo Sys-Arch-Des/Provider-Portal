@@ -27,6 +27,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -345,6 +346,7 @@ class LoginCircuitTest {
     }
 
     @Test
+    @Timeout(20) // without the Gateway's own limit, these requests never end
     void aCopyThatNeverAnswersAGoogleRequestGets503AndKeepsItsCircuitClosed() throws Exception {
         second.stop();
         first.hang();
