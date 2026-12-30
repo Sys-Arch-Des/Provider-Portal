@@ -66,6 +66,34 @@ class RoomNightsTest extends BookingDatabasesTestSupport {
                 .satisfies(room -> assertThat(room.nights().getFirst()).isEqualTo(new Night(2, 1)));
     }
 
+    /** Most properties have more than one room: a booking takes only the nights of its own. */
+    @Test
+    void aBookingDoesNotTakeTheNightsOfAnotherRoom() {
+        UUID booking = book(DATABASES_UNDER_TEST, SHARD_1, provider, "APPROVED", 1);
+        UUID branch = branchOf(SHARD_1, booking);
+        UUID booked = shard(SHARD_1).queryForObject("SELECT room_id FROM booking", UUID.class);
+        UUID free = UUID.randomUUID();
+        shard(SHARD_1).update("""
+                INSERT INTO room_snapshot (room_id, provider_id, branch_id, name, status, bookable, quantity, capacity,
+                    price_amount, currency, timezone, source_version)
+                SELECT ?, provider_id, branch_id, 'Twin', status, bookable, quantity, capacity,
+                    price_amount, currency, timezone, source_version
+                FROM room_snapshot WHERE room_id = ?
+                """, free, booked);
+
+        BranchNights answer = at("2027-01-10T05:00:00Z").next(provider, branch);
+
+        assertThat(answer.rooms()).hasSize(2)
+                .anySatisfy(room -> {
+                    assertThat(room.roomId()).isEqualTo(booked);
+                    assertThat(room.nights().subList(0, 3)).containsExactly(new Night(1, 0), new Night(1, 0), FREE);
+                })
+                .anySatisfy(room -> {
+                    assertThat(room.roomId()).isEqualTo(free);
+                    assertThat(room.nights()).hasSize(14).containsOnly(FREE);
+                });
+    }
+
     /** 18:00 UTC is already the next day in Ho Chi Minh City, and still the same day in New York. */
     @Test
     void theFirstNightIsTodayAtTheProperty() {
