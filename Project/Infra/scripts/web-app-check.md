@@ -79,10 +79,12 @@ On a busy Mac, the Gateway sometimes answered `503` because its check of the ses
 
 ## Run it again
 
-You need Docker, Node 20 or newer, and `Project/Infra/.env` filled in from `.env.example`. For this check, also set these two in `.env`:
+You need Docker, Node 20 or newer, and `Project/Infra/.env` filled in from `.env.example`. **The build must contain #230.** Without it, "Sign in" is disabled (W1) and no portal page can be used by clicking. If #230 is not merged yet, merge its branch into your local copy of `staging` first.
 
-- `ACCOUNT_ACTIVATION_BASE_URL=http://localhost:3000`, so that the link in the activation email opens this web app.
-- `BOOKING_ROOM_CHECK_ENABLED=true`, or no room can be archived. On Machine 4, read the note in `.env.example` first.
+For this check, look at these two in `.env`:
+
+- Set `ACCOUNT_ACTIVATION_BASE_URL=http://localhost:3000`, so that the link in the activation email opens this web app.
+- Make sure `BOOKING_ROOM_CHECK_ENABLED` is not `false`, or no room can be archived. Compose uses `true` when it is missing. On Machine 4, read the note in `.env.example` first.
 
 **1. Start the services and the web app.** Run this from the project root:
 
@@ -96,9 +98,9 @@ docker run -d --rm --name pp-web --network provider-portal_default -p 127.0.0.1:
 - The web app is not in `docker-compose.yml`. Its Nginx sends `/api` to `http://gateway:8080`, so the container must be in the Compose network. If the Gateway runs somewhere else, add `-e API_UPSTREAM=http://<host>:8080`.
 - Open `http://localhost:3000`. Emails are at `http://localhost:8025`. If a page answers `503` in the first minute, the services are still registering: wait and try again.
 
-**2. Prepare the data.** Register and activate a provider in the browser, and choose a "Type of property" on the profile (W3). Then add a property and a room. The room ID is in the address of "Edit a room". For the empty pages, use a second account with nothing in it.
+**2. Prepare the data.** Register and activate a provider in the browser, and sign in. Reloading the page signs you out, because the session is only kept in memory: sign in again. Choose a "Type of property" on the profile (W3). Then add a property and a room. The room ID is in the address of "Edit a room". For the empty pages, use a second account with nothing in it.
 
-**3. Play the Customer Portal,** on a local stack only. The script answers the membership and rating questions until Ctrl+C. With `--room`, it also sends one paid booking:
+**3. Play the Customer Portal,** on a local stack only. Run this **in a second terminal**, from the project root, and keep it running while you confirm the booking and open the review pages. The script answers the membership and rating questions until Ctrl+C. With `--room`, it also sends one paid booking:
 
 ```sh
 mkdir -p /tmp/pp-check && cp Project/Infra/scripts/play-customer-portal.mjs /tmp/pp-check && cd /tmp/pp-check
@@ -110,13 +112,13 @@ It prints every message it receives, so a confirmed booking shows `rs.pp.booking
 
 **4. Archive a room** with "Archive room" on "Edit a room". The build of this check could not do that yet (W5), so the room was moved by hand with SQL, from `room` to `room_archive` in `room_us`. SQL is not needed any more.
 
-**5. Stop one service at a time** and open its pages, then start it again:
+**5. Stop one service at a time** and open its pages, then start it again. Use the first terminal, in the project root:
 
 ```sh
 docker compose -f Project/Infra/docker-compose.yml stop booking-service
 docker compose -f Project/Infra/docker-compose.yml start booking-service
 ```
 
-**6. Clean up** with `docker stop pp-web`, then `docker compose -f Project/Infra/docker-compose.yml down`. Add `-v` only if the data in the local databases can go too.
+**6. Clean up:** stop the script with Ctrl+C. In the first terminal, run `docker stop pp-web`, then `docker compose -f Project/Infra/docker-compose.yml down`. Add `-v` only if the data in the local databases can go too.
 
 On the deployed web app (#282), skip steps 1, 3 and 6: Team 14's real portal sends the bookings there.
