@@ -118,7 +118,7 @@ The joint checkout's test rooms (M2-49a) are set up through this API by `TestRoo
 | `ROOM_IMAGES_ENDPOINT` | `http://localhost:9000` (the photo storage's S3 API, as the service reaches it). Compose: `http://room-images:9000` |
 | `ROOM_IMAGES_ACCESS_KEY`, `ROOM_IMAGES_SECRET_KEY` | empty: uploads fail until set |
 | `ROOM_IMAGES_BUCKET` | `room-images` |
-| `ROOM_IMAGES_PUBLIC_URL` | `http://localhost:9000/room-images` (the bucket as browsers reach it). Set it before the first upload: Search keeps the address it was sent |
+| `ROOM_IMAGES_PUBLIC_URL` | `http://localhost:9000/room-images` (the bucket as browsers reach it). Set it before the first upload, to an address that does not change: Room Service and Search both keep the full address of every photo. If it does change, older photos stay broken on every page until they are removed and uploaded again |
 
 Discovery refuses clients without its login, so the `EUREKA_URL` default can't register. Set `http://<EUREKA_USERNAME>:<EUREKA_PASSWORD>@localhost:8761/eureka`.
 
