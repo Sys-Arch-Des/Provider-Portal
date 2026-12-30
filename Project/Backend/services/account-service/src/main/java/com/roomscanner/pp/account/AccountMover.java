@@ -190,7 +190,10 @@ final class AccountMover {
                         UPDATE shard_account_guard SET mode = 'MOVED'
                          WHERE account_id = ? AND move_id = ? AND mode IN ('FENCED', 'MOVED')
                         """, move.accountId(), move.moveId());
-                if (guard == 1) deleteRows(source, move.accountId());
+                if (guard == 1) {
+                    deleteRows(source, move.accountId());
+                    profileEvents.dropWaiting(source, move.accountId());
+                }
             });
             advance(move, List.of("SWITCHED"), "CLEANED");
         } catch (DataAccessException | TransactionException e) {

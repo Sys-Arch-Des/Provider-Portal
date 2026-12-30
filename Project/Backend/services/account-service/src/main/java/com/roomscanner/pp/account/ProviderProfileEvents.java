@@ -68,6 +68,16 @@ final class ProviderProfileEvents {
     }
 
     /**
+     * Drops the account's events that its old shard has not sent yet, once the new shard has saved a newer one. Each
+     * shard sends its own events, so an old one that waits for a retry could otherwise become the last message of the
+     * provider on the compacted topic, and a new Search group would read the old details.
+     */
+    void dropWaiting(JdbcTemplate oldShard, UUID accountId) {
+        oldShard.update("DELETE FROM outbox_event WHERE aggregate_id = ? AND topic = ? AND published_at IS NULL",
+                accountId.toString(), Topics.PROFILE_EVENTS);
+    }
+
+    /**
      * Publishes the active accounts that never were, such as those from before this change. It keeps running, because an
      * instance of the previous release can still activate an account during a deployment.
      */

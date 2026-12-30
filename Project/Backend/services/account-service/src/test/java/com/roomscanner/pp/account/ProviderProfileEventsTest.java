@@ -197,10 +197,12 @@ class ProviderProfileEventsTest {
     void aCountryMovePublishesTheSavedDetailsFromTheNewShardWithAHigherVersion() {
         Account account = accounts.activeAccount(1);
         patch(account, 1, UUID.randomUUID(), "{\"category\": \"HOTEL\"}");
+        relays.runOnce();
 
         assertThat(patch(account, 2, UUID.randomUUID(),
                 "{\"countryOfResidence\": \"US\", \"companyName\": \"Harbour Lodge\"}").getStatusCode())
                 .isEqualTo(HttpStatus.OK);
+        relays.runOnce();
         assertThat(patch(account, 3, UUID.randomUUID(), "{\"countryOfResidence\": \"VN\"}").getStatusCode())
                 .isEqualTo(HttpStatus.OK);
 
@@ -209,6 +211,25 @@ class ProviderProfileEventsTest {
         assertThat(published(accounts.shard1, account.id())).containsExactly(
                 profile(account.id(), "Fixture Lodge", "HOTEL", null, 1),
                 profile(account.id(), "Harbour Lodge", "HOTEL", null, 3));
+    }
+
+    /**
+     * Each shard sends its own events, so one that still waits on the old shard could reach Kafka after the new
+     * shard's. A compacted topic keeps the last message of a provider, and a new Search group would read the old name.
+     */
+    @Test
+    void anEventThatStillWaitsOnTheOldShardIsDroppedByTheMove() {
+        Account account = accounts.activeAccount(1);
+        Account other = accounts.activeAccount(1);
+        patch(account, 1, UUID.randomUUID(), "{\"companyName\": \"Old name\"}");
+        patch(other, 1, UUID.randomUUID(), "{\"companyName\": \"Other\"}");
+
+        patch(account, 2, UUID.randomUUID(), "{\"countryOfResidence\": \"US\", \"companyName\": \"New name\"}");
+
+        assertThat(published(accounts.shard1, account.id())).isEmpty();
+        assertThat(published(accounts.shard2, account.id()))
+                .containsExactly(profile(account.id(), "New name", null, null, 2));
+        assertThat(published(other)).hasSize(1);
     }
 
     /**
