@@ -141,6 +141,31 @@ class OutboxRelayPostgresTest {
         assertThat(delays).containsExactly(1L, 2L, 4L, 8L, 16L, 32L, 64L, 128L, 256L, 300L, 300L, 300L);
     }
 
+    /** The Account Service drops a waiting event when a provider moves to another country (M2-67). */
+    @Test
+    void anEventDeletedWhileItIsSentAndRefusedDoesNotUndoTheRestOfTheRun() {
+        Database database = OutboxPostgresSupport.migratedDatabase(POSTGRES);
+        enqueue(database, "room-1");
+        enqueue(database, "room-2");
+        List<String> sent = new ArrayList<>();
+        EnvelopeSender sender = (topic, key, json) -> {
+            sent.add(key);
+            if (!key.equals("room-2")) {
+                return CompletableFuture.completedFuture(null);
+            }
+            // On another thread, so on a connection and a transaction of its own.
+            CompletableFuture.runAsync(() ->
+                    database.jdbc().update("DELETE FROM outbox_event WHERE aggregate_id = 'room-2'")).join();
+            return CompletableFuture.failedFuture(new IllegalStateException("broker refused room-2"));
+        };
+
+        assertThat(relay(database, sender).publishPending()).isEqualTo(1);
+        assertThat(relay(database, sender).publishPending()).isZero();
+
+        assertThat(sent).containsExactly("room-1", "room-2");
+        assertThat(countRows(database, "published_at IS NOT NULL")).isEqualTo(1);
+    }
+
     @Test
     void aFailedEventHoldsBackLaterEventsOfItsOwnKeyButNotOfOtherKeys() {
         Database database = OutboxPostgresSupport.migratedDatabase(POSTGRES);

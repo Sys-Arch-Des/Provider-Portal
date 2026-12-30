@@ -84,7 +84,7 @@ A repeated `Idempotency-Key` is answered from the stored response before the dir
 2. `FENCED`: the source guard stops edits, sign-in, refresh and logout, and the rows are read in the same transaction. Reads of the profile and the session check keep working, so the Gateway still lets an open session load every page. Sign-in with the correct password gets the same `401` as a wrong one, so a move does not reveal the account.
 3. `COPIED`: the rows and the edit are saved on the destination behind a `STAGED` guard.
 4. `SWITCHED`: `account_placement` names the destination, so email and phone sign-in and the profile go there. The provider ID and the login directory entries do not change. This is the commit point.
-5. `CLEANED`: the saved email route is deleted, the destination serves the account and publishes its profile for Search; the source keeps only a `MOVED` guard and drops the account's profile events it has not sent yet, so an old one cannot follow the new one on Kafka.
+5. `CLEANED`: the saved email route is deleted, the destination serves the account, and the source keeps only a `MOVED` guard and drops the account's profile events it has not sent yet. Only then the destination publishes the profile for Search, so a waiting old event cannot follow the new one on Kafka. If the source is down, the account works on the destination at once and Search gets the new details when the source is back.
 
 A failure before the switch deletes the staged copy (its guard becomes `RETIRED`) and serves the source again, unchanged, with any newly reserved phone released. A failure after the switch still returns `200`; only the clean-up is left, and the profile is read from the destination while its guard is still `STAGED`. The clean-up locks the account row before the guard on each shard, in the same order as an edit, and a refresh or logout locks the guard before its session, so none of them can deadlock. An edit or a logo upload that read the old shard just before the switch gets the retryable `423 ACCOUNT_MIGRATING`. Every minute, a task finishes a switched move, or rolls back an unswitched one, when its last step is more than a minute old. A new shard table with an `account_id` column must be added to `AccountMover.ACCOUNT_TABLES`; `AccountMoveTest` fails until it is.
 
@@ -103,6 +103,15 @@ Search shows a provider's name, category and logo. The Account Service publishes
 - **Saved together:** `ProviderProfileEvents.publish` writes the event to the shard's `outbox_event` in the transaction of the change. If one cannot be saved, neither is. A relay per shard then sends it to Kafka, so an edit does not wait for Kafka and Kafka may be down.
 - **`version`** is `provider_account.event_version`. It rises by one with every event and moves with the account, so Search can ignore repeated and older events also after a change of country. It is not the profile `version`, which a logo upload does not change. 0 means not published yet.
 - **`logoUrl`** starts with `ACCOUNT_PUBLIC_BASE_URL`, the Gateway as customers' browsers reach it (default `http://localhost:8080`; Compose uses `GATEWAY_PORT`). Set it before the first start: a new value applies only to later events.
+- **To repair a wrong `ACCOUNT_PUBLIC_BASE_URL`:** restart the Account Service with the right value, then correct the stored addresses in the Search database of every country, with the wrong and the right value and no slash at the end:
+
+  ```sql
+  UPDATE search_provider_profile SET logo_url = replace(logo_url, 'http://wrong', 'https://right') WHERE logo_url LIKE 'http://wrong/%';
+  UPDATE search_listing SET logo_url = replace(logo_url, 'http://wrong', 'https://right') WHERE logo_url LIKE 'http://wrong/%';
+  ```
+
+  Kafka keeps the wrong address until the provider's next event, so run this again if a Search database is filled again from the topic. Do not set `event_version` back to 0: Search ignores a version it already has.
+- **An old event can still arrive second after a move** in two rare cases: the source is sending it at the moment it is dropped, or the source fails right after the switch and the provider edits the profile again before the clean-up. A running Search ignores it because of its version. A new Search group would read the old details until the provider's next event.
 
 ## Local verification
 

@@ -34,8 +34,8 @@ import com.roomscanner.pp.account.ProfileService.ProfileFailure;
  *   <li>COPIED: the rows and the edit are saved on the destination behind a STAGED guard.</li>
  *   <li>SWITCHED: {@code account_placement} names the destination, so email and phone sign-in go there. This is
  *       the commit point: before it the move is rolled back, after it the move is finished.</li>
- *   <li>CLEANED: the destination serves the account and publishes its profile for Search, and the source keeps only
- *       a MOVED guard.</li>
+ *   <li>CLEANED: the destination serves the account, the source keeps only a MOVED guard, and then the destination
+ *       publishes the profile for Search.</li>
  * </ol>
  * A rollback deletes the staged copy and serves the source again, unchanged. {@link #recoverMoves()} finishes or
  * rolls back a move that stopped part-way.
@@ -164,8 +164,12 @@ final class AccountMover {
 
     /**
      * After the switch: delete the saved email route, serve the destination, then delete the source rows and keep a
-     * MOVED guard there. On each shard the account row is locked before the guard, in the same order as a profile
-     * edit, so the two never deadlock.
+     * MOVED guard there, and last publish the profile. On each shard the account row is locked before the guard, in the
+     * same order as a profile edit, so the two never deadlock.
+     *
+     * <p>The profile is published last (M2-67): each shard sends its own events, so an old one that still waits on the
+     * source must be gone before Search can be told the new details. If the source is down, the destination serves the
+     * account all the same and {@link #recoverMoves()} publishes later.
      */
     void finish(Move move) {
         try {
@@ -176,12 +180,10 @@ final class AccountMover {
             shardTx.get(move.target()).executeWithoutResult(status -> {
                 JdbcTemplate target = shards.get(move.target());
                 lockAccount(target, move.accountId());
-                int served = target.update("""
+                target.update("""
                         UPDATE shard_account_guard SET mode = 'SERVING'
                          WHERE account_id = ? AND move_id = ? AND mode = 'STAGED'
                         """, move.accountId(), move.moveId());
-                // Only here, after the switch: a move that is undone must not have told Search about its edit (M2-67).
-                if (served == 1) profileEvents.publish(target, move.accountId());
             });
             shardTx.get(move.source()).executeWithoutResult(status -> {
                 JdbcTemplate source = shards.get(move.source());
@@ -194,6 +196,13 @@ final class AccountMover {
                     deleteRows(source, move.accountId());
                     profileEvents.dropWaiting(source, move.accountId());
                 }
+            });
+            // A slow request can get here after the recovery job finished this move, and the next move may have started.
+            if (!"SWITCHED".equals(state(move))) return;
+            shardTx.get(move.target()).executeWithoutResult(status -> {
+                JdbcTemplate target = shards.get(move.target());
+                lockAccount(target, move.accountId());
+                if (serves(target, move)) profileEvents.publish(target, move.accountId());
             });
             advance(move, List.of("SWITCHED"), "CLEANED");
         } catch (DataAccessException | TransactionException e) {
@@ -278,6 +287,13 @@ final class AccountMover {
     private static void lockAccount(JdbcTemplate shard, UUID accountId) {
         shard.queryForList("SELECT account_id FROM provider_account WHERE account_id = ? FOR UPDATE", UUID.class,
                 accountId);
+    }
+
+    /** The next move of the account puts its own ID in the guard. */
+    private static boolean serves(JdbcTemplate shard, Move move) {
+        return Boolean.TRUE.equals(shard.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM shard_account_guard WHERE account_id = ? AND move_id = ? AND mode = 'SERVING')
+                """, Boolean.class, move.accountId(), move.moveId()));
     }
 
     private static void deleteRows(JdbcTemplate shard, UUID accountId) {

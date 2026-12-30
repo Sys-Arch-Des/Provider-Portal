@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 import javax.imageio.ImageIO;
 
@@ -233,6 +234,35 @@ class ProviderProfileEventsTest {
     }
 
     /**
+     * If the old shard fails after the switch, its waiting event can still be sent. The new shard serves the account at
+     * once but publishes only after the old shard's clean-up, so the newest profile is still the last one on Kafka.
+     */
+    @Test
+    void theNewShardPublishesOnlyAfterTheOldShardDroppedItsWaitingEvent() {
+        Account account = accounts.activeAccount(1);
+        patch(account, 1, UUID.randomUUID(), "{\"companyName\": \"Old name\"}");
+        accounts.shard1.execute("ALTER TABLE shard_account_guard ADD CONSTRAINT refuse_for_test CHECK (mode <> 'MOVED') "
+                + "NOT VALID");
+        try {
+            assertThat(patch(account, 2, UUID.randomUUID(),
+                    "{\"countryOfResidence\": \"US\", \"companyName\": \"New name\"}").getStatusCode())
+                    .isEqualTo(HttpStatus.OK);
+        } finally {
+            accounts.shard1.execute("ALTER TABLE shard_account_guard DROP CONSTRAINT refuse_for_test");
+        }
+        assertThat(accounts.shard2.queryForObject("SELECT mode FROM shard_account_guard WHERE account_id = ?",
+                String.class, account.id())).isEqualTo("SERVING");
+        assertThat(published(accounts.shard1, account.id())).hasSize(1);
+        assertThat(published(accounts.shard2, account.id())).isEmpty();
+
+        recover(account);
+
+        assertThat(published(accounts.shard1, account.id())).isEmpty();
+        assertThat(published(accounts.shard2, account.id()))
+                .containsExactly(profile(account.id(), "New name", null, null, 2));
+    }
+
+    /**
      * The new shard saves the edit before the switch. If the move is then undone, the provider keeps the old name, so
      * Search must not have been told the new one, and the next edit must still count as newer.
      */
@@ -266,10 +296,8 @@ class ProviderProfileEventsTest {
         }
         assertThat(published(accounts.shard2, account.id())).isEmpty();
 
-        accounts.directory.update("UPDATE account_move SET updated_at = now() - interval '2 minutes' WHERE account_id = ?",
-                account.id());
-        mover.recoverMoves();
-        mover.recoverMoves();
+        recover(account);
+        recover(account);
 
         assertThat(published(accounts.shard2, account.id()))
                 .containsExactly(profile(account.id(), "Fixture Lodge", null, null, 1));
@@ -288,6 +316,11 @@ class ProviderProfileEventsTest {
                 (rs, row) -> new AccountMover.Move(rs.getObject("move_id", UUID.class), account.id(),
                         rs.getLong("generation"), "shard-1", "shard-2"), account.id());
 
+        mover.finish(move);
+        // The same, but the job finishes the move and the next one starts just after this request read SWITCHED.
+        accounts.directory.update("UPDATE account_move SET state = 'SWITCHED' WHERE move_id = ?", move.moveId());
+        accounts.shard2.update("UPDATE shard_account_guard SET mode = 'FENCED', move_id = ? WHERE account_id = ?",
+                UUID.randomUUID(), account.id());
         mover.finish(move);
 
         assertThat(published(accounts.shard2, account.id()))
@@ -312,19 +345,25 @@ class ProviderProfileEventsTest {
 
     @Test
     void moreOldAccountsThanOneBatchArePublishedInOneRun() {
-        accounts.shard1.update("""
-                INSERT INTO provider_account (account_id, company_name, address, country_of_residence, email, phone,
-                                              auth_method, account_status)
-                SELECT gen_random_uuid(), 'Old ' || n, 'a', 'VN', n || '@old.test', '+84900000000', 'SSO', 'ACTIVE'
-                  FROM generate_series(1, ?) n
-                """, ProviderProfileEvents.BATCH_SIZE * 2 + 5);
-        accounts.shard1.update("INSERT INTO shard_account_guard (account_id, mode) "
-                + "SELECT account_id, 'SERVING' FROM provider_account WHERE company_name LIKE 'Old %'");
+        oldAccounts(ProviderProfileEvents.BATCH_SIZE * 2 + 5);
 
         events.publishMissing();
 
         assertThat(accounts.shard1.queryForObject("SELECT count(DISTINCT aggregate_id) FROM outbox_event", Integer.class))
                 .isEqualTo(ProviderProfileEvents.BATCH_SIZE * 2 + 5);
+    }
+
+    /** Two copies of the service run the job at the same moment. */
+    @Test
+    void twoCopiesOfTheJobPublishEveryAccountOnce() {
+        int count = ProviderProfileEvents.BATCH_SIZE * 3;
+        oldAccounts(count);
+
+        CompletableFuture.allOf(CompletableFuture.runAsync(events::publishMissing),
+                CompletableFuture.runAsync(events::publishMissing)).join();
+
+        assertThat(accounts.shard1.queryForMap("SELECT count(*) AS events, count(DISTINCT aggregate_id) AS accounts "
+                + "FROM outbox_event")).containsEntry("events", (long) count).containsEntry("accounts", (long) count);
     }
 
     /** While an account is being moved or changed, that step publishes it. The job leaves it alone and does not wait. */
@@ -382,6 +421,27 @@ class ProviderProfileEventsTest {
         assertThat(message.toString()).doesNotContain(account.email(), account.phone(), "9 Private Road", "password");
         assertThat(account.shard().queryForObject("SELECT count(*) FROM outbox_event WHERE published_at IS NULL",
                 Integer.class)).isZero();
+    }
+
+    /** The recovery job takes a move whose last step is more than a minute old. */
+    private void recover(Account account) {
+        accounts.directory.update("UPDATE account_move SET updated_at = now() - interval '2 minutes' WHERE account_id = ?",
+                account.id());
+        mover.recoverMoves();
+    }
+
+    /** Active accounts on shard 1 that were never published. */
+    private void oldAccounts(int count) {
+        accounts.shard1.update("""
+                WITH old AS (
+                    INSERT INTO provider_account (account_id, company_name, address, country_of_residence, email, phone,
+                                                  auth_method, account_status)
+                    SELECT gen_random_uuid(), 'Old ' || n, 'a', 'VN', gen_random_uuid() || '@old.test', '+84900000000',
+                           'SSO', 'ACTIVE'
+                      FROM generate_series(1, ?) n
+                    RETURNING account_id)
+                INSERT INTO shard_account_guard (account_id, mode) SELECT account_id, 'SERVING' FROM old
+                """, count);
     }
 
     private static String received(String key) {
