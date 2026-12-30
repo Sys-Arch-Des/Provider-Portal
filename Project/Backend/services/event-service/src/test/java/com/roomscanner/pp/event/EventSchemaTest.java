@@ -148,7 +148,7 @@ class EventSchemaTest {
                     correlation_id, favorite_id, event_id, event_name,
                     event_topic, city_code, country_code, event_starts_at, event_ends_at,
                     attempt, status, received_at, search_link
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'PENDING', ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'PENDING', ?, ?)
                 """,
                 correlationId, favoriteId, EVENT_ID, EVENT_NAME,
                 REQUEST_TOPIC, CITY_CODE, COUNTRY_CODE, STARTS_AT, ENDS_AT,

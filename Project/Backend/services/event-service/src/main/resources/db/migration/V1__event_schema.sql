@@ -42,7 +42,7 @@ CREATE TABLE event_message(
 
         event_topic VARCHAR(249) NOT NULL,
         event_name VARCHAR(255) NOT NULL,
-        city_code VARCHAR(255) NOT NULL,
+        city_code VARCHAR(50) NOT NULL,
         country_code VARCHAR(10) NOT NULL,
 
         event_starts_at TIMESTAMPTZ NOT NULL,
