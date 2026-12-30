@@ -53,14 +53,16 @@ final class ProfileService {
     private final Map<String, TransactionTemplate> shardTx;
     private final ObjectMapper json;
     private final AccountMover mover;
+    private final ProviderProfileEvents profileEvents;
     private String phoneRecoveryCursor;
 
     ProfileService(@Qualifier("directoryDataSource") DataSource directory,
                    @Qualifier("shard1DataSource") DataSource shard1,
                    @Qualifier("shard2DataSource") DataSource shard2,
-                   ObjectMapper json, AccountMover mover) {
+                   ObjectMapper json, AccountMover mover, ProviderProfileEvents profileEvents) {
         this.json = json;
         this.mover = mover;
+        this.profileEvents = profileEvents;
         this.directory = new JdbcTemplate(directory);
         directoryTx = new TransactionTemplate(new JdbcTransactionManager(directory));
         shards = Map.of("shard-1", new JdbcTemplate(shard1), "shard-2", new JdbcTemplate(shard2));
@@ -241,7 +243,10 @@ final class ProfileService {
             // The source stays exactly as it is, so a failed move leaves the original account.
             return new Fenced(current, mover.fence(shard, move));
         }
-        return new Saved(save(shard, accountId, current, edit, idempotencyKey, ssoProvider));
+        ProfileView saved = save(shard, accountId, current, edit, idempotencyKey, ssoProvider);
+        // Not in save(): that also writes the new shard's copy during a move, which publishes after the switch.
+        profileEvents.publish(shard, accountId);
+        return new Saved(saved);
     }
 
     /** Writes the edit and its stored response on the shard that holds, or is about to hold, the account. */

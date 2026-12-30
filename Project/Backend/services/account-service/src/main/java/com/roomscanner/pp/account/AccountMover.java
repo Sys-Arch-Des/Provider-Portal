@@ -34,7 +34,8 @@ import com.roomscanner.pp.account.ProfileService.ProfileFailure;
  *   <li>COPIED: the rows and the edit are saved on the destination behind a STAGED guard.</li>
  *   <li>SWITCHED: {@code account_placement} names the destination, so email and phone sign-in go there. This is
  *       the commit point: before it the move is rolled back, after it the move is finished.</li>
- *   <li>CLEANED: the destination serves the account, and the source keeps only a MOVED guard.</li>
+ *   <li>CLEANED: the destination serves the account and publishes its profile for Search, and the source keeps only
+ *       a MOVED guard.</li>
  * </ol>
  * A rollback deletes the staged copy and serves the source again, unchanged. {@link #recoverMoves()} finishes or
  * rolls back a move that stopped part-way.
@@ -54,11 +55,14 @@ final class AccountMover {
     private final Map<String, JdbcTemplate> shards;
     private final Map<String, TransactionTemplate> shardTx;
     private final RedisLoginRouteResolver routes;
+    private final ProviderProfileEvents profileEvents;
 
     AccountMover(@Qualifier("directoryDataSource") DataSource directory,
                  @Qualifier("shard1DataSource") DataSource shard1,
-                 @Qualifier("shard2DataSource") DataSource shard2, RedisLoginRouteResolver routes) {
+                 @Qualifier("shard2DataSource") DataSource shard2, RedisLoginRouteResolver routes,
+                 ProviderProfileEvents profileEvents) {
         this.routes = routes;
+        this.profileEvents = profileEvents;
         this.directory = new JdbcTemplate(directory);
         directoryTx = new TransactionTemplate(new JdbcTransactionManager(directory));
         shards = Map.of("shard-1", new JdbcTemplate(shard1), "shard-2", new JdbcTemplate(shard2));
@@ -172,10 +176,12 @@ final class AccountMover {
             shardTx.get(move.target()).executeWithoutResult(status -> {
                 JdbcTemplate target = shards.get(move.target());
                 lockAccount(target, move.accountId());
-                target.update("""
+                int served = target.update("""
                         UPDATE shard_account_guard SET mode = 'SERVING'
                          WHERE account_id = ? AND move_id = ? AND mode = 'STAGED'
                         """, move.accountId(), move.moveId());
+                // Only here, after the switch: a move that is undone must not have told Search about its edit (M2-67).
+                if (served == 1) profileEvents.publish(target, move.accountId());
             });
             shardTx.get(move.source()).executeWithoutResult(status -> {
                 JdbcTemplate source = shards.get(move.source());
@@ -184,7 +190,10 @@ final class AccountMover {
                         UPDATE shard_account_guard SET mode = 'MOVED'
                          WHERE account_id = ? AND move_id = ? AND mode IN ('FENCED', 'MOVED')
                         """, move.accountId(), move.moveId());
-                if (guard == 1) deleteRows(source, move.accountId());
+                if (guard == 1) {
+                    deleteRows(source, move.accountId());
+                    profileEvents.dropWaiting(source, move.accountId());
+                }
             });
             advance(move, List.of("SWITCHED"), "CLEANED");
         } catch (DataAccessException | TransactionException e) {

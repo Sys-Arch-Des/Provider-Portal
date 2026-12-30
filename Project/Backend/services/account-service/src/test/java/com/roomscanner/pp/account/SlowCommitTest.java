@@ -162,9 +162,11 @@ class SlowCommitTest {
     private static void beforeCommits(String call, String databaseName, String table, Account account) {
         var database = new JdbcTemplate(database(databaseName));
         String name = "slow_commit_" + account.id().toString().replace("-", "");
+        // Once per commit: the profile event (M2-67) updates the account's row a second time, but not its phone.
+        String column = "provider_account".equals(table) ? "phone" : "shard_id";
         database.execute("CREATE FUNCTION " + name + "() RETURNS trigger LANGUAGE plpgsql AS "
                 + "$$ BEGIN PERFORM " + call + "; RETURN NULL; END $$");
-        database.execute("CREATE CONSTRAINT TRIGGER " + name + " AFTER UPDATE ON " + table
+        database.execute("CREATE CONSTRAINT TRIGGER " + name + " AFTER UPDATE OF " + column + " ON " + table
                 + " DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.account_id = '" + account.id() + "')"
                 + " EXECUTE FUNCTION " + name + "()");
     }

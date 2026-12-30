@@ -58,6 +58,7 @@ class RegistrationFlowTest {
     @Autowired TestRestTemplate rest;
     @Autowired RegistrationService registration;
     @Autowired RegistrationSecrets secrets;
+    @Autowired ProviderProfileEvents profileEvents;
     @Autowired CredentialLookup credentials;
     @Autowired ObjectMapper json;
     @Autowired @Qualifier("directoryDataSource") DataSource directory;
@@ -321,7 +322,8 @@ class RegistrationFlowTest {
         var retry = register(key, form);
         assertThat(retry.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(retry.getBody().at("/error/code").asText()).isEqualTo("REGISTRATION_ATTEMPT_EXPIRED");
-        var delayed = new AccountShard(shard2, secrets, mail, URI.create("http://localhost"), "demo@example.test");
+        var delayed = new AccountShard(shard2, secrets, mail, URI.create("http://localhost"), "demo@example.test",
+                profileEvents);
         assertThatThrownBy(() -> delayed.create(reservation.attemptId(), reservation.accountId(),
                 RegistrationForm.parse(json.valueToTree(form)))).isInstanceOfSatisfying(RegistrationFailure.class,
                         failure -> assertThat(failure.code).isEqualTo("REGISTRATION_ATTEMPT_EXPIRED"));

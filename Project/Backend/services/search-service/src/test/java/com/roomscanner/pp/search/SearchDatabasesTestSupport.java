@@ -29,7 +29,8 @@ public abstract class SearchDatabasesTestSupport {
         DATABASES.directory().execute("TRUNCATE room_route, room_event_failure");
         for (String country : DATABASES.countries()) {
             ROUTER.forCountry(country)
-                    .execute("TRUNCATE search_listing, search_availability, search_provider_rating");
+                    .execute("TRUNCATE search_listing, search_availability, search_provider_rating, "
+                            + "search_provider_profile");
         }
     }
 

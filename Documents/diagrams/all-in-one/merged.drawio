@@ -156,7 +156,7 @@
                     <mxGeometry height="1144" width="638" x="52" y="40" as="geometry" />
                 </mxCell>
                 <mxCell id="identity-shared-area" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=16;whiteSpace=wrap;html=1;strokeWidth=0.8;verticalAlign=top;align=left;movable=1;fontSize=15;fontStyle=1;fontFamily=Geist;spacingLeft=13;spacingTop=7;fillColor=#f1f1f1;strokeColor=#e1e1e3;fontColor=#5a6580;" value="Shared Provider Identity" vertex="1">
-                    <mxGeometry height="1144" width="938" x="738" y="40" as="geometry" />
+                    <mxGeometry height="1156" width="938" x="738" y="40" as="geometry" />
                 </mxCell>
                 <mxCell id="identity-login-area" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=16;whiteSpace=wrap;html=1;strokeWidth=0.8;verticalAlign=top;align=left;movable=1;fontSize=15;fontStyle=1;fontFamily=Geist;spacingLeft=13;spacingTop=7;fillColor=#f1f1f1;strokeColor=#e1e1e3;fontColor=#5a6580;" value="2.2  Login and sessions" vertex="1">
                     <mxGeometry height="1144" width="662" x="1724" y="40" as="geometry" />
@@ -171,7 +171,7 @@
                     <mxGeometry height="528" width="910" x="752" y="100" as="geometry" />
                 </mxCell>
                 <mxCell id="c3" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=16;whiteSpace=wrap;html=1;strokeWidth=0.8;verticalAlign=top;align=left;movable=1;fontSize=10;fontStyle=1;fontFamily=Geist;spacingLeft=13;spacingTop=5;fillColor=#f1f1f1;strokeColor=#e1e1e3;fontColor=#5a6580;" value="ACCOUNT SHARD DB × N · COUNTRY OF RESIDENCE" vertex="1">
-                    <mxGeometry height="509" width="910" x="752" y="656" as="geometry" />
+                    <mxGeometry height="524" width="910" x="752" y="656" as="geometry" />
                 </mxCell>
                 <mxCell id="c4" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=16;whiteSpace=wrap;html=1;strokeWidth=0.8;verticalAlign=top;align=left;movable=1;fontSize=10;fontStyle=1;fontFamily=Geist;spacingLeft=13;spacingTop=5;fillColor=#f1f1f1;strokeColor=#e1e1e3;fontColor=#5a6580;" value="ROUTING REDIS" vertex="1">
                     <mxGeometry height="211" width="308" x="1748" y="100" as="geometry" />
@@ -186,7 +186,7 @@
                     <mxGeometry height="988" width="1526" x="52" y="1332" as="geometry" />
                 </mxCell>
                 <mxCell id="c9" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=16;whiteSpace=wrap;html=1;fillColor=#f1f1f1;strokeColor=#e1e1e3;strokeWidth=0.8;verticalAlign=top;align=left;spacingLeft=12;spacingTop=0;fontSize=7;fontFamily=Geist Mono;fontColor=#5a6580;movable=1;" value="SEARCH DB × N · SHARD KEY COUNTRY_CODE · READ MODEL" vertex="1">
-                    <mxGeometry height="696" width="1068" x="1696" y="1388" as="geometry" />
+                    <mxGeometry height="708" width="1068" x="1696" y="1388" as="geometry" />
                 </mxCell>
                 <mxCell id="c10" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=16;whiteSpace=wrap;html=1;fillColor=#f1f1f1;strokeColor=#e1e1e3;strokeWidth=0.8;verticalAlign=top;align=left;spacingLeft=12;spacingTop=0;fontSize=7;fontFamily=Geist Mono;fontColor=#5a6580;movable=1;" value="2.5 ROOM SEARCH" vertex="1">
                     <mxGeometry height="776" width="1116" x="1672" y="1332" as="geometry" />
@@ -489,7 +489,7 @@
                     <mxGeometry height="24" width="260" y="200" as="geometry" />
                 </mxCell>
                 <mxCell id="c99" parent="1" style="swimlane;html=1;startSize=32;horizontal=1;childLayout=stackLayout;horizontalStack=0;resizeParent=1;resizeParentMax=0;collapsible=0;marginBottom=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;align=left;spacingLeft=10;fillColor=#ffffff;swimlaneFillColor=#ffffff;strokeColor=#2d3142;rounded=1;arcSize=4;" value="&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:7px&quot; color=&quot;#4f5d75&quot;&gt;TABLE&lt;/font&gt;&amp;nbsp;&amp;nbsp;&lt;b&gt;provider_account&lt;/b&gt;" vertex="1">
-                    <mxGeometry height="464" width="260" x="1092" y="684" as="geometry" />
+                    <mxGeometry height="488" width="260" x="1092" y="684" as="geometry" />
                 </mxCell>
                 <mxCell id="c100" parent="c99" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;overflow=hidden;rotatable=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;" value="&lt;table style=&quot;width:100%;border-collapse:collapse&quot;&gt;&lt;tr&gt;&lt;td style=&quot;text-align:left&quot;&gt;account_id &lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:8px&quot; color=&quot;#4f5d75&quot;&gt;[PK]&lt;/font&gt;&lt;/td&gt;&lt;td style=&quot;text-align:right&quot;&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;uuid&lt;/font&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" vertex="1">
                     <mxGeometry height="72" width="260" y="32" as="geometry" />
@@ -538,6 +538,9 @@
                 </mxCell>
                 <mxCell id="c115" parent="c99" style="text;html=1;strokeColor=none;fillColor=#f1f1f1;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;overflow=hidden;rotatable=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;" value="&lt;table style=&quot;width:100%;border-collapse:collapse&quot;&gt;&lt;tr&gt;&lt;td style=&quot;text-align:left&quot;&gt;updated_at&lt;/td&gt;&lt;td style=&quot;text-align:right&quot;&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;timestamptz&lt;/font&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" vertex="1">
                     <mxGeometry height="24" width="260" y="440" as="geometry" />
+                </mxCell>
+                <mxCell id="m267-account-event-version" parent="c99" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;overflow=hidden;rotatable=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;" value="&lt;table style=&quot;width:100%;border-collapse:collapse&quot;&gt;&lt;tr&gt;&lt;td style=&quot;text-align:left&quot;&gt;event_version&lt;/td&gt;&lt;td style=&quot;text-align:right&quot;&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;bigint&lt;/font&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" vertex="1">
+                    <mxGeometry height="24" width="260" y="464" as="geometry" />
                 </mxCell>
                 <mxCell id="c122" parent="1" style="swimlane;html=1;startSize=32;horizontal=1;childLayout=stackLayout;horizontalStack=0;resizeParent=1;resizeParentMax=0;collapsible=0;marginBottom=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;align=left;spacingLeft=10;fillColor=#ffffff;swimlaneFillColor=#ffffff;strokeColor=#2d3142;rounded=1;arcSize=4;" value="&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:7px&quot; color=&quot;#4f5d75&quot;&gt;TABLE&lt;/font&gt;&amp;nbsp;&amp;nbsp;&lt;b&gt;outbox_event&lt;/b&gt;" vertex="1">
                     <mxGeometry height="200" width="260" x="1388" y="919" as="geometry" />
@@ -1008,7 +1011,7 @@
                     <mxGeometry height="24" width="260" y="80" as="geometry" />
                 </mxCell>
                 <mxCell id="c263" parent="1" style="swimlane;html=1;startSize=32;horizontal=1;childLayout=stackLayout;horizontalStack=0;resizeParent=1;resizeParentMax=0;collapsible=0;marginBottom=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;align=left;spacingLeft=10;fillColor=#ffffff;swimlaneFillColor=#ffffff;strokeColor=#2d3142;rounded=1;arcSize=4;" value="&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:7px&quot; color=&quot;#4f5d75&quot;&gt;TABLE&lt;/font&gt;&amp;nbsp;&amp;nbsp;&lt;b&gt;search_listing&lt;/b&gt;" vertex="1">
-                    <mxGeometry height="612" width="260" x="2100" y="1448" as="geometry" />
+                    <mxGeometry height="636" width="260" x="2100" y="1448" as="geometry" />
                 </mxCell>
                 <mxCell id="c264" parent="c263" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;overflow=hidden;rotatable=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;" value="&lt;table style=&quot;width:100%;border-collapse:collapse&quot;&gt;&lt;tr&gt;&lt;td style=&quot;text-align:left&quot;&gt;room_id &lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:8px&quot; color=&quot;#4f5d75&quot;&gt;[PK]&lt;/font&gt;&lt;/td&gt;&lt;td style=&quot;text-align:right&quot;&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;uuid&lt;/font&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" vertex="1">
                     <mxGeometry height="24" width="260" y="32" as="geometry" />
@@ -1073,8 +1076,11 @@
                 <mxCell id="c284" parent="c263" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;overflow=hidden;rotatable=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;" value="&lt;table style=&quot;width:100%;border-collapse:collapse&quot;&gt;&lt;tr&gt;&lt;td style=&quot;text-align:left&quot;&gt;updated_at&lt;/td&gt;&lt;td style=&quot;text-align:right&quot;&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;timestamptz&lt;/font&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" vertex="1">
                     <mxGeometry height="24" width="260" y="512" as="geometry" />
                 </mxCell>
+                <mxCell id="m267-listing-profile-version" parent="c263" style="text;html=1;strokeColor=none;fillColor=#f1f1f1;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;overflow=hidden;rotatable=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;" value="&lt;table style=&quot;width:100%;border-collapse:collapse&quot;&gt;&lt;tr&gt;&lt;td style=&quot;text-align:left&quot;&gt;profile_version&lt;/td&gt;&lt;td style=&quot;text-align:right&quot;&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;bigint&lt;/font&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" vertex="1">
+                    <mxGeometry height="24" width="260" y="536" as="geometry" />
+                </mxCell>
                 <mxCell id="c285" parent="c263" style="text;html=1;strokeColor=#dddde0;fillColor=none;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fontSize=9;fontFamily=Geist Mono;fontColor=#4f5d75;" value="INDEXES&lt;br&gt;gin_listing_search_vector&lt;br&gt;gin_listing_amenities&lt;br&gt;idx_listing_city_code" vertex="1">
-                    <mxGeometry height="76" width="260" y="536" as="geometry" />
+                    <mxGeometry height="76" width="260" y="560" as="geometry" />
                 </mxCell>
                 <mxCell id="c291" parent="1" style="swimlane;html=1;startSize=32;horizontal=1;childLayout=stackLayout;horizontalStack=0;resizeParent=1;resizeParentMax=0;collapsible=0;marginBottom=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;align=left;spacingLeft=10;fillColor=#ffffff;swimlaneFillColor=#ffffff;strokeColor=#2d3142;rounded=1;arcSize=4;" value="&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:7px&quot; color=&quot;#4f5d75&quot;&gt;TABLE&lt;/font&gt;&amp;nbsp;&amp;nbsp;&lt;b&gt;search_availability&lt;/b&gt;" vertex="1">
                     <mxGeometry height="104" width="260" x="2480" y="1448" as="geometry" />
@@ -1928,6 +1934,35 @@
                 </mxCell>
                 <mxCell id="c290" parent="c286" style="text;html=1;strokeColor=none;fillColor=#f1f1f1;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;overflow=hidden;rotatable=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;" value="&lt;table style=&quot;width:100%;border-collapse:collapse&quot;&gt;&lt;tr&gt;&lt;td style=&quot;text-align:left&quot;&gt;refreshed_at&lt;/td&gt;&lt;td style=&quot;text-align:right&quot;&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;timestamptz&lt;/font&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" vertex="1">
                     <mxGeometry height="24" width="260" y="104" as="geometry" />
+                </mxCell>
+                <mxCell id="search-provider-profile" parent="1" style="swimlane;html=1;startSize=32;horizontal=1;childLayout=stackLayout;horizontalStack=0;resizeParent=1;resizeParentMax=0;collapsible=0;marginBottom=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;align=left;spacingLeft=10;fillColor=#ffffff;swimlaneFillColor=#ffffff;strokeColor=#2d3142;rounded=1;arcSize=4;" value="&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:7px&quot; color=&quot;#4f5d75&quot;&gt;TABLE&lt;/font&gt;&amp;nbsp;&amp;nbsp;&lt;b&gt;search_provider_profile&lt;/b&gt;" vertex="1">
+                    <mxGeometry height="176" width="260" x="1796" y="1850" as="geometry" />
+                </mxCell>
+                <mxCell id="search-provider-profile-id" parent="search-provider-profile" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;overflow=hidden;rotatable=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;" value="&lt;table style=&quot;width:100%;border-collapse:collapse&quot;&gt;&lt;tr&gt;&lt;td style=&quot;text-align:left&quot;&gt;provider_id &lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:8px&quot; color=&quot;#4f5d75&quot;&gt;[PK]&lt;/font&gt;&lt;/td&gt;&lt;td style=&quot;text-align:right&quot;&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;uuid&lt;/font&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" vertex="1">
+                    <mxGeometry height="24" width="260" y="32" as="geometry" />
+                </mxCell>
+                <mxCell id="search-provider-profile-name" parent="search-provider-profile" style="text;html=1;strokeColor=none;fillColor=#f1f1f1;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;overflow=hidden;rotatable=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;" value="&lt;table style=&quot;width:100%;border-collapse:collapse&quot;&gt;&lt;tr&gt;&lt;td style=&quot;text-align:left&quot;&gt;name&lt;/td&gt;&lt;td style=&quot;text-align:right&quot;&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;varchar&lt;/font&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" vertex="1">
+                    <mxGeometry height="24" width="260" y="56" as="geometry" />
+                </mxCell>
+                <mxCell id="search-provider-profile-category" parent="search-provider-profile" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;overflow=hidden;rotatable=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;" value="&lt;table style=&quot;width:100%;border-collapse:collapse&quot;&gt;&lt;tr&gt;&lt;td style=&quot;text-align:left&quot;&gt;category&lt;/td&gt;&lt;td style=&quot;text-align:right&quot;&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;provider_category null&lt;/font&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" vertex="1">
+                    <mxGeometry height="24" width="260" y="80" as="geometry" />
+                </mxCell>
+                <mxCell id="search-provider-profile-logo_url" parent="search-provider-profile" style="text;html=1;strokeColor=none;fillColor=#f1f1f1;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;overflow=hidden;rotatable=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;" value="&lt;table style=&quot;width:100%;border-collapse:collapse&quot;&gt;&lt;tr&gt;&lt;td style=&quot;text-align:left&quot;&gt;logo_url&lt;/td&gt;&lt;td style=&quot;text-align:right&quot;&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;varchar null&lt;/font&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" vertex="1">
+                    <mxGeometry height="24" width="260" y="104" as="geometry" />
+                </mxCell>
+                <mxCell id="search-provider-profile-version" parent="search-provider-profile" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;overflow=hidden;rotatable=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;" value="&lt;table style=&quot;width:100%;border-collapse:collapse&quot;&gt;&lt;tr&gt;&lt;td style=&quot;text-align:left&quot;&gt;version&lt;/td&gt;&lt;td style=&quot;text-align:right&quot;&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;bigint&lt;/font&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" vertex="1">
+                    <mxGeometry height="24" width="260" y="128" as="geometry" />
+                </mxCell>
+                <mxCell id="search-provider-profile-updated_at" parent="search-provider-profile" style="text;html=1;strokeColor=none;fillColor=#f1f1f1;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;overflow=hidden;rotatable=0;fontSize=12;fontFamily=Geist;fontColor=#2d3142;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;" value="&lt;table style=&quot;width:100%;border-collapse:collapse&quot;&gt;&lt;tr&gt;&lt;td style=&quot;text-align:left&quot;&gt;updated_at&lt;/td&gt;&lt;td style=&quot;text-align:right&quot;&gt;&lt;font face=&quot;Geist Mono&quot; style=&quot;font-size:9px&quot; color=&quot;#4f5d75&quot;&gt;timestamptz&lt;/font&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" vertex="1">
+                    <mxGeometry height="24" width="260" y="152" as="geometry" />
+                </mxCell>
+                <mxCell id="search-provider-profile-listing" edge="1" parent="1" source="c265" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;html=1;jumpStyle=arc;jumpSize=16;strokeColor=#4f5d75;strokeWidth=1.2;dashed=1;dashPattern=5 4;endArrow=ERzeroToOne;endFill=0;endSize=12;startArrow=ERzeroToMany;startFill=0;startSize=12;exitX=0.0000;exitY=0.5000;exitDx=0;exitDy=0;exitPerimeter=0;entryX=1.0000;entryY=0.5000;entryDx=0;entryDy=0;entryPerimeter=0;" target="search-provider-profile-id">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="2080" y="1516" />
+                            <mxPoint x="2080" y="1894" />
+                        </Array>
+                    </mxGeometry>
                 </mxCell>
                 <mxCell id="c570" parent="1" style="text;html=1;align=center;verticalAlign=middle;fontFamily=Geist Mono;fontSize=8;fontColor=#5a6580;labelBackgroundColor=#f5f5f5;spacing=0;" value="BY PROVIDER" vertex="1">
                     <mxGeometry height="12" width="72" x="2004" y="1494" as="geometry" />

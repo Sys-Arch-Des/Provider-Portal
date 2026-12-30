@@ -6,7 +6,7 @@ import java.sql.SQLException;
  * SQL states that mean the database is temporarily unable to accept the write, so the same event is worth trying
  * again. Spring leaves some of them uncategorized (for example 25006, a read-only database during failover).
  * Any other state (a bad statement, a missing column, a refused value) is deterministic and is not retried.
- * Used for room events and rating events (M2-64).
+ * Used for room, rating (M2-64) and profile events (M2-67).
  */
 public final class TemporarySqlStates {
 

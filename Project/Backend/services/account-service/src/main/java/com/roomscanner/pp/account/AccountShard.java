@@ -26,9 +26,10 @@ final class AccountShard {
     private final JavaMailSender smtp;
     private final URI activationBaseUrl;
     private final String mailFrom;
+    private final ProviderProfileEvents profileEvents;
 
     AccountShard(DataSource source, RegistrationSecrets secrets, JavaMailSender smtp, URI activationBaseUrl,
-                 String mailFrom) {
+                 String mailFrom, ProviderProfileEvents profileEvents) {
         jdbc = new JdbcTemplate(source);
         var transactions = new JdbcTransactionManager(source);
         tx = new TransactionTemplate(transactions);
@@ -38,6 +39,7 @@ final class AccountShard {
         this.smtp = smtp;
         this.activationBaseUrl = activationBaseUrl;
         this.mailFrom = mailFrom;
+        this.profileEvents = profileEvents;
     }
 
     void create(UUID attemptId, UUID accountId, RegistrationForm form) {
@@ -66,6 +68,7 @@ final class AccountShard {
                     """, accountId, details.companyName(), details.address(), details.countryOfResidence(), email,
                     details.phone());
             jdbc.update("INSERT INTO shard_account_guard (account_id, mode) VALUES (?, 'SERVING')", accountId);
+            profileEvents.publish(jdbc, accountId);
         });
     }
 
@@ -133,6 +136,7 @@ final class AccountShard {
             jdbc.update("UPDATE provider_account SET account_status = 'ACTIVE', version = version + 1 WHERE account_id = ?",
                     link.accountId());
             retire(link.accountId(), link.version(), "USED");
+            profileEvents.publish(jdbc, link.accountId());
             return ActivationResult.ACTIVE;
         });
     }
