@@ -30,7 +30,7 @@ import org.testcontainers.kafka.KafkaContainer;
 /**
  * Starts the service with a directory and two shard databases in one PostgreSQL container, and a real Kafka.
  * The containers are shared by all tests. The relay's timer is off, so tests decide when events are published.
- * Room images go to {@link InMemoryImageStorage} instead of MinIO.
+ * Room images go to {@link InMemoryImageStorage} instead of S3 storage.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"eureka.client.enabled=false", "pp.messaging.outbox.poll-interval=1h"})
