@@ -188,6 +188,20 @@ services:
     <<: *pp-service
     build: { <<: *backend, dockerfile: services/event-service/Dockerfile }
     image: provider-portal/event-service
+    environment:
+      EUREKA_URL: *eureka-url
+      LOGGING_LEVEL_COM_NETFLIX_DISCOVERY_SHARED_TRANSPORT_DECORATOR: WARN # this block replaces the shared environment
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      EVENT_DB_URL: jdbc:postgresql://postgres:5432/event
+      EVENT_DB_USER: ${POSTGRES_USER}
+      EVENT_DB_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      discovery:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
 
   # Rating asks CP for rating statistics on Kafka (CP-02, rs.cp.rating.*, M2-38). Discount answers
   # Booking's quote lookups on Kafka (pp.discount.request, M2-15).
