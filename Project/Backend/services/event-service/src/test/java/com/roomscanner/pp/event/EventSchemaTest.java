@@ -30,7 +30,7 @@ class EventSchemaTest {
     private static final String CORRELATION_ID = "fav-f-1";
     private static final String FAVORITE_ID = "f-1";
     private static final String EVENT_ID = "e-1";
-    private static final String EVENT_CITY = "hcmc";
+    private static final String CITY_CODE = "hcmc";
     private static final String EVENT_NAME = "Example City Festival";
     private static final String REQUEST_TOPIC = "rs.cp.event.favorite.request";
     private static final String RESPONSE_TOPIC = "rs.cp.event.favorite.response";
@@ -145,13 +145,13 @@ class EventSchemaTest {
         jdbc.update(
                 """
                 INSERT INTO event_request (
-                    correlation_id, favorite_id, event_id, event_city, event_name,
+                    correlation_id, favorite_id, event_id, event_name,
                     event_topic, city_code, country_code, event_starts_at, event_ends_at,
                     attempt, status, received_at, search_link
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'PENDING', ?, ?)
                 """,
-                correlationId, favoriteId, EVENT_ID, EVENT_CITY, EVENT_NAME,
-                REQUEST_TOPIC, EVENT_CITY, COUNTRY_CODE, STARTS_AT, ENDS_AT,
+                correlationId, favoriteId, EVENT_ID, EVENT_NAME,
+                REQUEST_TOPIC, CITY_CODE, COUNTRY_CODE, STARTS_AT, ENDS_AT,
                 RECEIVED_AT, SEARCH_LINK);
     }
 
@@ -160,12 +160,12 @@ class EventSchemaTest {
                 """
                 INSERT INTO event_message (
                     correlation_id, favorite_id, event_id, event_topic, event_name,
-                    event_city, country_code, event_starts_at, event_ends_at,
+                    city_code, country_code, event_starts_at, event_ends_at,
                     top_providers, search_link, published_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?)
                 """,
                 correlationId, FAVORITE_ID, EVENT_ID, RESPONSE_TOPIC, EVENT_NAME,
-                EVENT_CITY, COUNTRY_CODE, STARTS_AT, ENDS_AT,
+                CITY_CODE, COUNTRY_CODE, STARTS_AT, ENDS_AT,
                 topProvidersJson, SEARCH_LINK, PUBLISHED_AT);
     }
 }

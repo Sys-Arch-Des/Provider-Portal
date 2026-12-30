@@ -27,9 +27,8 @@ CREATE TABLE event_request (
     CONSTRAINT chk_event_dates CHECK (event_starts_at < event_ends_at),
     CONSTRAINT chk_event_request_attempt CHECK (attempt >= 1),
     CONSTRAINT ck_event_request_status CHECK (status IN ('PENDING', 'SUCCEEDED', 'FAILED')),
-    CONSTRAINT chk_event_request_city CHECK (TRIM(event_city) <> ''),
     CONSTRAINT chk_event_request_country CHECK (TRIM(country_code) <> ''),
-    CONSTRAINT chk__event_request_city_code CHECK (city_code IS NULL OR TRIM(city_code) <> ''),
+    CONSTRAINT chk__event_request_city_code CHECK (TRIM(city_code) <> ''),
     CONSTRAINT ck_event_request_error CHECK ((status = 'FAILED') = (error_code IS NOT NULL))
 
 );
@@ -43,7 +42,7 @@ CREATE TABLE event_message(
 
         event_topic VARCHAR(249) NOT NULL,
         event_name VARCHAR(255) NOT NULL,
-        event_city VARCHAR(255) NOT NULL,
+        city_code VARCHAR(255) NOT NULL,
         country_code VARCHAR(10) NOT NULL,
 
         event_starts_at TIMESTAMPTZ NOT NULL,
@@ -56,7 +55,7 @@ CREATE TABLE event_message(
 
         CONSTRAINT chk_message_event_dates CHECK (event_starts_at < event_ends_at),
         CONSTRAINT chk_event_message_country CHECK (TRIM(country_code) <> ''),
-        CONSTRAINT chk_event_message_city CHECK (TRIM(event_city) <> ''),
+        CONSTRAINT chk_event_message_city CHECK (TRIM(city_code) <> ''),
         CONSTRAINT chk_event_message_name CHECK (TRIM(event_name) <> ''),
 
         CONSTRAINT ck_event_message_providers CHECK (
