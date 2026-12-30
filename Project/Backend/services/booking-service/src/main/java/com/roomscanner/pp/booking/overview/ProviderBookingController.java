@@ -16,8 +16,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The provider's Bookings pages (M2-62): the list, one booking, and Archive, and the nights on the Rooms page. Approve and cancel are in
- * {@code reservation.BookingController}. The Gateway sets the provider header and removes a client's own.
+ * The provider's Bookings pages (M2-62): the list, one booking, and Archive, and the nights on the Rooms page. Approve
+ * and cancel are in {@code reservation.BookingController}. The Gateway sets the provider header and removes a client's
+ * own.
  */
 @RestController
 @RequestMapping("/api/v1/bookings")
