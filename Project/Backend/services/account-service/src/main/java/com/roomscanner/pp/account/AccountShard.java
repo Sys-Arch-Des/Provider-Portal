@@ -6,6 +6,8 @@ import java.util.UUID;
 
 import javax.sql.DataSource;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.JdbcTransactionManager;
@@ -19,6 +21,8 @@ import com.roomscanner.pp.account.RegistrationService.ActivationLink;
 import com.roomscanner.pp.account.RegistrationService.ActivationResult;
 
 final class AccountShard {
+    private static final Logger log = LoggerFactory.getLogger(AccountShard.class);
+
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
     private final TransactionTemplate recoveryTx;
@@ -234,6 +238,8 @@ final class AccountShard {
             return true;
         } catch (MailException e) {
             // An SMTP failure can follow acceptance. A retry uses the same challenge.
+            // Only the type is logged, because the message can hold the recipient's address.
+            log.warn("Activation email for account {} was not sent: {}", accountId, e.getClass().getSimpleName());
             return false;
         }
     }

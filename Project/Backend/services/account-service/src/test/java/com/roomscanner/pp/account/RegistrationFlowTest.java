@@ -22,10 +22,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -34,6 +37,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -50,6 +54,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
         "account.registration.key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 })
 @Testcontainers
+@ExtendWith(OutputCaptureExtension.class)
 class RegistrationFlowTest {
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine")
@@ -260,6 +265,19 @@ class RegistrationFlowTest {
                 SELECT attempt_count FROM activation_send WHERE account_id = ? AND state = 'ACCEPTED'
                 """, Integer.class, accountId)).isEqualTo(2);
         assertThat(linkAt(2, 1)).isEqualTo(linkAt(2, 0));
+    }
+
+    @Test
+    void theLogTellsARefusedMailPasswordFromAnUnreachableServer(CapturedOutput output) {
+        doThrow(new MailAuthenticationException("535 refused for mail-log@example.test"))
+                .doThrow(new MailSendException("no answer for mail-log@example.test"))
+                .when(mail).send(any(SimpleMailMessage.class));
+        UUID key = UUID.randomUUID();
+        var details = form("VN", "mail-log@example.test", "+84901000120");
+        assertThat(register(key, details).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(output).contains("was not sent: MailAuthenticationException");
+        assertThat(register(key, details).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(output).contains("was not sent: MailSendException").doesNotContain("mail-log@example.test");
     }
 
     @Test
