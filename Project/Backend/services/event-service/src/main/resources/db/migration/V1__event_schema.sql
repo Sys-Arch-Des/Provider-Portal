@@ -1,15 +1,11 @@
 -- Note: gen_random_uuid() is built into PostgreSQL 13+.
 -- On PostgreSQL < 13, enable: CREATE EXTENSION IF NOT EXISTS pgcrypto;
-CREATE TYPE event_request_status AS ENUM (
-    'PENDING', 'SUCCEEDED', 'FAILED','EVENT_ENDED'
-);
 CREATE TABLE event_request (
     correlation_id VARCHAR(128) PRIMARY KEY,
 
-    favorite_id VARCHAR(128) UNIQUE NOT NULL,
+    favorite_id VARCHAR(128) NOT NULL,
     event_id VARCHAR(128) NOT NULL,
 
-    event_city VARCHAR(255) NOT NULL,
     event_name VARCHAR(255) NOT NULL,
     event_topic VARCHAR(249) NOT NULL,
     city_code VARCHAR(50) NOT NULL,
@@ -30,11 +26,11 @@ CREATE TABLE event_request (
 
     CONSTRAINT chk_event_dates CHECK (event_starts_at < event_ends_at),
     CONSTRAINT chk_event_request_attempt CHECK (attempt >= 1),
-    CONSTRAINT ck_event_request_status CHECK (status IN ('PENDING', 'SUCCEEDED', 'FAILED','EVENT_ENDED')),
+    CONSTRAINT ck_event_request_status CHECK (status IN ('PENDING', 'SUCCEEDED', 'FAILED')),
     CONSTRAINT chk_event_request_city CHECK (TRIM(event_city) <> ''),
     CONSTRAINT chk_event_request_country CHECK (TRIM(country_code) <> ''),
-    CONSTRAINT chk__event_request_city_code CHECK (city_code IS NULL OR TRIM(city_code) <> '')
-    
+    CONSTRAINT chk__event_request_city_code CHECK (city_code IS NULL OR TRIM(city_code) <> ''),
+    CONSTRAINT ck_event_request_error CHECK ((status = 'FAILED') = (error_code IS NOT NULL))
 
 );
 
