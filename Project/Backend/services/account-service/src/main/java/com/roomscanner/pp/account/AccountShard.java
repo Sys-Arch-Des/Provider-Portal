@@ -1,6 +1,7 @@
 package com.roomscanner.pp.account;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
@@ -190,37 +191,89 @@ final class AccountShard {
         deliver(pending.accountId(), pending.attemptId(), true);
     }
 
+    /**
+     * Sends the email with no transaction open, so a slow mail server holds no database connection and no lock.
+     * {@code sending_until} keeps others from sending the same email meanwhile.
+     */
     private String deliver(UUID accountId, UUID sendId, boolean background) {
-        Delivery delivery = tx.execute(transaction -> {
+        // A request whose email another request is sending waits for the result. It holds no connection meanwhile.
+        long giveUp = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        Claim claim = claim(accountId, sendId, background);
+        while (claim.result() == ClaimResult.TAKEN && !background && System.nanoTime() < giveUp) {
+            pause();
+            claim = claim(accountId, sendId, false);
+        }
+        return switch (claim.result()) {
+            case NOTHING_TO_SEND -> claim.account().status();
+            case TAKEN -> throw RegistrationFailure.unavailable();
+            case CLAIMED -> {
+                boolean accepted = send(claim.account(), accountId, claim.send());
+                yield recordResult(sendId, claim.send().attemptCount(), accepted);
+            }
+        };
+    }
+
+    private Claim claim(UUID accountId, UUID sendId, boolean background) {
+        return tx.execute(transaction -> {
             Account account = lock(accountId);
             Send pending = jdbc.query("""
                     SELECT s.state, s.version, c.state AS challenge_state, c.expires_at <= now() AS expired,
-                           c.encrypted_message, s.attempt_count
+                           c.encrypted_message, s.attempt_count, coalesce(s.sending_until > now(), false) AS sending
                       FROM activation_send s
                       JOIN activation_challenge c ON (c.account_id, c.version) = (s.account_id, s.version)
                      WHERE s.account_id = ? AND s.send_id = ?
                     """, (rs, row) -> new Send(rs.getString("state"), rs.getInt("version"),
                     rs.getString("challenge_state"), rs.getBoolean("expired"), rs.getBytes("encrypted_message"),
-                    rs.getInt("attempt_count")),
+                    rs.getInt("attempt_count"), rs.getBoolean("sending")),
                     accountId, sendId).stream().findFirst().orElseThrow(RegistrationFailure::unavailable);
             if ("ACCEPTED".equals(pending.state()) || "RETIRED".equals(pending.state())) {
-                return new Delivery(account.status(), true);
+                return new Claim(ClaimResult.NOTHING_TO_SEND, account, pending);
             }
-            if (background && pending.attemptCount() >= 3) return new Delivery(account.status(), true);
+            if (pending.sending()) return new Claim(ClaimResult.TAKEN, account, pending);
+            if (background && pending.attemptCount() >= 3) {
+                return new Claim(ClaimResult.NOTHING_TO_SEND, account, pending);
+            }
             if (!"CURRENT".equals(pending.challengeState()) || pending.expired()) {
                 jdbc.update("UPDATE activation_send SET state = 'RETIRED' WHERE send_id = ?", sendId);
-                return new Delivery(account.status(), true);
+                return new Claim(ClaimResult.NOTHING_TO_SEND, account, pending);
             }
-            boolean delivered = send(account, accountId, pending);
             jdbc.update("""
-                    UPDATE activation_send SET state = ?, attempt_count = attempt_count + 1,
-                        accepted_at = CASE WHEN ? THEN now() ELSE NULL END
+                    UPDATE activation_send SET attempt_count = attempt_count + 1,
+                        sending_until = now() + interval '1 minute'
                      WHERE send_id = ?
-                    """, delivered ? "ACCEPTED" : "UNCERTAIN", delivered, sendId);
-            return new Delivery(account.status(), delivered);
+                    """, sendId);
+            return new Claim(ClaimResult.CLAIMED, account, pending);
         });
-        if (!delivery.delivered()) throw RegistrationFailure.unavailable();
-        return delivery.accountStatus();
+    }
+
+    /** The account's status if the email was accepted or is no longer needed, otherwise a retryable failure. */
+    private String recordResult(UUID sendId, int earlierAttempts, boolean accepted) {
+        Outcome outcome = tx.execute(transaction -> {
+            // The account may have been activated meanwhile, or this attempt may have lost its claim to a newer one,
+            // which only an accepted email may end.
+            jdbc.update("""
+                    UPDATE activation_send SET state = ?, sending_until = NULL,
+                        accepted_at = CASE WHEN ? THEN now() ELSE NULL END
+                     WHERE send_id = ? AND state IN ('QUEUED', 'UNCERTAIN') AND (? OR attempt_count = ?)
+                    """, accepted ? "ACCEPTED" : "UNCERTAIN", accepted, sendId, accepted, earlierAttempts + 1);
+            return jdbc.query("""
+                    SELECT a.account_status, s.state IN ('ACCEPTED', 'RETIRED') AS settled
+                      FROM activation_send s JOIN provider_account a ON a.account_id = s.account_id
+                     WHERE s.send_id = ?
+                    """, (rs, row) -> new Outcome(rs.getString("account_status"), rs.getBoolean("settled")), sendId)
+                    .stream().findFirst().orElseThrow(RegistrationFailure::unavailable);
+        });
+        if (!outcome.settled()) throw RegistrationFailure.unavailable();
+        return outcome.accountStatus();
+    }
+
+    private static void pause() {
+        try {
+            Thread.sleep(200);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw RegistrationFailure.unavailable();
+        }
     }
 
     private boolean send(Account account, UUID accountId, Send pending) {
@@ -295,6 +348,8 @@ final class AccountShard {
     private record Account(String email, String status) {}
     private record Challenge(int version, String state, String hash, boolean expired, boolean cooldown) {}
     private record Send(String state, int version, String challengeState, boolean expired, byte[] encryptedToken,
-                        int attemptCount) {}
-    private record Delivery(String accountStatus, boolean delivered) {}
+                        int attemptCount, boolean sending) {}
+    private enum ClaimResult { CLAIMED, TAKEN, NOTHING_TO_SEND }
+    private record Claim(ClaimResult result, Account account, Send send) {}
+    private record Outcome(String accountStatus, boolean settled) {}
 }
