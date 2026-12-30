@@ -5,8 +5,18 @@ server:
 spring:
   application:
     name: event-service
+  datasource:
+    url: ${EVENT_DB_URL:jdbc:postgresql://localhost:5432/event}
+    username: ${EVENT_DB_USER:event}
+    password: ${EVENT_DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate          # Flyway owns the schema; Hibernate only checks it
+    properties:
+      hibernate.jdbc.time_zone: UTC
   flyway:
-    enabled: false
+    enabled: true
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
 

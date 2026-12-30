@@ -19,7 +19,6 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 @SpringBootTest(properties = {"eureka.client.enabled=false", "event.responder.enabled=false"})
 @Testcontainers
-@Sql(scripts = "/v2_event_schema.sql", executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
 class EventSchemaTest {
 
     @Container
