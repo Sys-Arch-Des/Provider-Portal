@@ -118,6 +118,8 @@ async function book({ room, 'check-in': checkIn, 'check-out': checkOut, name }) 
     baseAmount: total, gatewayAmount: total, fxQuoteId: null, fxRate: null,
     paidAt: new Date().toISOString(), idempotencyKey: `booking-${id}-v1`,
   });
+  // A refused order is an answer too, with its reason inside (contract §4.5).
+  if (order.error) throw new Error(`Order ${order.orderDecision}: ${JSON.stringify(order.error)}`);
   console.log(`Order ${order.orderDecision}: booking ${order.bookingId} is ${order.bookingStatus}`);
 }
 
