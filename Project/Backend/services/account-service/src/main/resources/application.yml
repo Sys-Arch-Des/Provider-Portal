@@ -33,6 +33,10 @@ spring:
       mail.smtp.writetimeout: 3000
 
 account:
+  # The Gateway as customers' browsers reach it. Search and the Customer Portal load provider logos from it.
+  public-base-url: ${ACCOUNT_PUBLIC_BASE_URL:http://localhost:8080}
+  profile-events:
+    publish-missing-interval: 1m # how often accounts that were never published are looked for (M2-67)
   routing:
     # The shared cache Redis. Sign-in reads the directory when it is unavailable.
     redis:

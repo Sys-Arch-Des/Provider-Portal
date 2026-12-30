@@ -7,8 +7,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.kafka.listener.ConsumerRecordRecoverer;
 
 /**
- * Keeps a room or rating event that could not be applied in the directory (room_event_failure, with its topic) and
- * lets the listener go on.
+ * Keeps a room, rating or profile event that could not be applied in the directory (room_event_failure, with its
+ * topic) and lets the listener go on.
  * If this insert fails too (the directory is down), the exception tells the error handler the event is not recovered,
  * so Kafka delivers it again instead of losing it.
  */

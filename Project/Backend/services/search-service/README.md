@@ -4,7 +4,7 @@ A read model of the rooms, with one database per country (PP-SEARCH-U01). Room e
 
 | Database | Schema | Tables |
 |---|---|---|
-| One per country (`VN`, `US`) | `src/main/resources/db/country` | `search_listing` (one row per active room), `search_availability` (free rooms per night; the sale window and `bookable` are in `search_listing`), `search_provider_rating` |
+| One per country (`VN`, `US`) | `src/main/resources/db/country` | `search_listing` (one row per active room), `search_availability` (free rooms per night; the sale window and `bookable` are in `search_listing`), `search_provider_rating`, `search_provider_profile` |
 | Search Directory | `src/main/resources/db/directory` | `room_route` (room → country, and the newest event version), `room_event_failure` (events set aside) |
 
 Flyway creates the tables at start. PostgreSQL fills `provider_name_norm` and `search_vector` itself, without case and accents (`search_plain`, `search_words`).
@@ -26,7 +26,7 @@ A database that is down at start, or a country in the directory that this instan
 - **A room with a status other than `ACTIVE` leaves search.**
 - **A missing field:** the event is logged and dropped. Only the address and the sale window dates may be missing.
 - **A database is down:** the event is tried again without a limit, waiting 1 s to 30 s (`search.room-events.retry.*`). Later events of that partition wait, also those of other countries.
-- **Any other failure** (unknown country, a room that changed country, refused value): the event is kept in `room_event_failure` and the next one goes on. After the cause is fixed, send its `payload` again to the topic in that row (`pp.room.events` or `pp.rating.events`) with the same key, then delete the row.
+- **Any other failure** (unknown country, a room that changed country, refused value): the event is kept in `room_event_failure` and the next one goes on. After the cause is fixed, send its `payload` again to the topic in that row (`pp.room.events`, `pp.rating.events` or `pp.profile.events`) with the same key, then delete the row.
 
 ## Requests from the Customer Portal (contract §3)
 
@@ -92,12 +92,22 @@ Providers are ordered by text relevance, name similarity, rating (unrated last) 
 - **From the earliest offset:** a new Search group reads every rating still on the topic; `pp.rating.events` is compacted by `providerId`, so the newest rating of every provider stays on it. A database emptied under an existing group is not read again from the topic (the group has passed those events); the Rating Service's hourly refresh fills it in about an hour, once CP answers.
 - **The average has one decimal** (`numeric(2,1)`), as Search shows it: 4.25 is stored as 4.3.
 - **An invalid event** (a rating outside 0 to 5, a negative count, a count without a rating, a missing field) is logged and dropped.
-- **A database is down:** the event being tried is still written to every other country, then it is tried again without a limit, as for room events (`search.room-events.retry.*`, one error handler for both topics); a country already written is written again harmlessly. The events behind it on the partition wait until it succeeds, also for the healthy countries. If one country refuses the rating for good and another is only down, the temporary failure wins, so the event is retried and not set aside. Any other failure is kept in `room_event_failure` with its topic.
+- **A database is down:** the event being tried is still written to every other country, then it is tried again without a limit, as for room events (`search.room-events.retry.*`, one error handler for all event topics); a country already written is written again harmlessly. The events behind it on the partition wait until it succeeds, also for the healthy countries. If one country refuses the rating for good and another is only down, the temporary failure wins, so the event is retried and not set aside. Any other failure is kept in `room_event_failure` with its topic.
 - **The topic is not granted yet** (Machine 4): the listener tries again every 10 s (`spring.kafka.listener.auth-exception-retry-interval`) and reads the waiting ratings once the grant exists, without a restart. After the grant it can take up to 5 minutes, until Kafka refreshes its list of topics (`metadata.max.age.ms`). PP-01 to PP-03 and room events are not affected.
+
+## Profile events (`pp.profile.events`, M2-67)
+
+`ProfileEventListener` (group `rs.pp.search.profile-events`) reads `provider.profile.updated` from the Account Service: `{ providerId, name, category, logoUrl, version }`. `ProviderProfileProjector` writes it to `search_provider_profile` in every country's database and then copies it to the provider's listings, where the keyword and category filter read it.
+
+- **Older or repeated events change nothing:** only a higher `version` replaces the stored profile, and a listing remembers the version it shows (`profile_version`).
+- **Room and profile events can arrive in either order.** The profile is saved before the listings are filled, and a room's listing is saved before it takes the profile, each as its own step. Whichever side comes last sees the other, also when both are handled at the same moment.
+- **From the earliest offset:** the topic is compacted by `providerId`, so a new Search group reads the newest profile of every provider. A database emptied under an existing group is not filled again by itself. Stop Search, then set the group back with `kafka-consumer-groups.sh --group rs.pp.search.profile-events --topic pp.profile.events --reset-offsets --to-earliest --execute`; reading a profile again is safe.
+- **An invalid event** (no provider ID, name or version) is logged and dropped.
+- **A database is down, or the topic is not granted yet:** as for rating events above.
 
 ## Known limits
 
-- **Provider name, category and logo** are not in room events, and the Account Service does not publish them yet. A provider without a name or category is left out of PP-01 and PP-02. A new room copies them from another room of the same provider.
+- **A provider without a category** is left out of PP-01 and PP-02, because the contract requires one there. Registration does not ask for it: the provider chooses it on the Profile page.
 - **Bookings do not lower the free rooms yet:** nothing fills `search_availability`. PP-08 checks again before a booking.
 
 ## When a database is down

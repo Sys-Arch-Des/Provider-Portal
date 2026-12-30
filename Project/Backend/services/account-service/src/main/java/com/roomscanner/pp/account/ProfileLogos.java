@@ -30,17 +30,19 @@ final class ProfileLogos {
     private final Map<String, TransactionTemplate> shardTx;
     private final LogoImages images;
     private final ObjectMapper json;
+    private final ProviderProfileEvents profileEvents;
 
     ProfileLogos(@Qualifier("directoryDataSource") DataSource directory,
                  @Qualifier("shard1DataSource") DataSource shard1,
                  @Qualifier("shard2DataSource") DataSource shard2,
-                 LogoImages images, ObjectMapper json) {
+                 LogoImages images, ObjectMapper json, ProviderProfileEvents profileEvents) {
         this.directory = new JdbcTemplate(directory);
         shards = Map.of("shard-1", new JdbcTemplate(shard1), "shard-2", new JdbcTemplate(shard2));
         shardTx = Map.of("shard-1", new TransactionTemplate(new JdbcTransactionManager(shard1)),
                 "shard-2", new TransactionTemplate(new JdbcTransactionManager(shard2)));
         this.images = images;
         this.json = json;
+        this.profileEvents = profileEvents;
     }
 
     /** The path browsers load the logo from, through the Gateway. A new upload gets a new ID, so it can be cached. */
@@ -79,6 +81,7 @@ final class ProfileLogos {
                     logoId, accountId, image.bytes(), image.width(), image.height());
             shard.update("UPDATE provider_account SET logo = CAST(? AS jsonb) WHERE account_id = ?",
                     write(logo), accountId);
+            profileEvents.publish(shard, accountId);
         });
         return logo;
     }

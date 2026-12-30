@@ -80,8 +80,8 @@ class AccountServiceApplicationTest {
                 ORDER BY map.country_code
                 """)).containsExactly("US:shard-2:false", "VN:shard-1:true");
         assertThat(migrationVersions(DIRECTORY)).containsExactly("1", "2", "3", "3.1", "4", "5", "6", "7");
-        assertThat(migrationVersions(SHARD_1)).containsExactly("1", "2", "3", "4", "5");
-        assertThat(migrationVersions(SHARD_2)).containsExactly("1", "2", "3", "4", "5");
+        assertThat(migrationVersions(SHARD_1)).containsExactly("1", "2", "3", "4", "5", "6");
+        assertThat(migrationVersions(SHARD_2)).containsExactly("1", "2", "3", "4", "5", "6");
         for (String shard : List.of(SHARD_1, SHARD_2)) {
             assertMessagingMigrations(shard);
             assertThat(values(shard, """
@@ -194,15 +194,15 @@ class AccountServiceApplicationTest {
                 }
             }).hasStackTraceContaining("retry_shard_2");
             assertThat(migrationVersions("retry_directory")).containsExactly("1", "2", "3", "3.1", "4", "5", "6", "7");
-            assertThat(migrationVersions("retry_shard_1")).containsExactly("1", "2", "3", "4", "5");
+            assertThat(migrationVersions("retry_shard_1")).containsExactly("1", "2", "3", "4", "5", "6");
 
             execute(admin, "CREATE DATABASE retry_shard_2");
         }
         try (var context = startService("retry_directory", "retry_shard_1", "retry_shard_2")) {
             assertThat(context.isActive()).isTrue();
             assertThat(migrationVersions("retry_directory")).containsExactly("1", "2", "3", "3.1", "4", "5", "6", "7");
-            assertThat(migrationVersions("retry_shard_1")).containsExactly("1", "2", "3", "4", "5");
-            assertThat(migrationVersions("retry_shard_2")).containsExactly("1", "2", "3", "4", "5");
+            assertThat(migrationVersions("retry_shard_1")).containsExactly("1", "2", "3", "4", "5", "6");
+            assertThat(migrationVersions("retry_shard_2")).containsExactly("1", "2", "3", "4", "5", "6");
         }
     }
 

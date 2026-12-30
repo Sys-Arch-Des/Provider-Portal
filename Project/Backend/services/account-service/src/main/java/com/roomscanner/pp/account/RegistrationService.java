@@ -47,6 +47,7 @@ final class RegistrationService {
     RegistrationService(@Qualifier("directoryDataSource") DataSource directory,
                         AccountShardDataSources accountShards,
                         RegistrationSecrets secrets, JavaMailSender smtp, Clock clock,
+                        ProviderProfileEvents profileEvents,
                         @Value("${account.registration.activation-base-url}") URI activationBaseUrl,
                         @Value("${account.registration.mail-from}") String mailFrom) {
         if (activationBaseUrl.getHost() == null || activationBaseUrl.getRawUserInfo() != null
@@ -58,7 +59,8 @@ final class RegistrationService {
         directoryTx = new TransactionTemplate(new JdbcTransactionManager(directory));
         var stores = new HashMap<String, AccountShard>();
         accountShards.byDestination().forEach((destination, source) ->
-                stores.put(destination, new AccountShard(source, secrets, smtp, activationBaseUrl, mailFrom)));
+                stores.put(destination, new AccountShard(source, secrets, smtp, activationBaseUrl, mailFrom,
+                        profileEvents)));
         shards = Map.copyOf(stores);
         this.secrets = secrets;
         this.clock = clock;
