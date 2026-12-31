@@ -137,8 +137,10 @@ final class RegistrationService {
             if (!placedForDelivery(send, destination)) continue;
             try {
                 shard.retryRegistrationEmail(send);
-            } catch (DataAccessException | TransactionException | RegistrationFailure failure) {
-                log.warn("Activation delivery is pending for registration {}", send.attemptId());
+            } catch (RuntimeException failure) {
+                // Any failure, such as a link that a changed key cannot read, so that the next emails are still sent.
+                log.warn("Activation delivery is pending for registration {}: {}", send.attemptId(),
+                        failure.getClass().getSimpleName());
             }
         }
     }
