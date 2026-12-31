@@ -34,15 +34,17 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.jdbc.UncategorizedSQLException;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.testcontainers.kafka.KafkaContainer;
 
 /**
- * What happens to a room event when the projector fails: a database error is tried again until it works, and data the
- * database refuses, or that hits a bug, is set aside in room_event_failure so the events behind it are still handled. The projector is replaced by one that fails
- * on purpose; everything else (Kafka, listener, error handler, databases) is real.
+ * What happens to a room event when the projector fails: a database error or a shard this copy does not know is tried
+ * again until it works, and data the database refuses, or that hits a bug, is set aside in room_event_failure so the
+ * events behind it are still handled. The projector is replaced by one that fails on purpose; everything else (Kafka,
+ * listener, error handler, databases) is real.
  */
 @SpringBootTest(properties = {"eureka.client.enabled=false", "booking.room-events.retry.initial=20ms",
         "booking.room-events.retry.max=100ms"})
@@ -95,6 +97,9 @@ class RoomEventsRedeliveryTest extends BookingDatabasesTestSupport {
 
     @Autowired
     private ShardRouter router;
+
+    @Autowired
+    private KafkaListenerEndpointRegistry listeners;
 
     private final EnvelopeCodec codec = new EnvelopeCodec();
 
@@ -149,6 +154,30 @@ class RoomEventsRedeliveryTest extends BookingDatabasesTestSupport {
         publish(room, failure);
 
         await().atMost(Duration.ofSeconds(30)).until(() -> stored(room) || !failures().isEmpty());
+        assertThat(failures()).isEmpty();
+    }
+
+    // M2-74: another copy has placed the branch on a shard that was added after this one started.
+    @Test
+    void anEventForAShardThisCopyDoesNotKnowWaitsAndIsAppliedAfterARestartThatKnowsIt() {
+        UUID room = UUID.randomUUID();
+        UUID branch = UUID.randomUUID();
+        databases.directory().update("INSERT INTO branch_shard_map (branch_id, shard_id) VALUES (?, 99)", branch);
+
+        publish(room, branch, "on a new shard");
+        publish(room, branch, "a later event");
+
+        await().atMost(Duration.ofSeconds(30)).until(() -> ATTEMPTS.containsKey("on a new shard")
+                && ATTEMPTS.get("on a new shard").get() >= 3);
+        assertThat(failures()).isEmpty();
+        assertThat(ATTEMPTS).doesNotContainKey("a later event"); // the same room, so the same partition
+
+        listeners.stop();
+        // Stands in for the new settings: from here on, the branch's shard is one this copy has.
+        databases.directory().update("UPDATE branch_shard_map SET shard_id = 1 WHERE branch_id = ?", branch);
+        listeners.start();
+
+        await().atMost(Duration.ofSeconds(30)).until(() -> stored(room) && ATTEMPTS.containsKey("a later event"));
         assertThat(failures()).isEmpty();
     }
 
@@ -215,7 +244,10 @@ class RoomEventsRedeliveryTest extends BookingDatabasesTestSupport {
     }
 
     private void publish(UUID room, String name) {
-        UUID branch = UUID.randomUUID();
+        publish(room, UUID.randomUUID(), name);
+    }
+
+    private void publish(UUID room, UUID branch, String name) {
         Map<String, Object> payload = Map.ofEntries(
                 Map.entry("roomId", room), Map.entry("branchId", branch), Map.entry("providerId", UUID.randomUUID()),
                 Map.entry("timezone", "Asia/Ho_Chi_Minh"), Map.entry("name", name), Map.entry("status", "ACTIVE"),

@@ -34,8 +34,9 @@ Rules:
 - **Consumer group:** `rs.pp.booking.room-events`. The Machine 4 broker lets the `pp` user read only groups that start with `rs.pp.`.
 - **A message that is not a valid envelope is dropped** (logged): it cannot be read, so there is nothing to keep.
 - **Database availability failures and uncategorized SQL errors** trigger unlimited retries. The delay doubles from 1 s to a maximum of 30 s (`booking.room-events.retry.*`). A shard may be read-only during failover or out of disk space. If the error persists, inspect the SQL state and restore writes. Later events on that partition wait until the failed event succeeds.
+- **A shard this copy does not know** (`ShardUnavailableException`) is retried in the same way. It means that the copy still runs with the settings from before the shard was added (see "Add a shard"). Its later events on that partition wait until it is restarted with the new settings. Its other partitions go on, but slower: one thread reads them all, and each new try can take up to 30 s.
 - **Anything else** (a constraint, a bug in the code, bad data) will fail the same way next time. The event is **set aside at once** in the directory table `room_event_failure` (topic, partition, offset, key, the whole payload, the error) and the events behind it go on, so a rejected event does not stop the partition. If the directory is down while setting it aside, Kafka delivers the event again.
-- `RoomEventsRedeliveryTest` shows all three: an event that fails 12 times (more than Spring's default of 10) is still handled; a refused event and a bug each leave one row in `room_event_failure` and the next event is handled.
+- `RoomEventsRedeliveryTest` shows them: an event that fails 12 times (more than Spring's default of 10) is still handled; an event for an unknown shard waits and is applied after a restart; a refused event and a bug each leave one row in `room_event_failure` and the next event is handled.
 - `source_version` is a `bigint`, like the Room Service's version.
 
 ## May this room be archived? (PP-BOOKING-CHECK, M2-66)
@@ -355,9 +356,40 @@ psql -d booking_directory -c "SELECT failure_id, failed_at, topic, record_key, e
 
 The table also keeps CP's answers to money returns; `topic` tells them apart. After the cause is fixed, apply a message again by sending its `payload` to that topic with the same key. An older room version or a second final answer changes nothing. Delete the row afterwards.
 
+### Add a shard
+
+Every copy must have the new settings before the first branch is placed on the new shard. A copy that has them gives the next new branch to the new shard at once, because it has the fewest branches. So do not restart the copies one by one:
+
+1. Create the empty database. Booking creates the tables when it starts.
+2. Stop every Booking copy. Room events wait in Kafka. CP's requests get no answer until the copies run again, so choose a quiet moment.
+3. Add the shard with a new `id` under `booking.databases.shards` in `application.yml`, add its URL variable to the Compose file, and build a new image for every copy. A variable such as `BOOKING_SHARD_3_URL` alone does nothing. Never change the `id` of a shard that is in use, and never remove such a shard.
+4. Start every copy with the new image and check `/actuator/health`. It checks only the shards a copy knows, so a copy with the old settings is `UP` too: check which image each copy runs.
+
+If one copy is started with the old settings by mistake, stop it at once and start it with the new ones. Until then, this copy:
+
+- answers `TEMPORARILY_UNAVAILABLE` for rooms on the new shard;
+- holds back the later room events of a partition that has an event for the new shard;
+- **shows booking lists without the bookings of the new shard, and without an error;**
+- skips CP's money-return results for the new shard. They come again only when Booking repeats its request.
+
+Branches that already have a shard stay where they are.
+
+### Restore a lost directory
+
+**Never start Booking with an empty directory while the shards hold bookings.** The room events cannot repair it:
+
+- Kafka remembers what the group `rs.pp.booking.room-events` has read, so a restart does not read the old events again. Rooms stay unknown until they change.
+- Each branch in a new event would get the shard with the fewest branches, which may not be the one with its bookings. The same room could then be sold twice.
+- The places of quotes and bookings (`booking_locator`) and the claims of commands (`command_dispatch`) are not in the events. Paid orders would be refused with `QUOTE_NOT_FOUND`.
+
+1. Stop every Booking copy.
+2. Restore `booking_directory` from the newest backup. The project has no backup job yet, so make one with `pg_dump` before any risky work.
+3. If the backup is older than the last change, first add what is missing from the shards: `branch_shard_map` and `room_locator` from `room_snapshot`, and `booking_locator` from `booking_quote` and `booking`. Without its `room_locator` row, a newer room is answered with `ROOM_NOT_FOUND`. There is no script for this yet.
+4. Start Booking and check `/actuator/health`.
+
 ## Known limits
 
-- **Room history depends on Kafka retention.** Booking rebuilds an empty directory from `pp.room.events`, keyed by `roomId`. Compaction keeps the latest value per key. Enabling it cannot restore records Kafka already deleted.
+- **Room history depends on Kafka retention.** With empty shards and an empty directory, Booking fills both from `pp.room.events`, keyed by `roomId`. A group that has already read the topic must first be set back to the start while every copy is stopped. Compaction keeps the latest value per key. Enabling it cannot restore records Kafka already deleted.
 
 ### Existing PostgreSQL volume
 
