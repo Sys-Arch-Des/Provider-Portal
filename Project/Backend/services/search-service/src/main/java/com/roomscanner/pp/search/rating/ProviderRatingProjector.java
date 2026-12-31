@@ -1,6 +1,6 @@
 package com.roomscanner.pp.search.rating;
 
-import com.roomscanner.pp.search.room.EveryCountry;
+import com.roomscanner.pp.search.shard.EveryCountry;
 import com.roomscanner.pp.search.shard.SearchDatabases;
 import com.roomscanner.pp.search.shard.SearchShardRouter;
 import java.sql.Timestamp;

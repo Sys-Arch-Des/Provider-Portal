@@ -21,6 +21,7 @@ import { useArchiveRoom } from '../hooks/useArchiveRoom';
 import { useRoom } from '../hooks/useRoom';
 import { useRoomPhotos } from '../hooks/useRoomPhotos';
 import { useUpdateRoom, type RoomField } from '../hooks/useUpdateRoom';
+import { RoomNotFound } from './RoomNotFound';
 import { RoomPhotos } from './RoomPhotos';
 import { priceLimitError } from './roomText';
 import '../../../components/common/ui.css';
@@ -44,6 +45,9 @@ export function RoomEditPage() {
 
   if (state.status === 'loading') {
     return <main className="re-page"><p className="re-message">Loading the room…</p></main>;
+  }
+  if (state.status === 'not-found') {
+    return <RoomNotFound>We can’t find a room at this address. It may have been archived.</RoomNotFound>;
   }
   if (state.status === 'error') {
     return (

@@ -1,6 +1,7 @@
 // Public surface of the profile module.
 export { PropertyProfilePage } from './ui/PropertyProfilePage';
 export { PasswordSignInPage } from './ui/PasswordSignInPage';
+export { CategoryReminder } from './ui/CategoryReminder';
 export { ProfileApiProvider } from './services/ProfileApiContext';
 export { AccountNameProvider } from './services/AccountNameContext';
 export { useAccountName } from './hooks/useAccountName';

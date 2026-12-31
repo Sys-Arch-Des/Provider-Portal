@@ -32,6 +32,10 @@ export class ApiError extends Error {
 // Existing feature adapters use the same error class via this name.
 export { ApiError as HttpError };
 
+/** 404, or 400 for an address whose id is not an id (for example /bookings/foo): trying again can't find it either. */
+export const isNotFound = (e: unknown) =>
+  e instanceof ApiError && (e.status === 404 || (e.status === 400 && e.code === 'VALIDATION_ERROR'));
+
 export interface HttpClientConfig {
   baseUrl: string;
   /** Returns the current access token (JWE). The gateway decrypts it. */

@@ -1,4 +1,4 @@
-package com.roomscanner.pp.search.room;
+package com.roomscanner.pp.search.shard;
 
 import java.sql.SQLException;
 

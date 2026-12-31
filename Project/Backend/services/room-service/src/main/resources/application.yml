@@ -51,7 +51,7 @@ room:
         username: ${ROOM_DB_USER:pp}
         password: ${ROOM_DB_PASSWORD:}
 
-  # Room images (PP-ROOM-S05): MinIO over the S3 API. Browsers load them from public-base-url.
+  # Room images (PP-ROOM-S05), in S3 storage. Browsers load them from public-base-url.
   images:
     endpoint: ${ROOM_IMAGES_ENDPOINT:http://localhost:9000}
     access-key: ${ROOM_IMAGES_ACCESS_KEY:}

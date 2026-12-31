@@ -109,6 +109,26 @@ services:
     environment:
       REDIS_PASSWORD: ${ACCOUNT_REVOCATION_REDIS_PASSWORD}
 
+  # Room photos (PP-ROOM-S05), over the S3 API. MinIO no longer publishes an image. Browsers load the photos from this
+  # port, so it is open like the Gateway's; adding or removing one needs the password. StoredPhotosTest in room-service
+  # runs the same image and command.
+  room-images:
+    image: versity/versitygw:v1.12.0
+    restart: unless-stopped
+    command: ["--port", ":9000", "--health", "/health", "posix", "--fsync", "/data"]
+    environment:
+      ROOT_ACCESS_KEY: ${ROOM_IMAGES_ACCESS_KEY:-room-service}
+      ROOT_SECRET_KEY: ${ROOM_IMAGES_SECRET_KEY:?set ROOM_IMAGES_SECRET_KEY in .env}
+    ports:
+      - "${ROOM_IMAGES_PORT:-9000}:9000"
+    volumes:
+      - room-images-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   mailhog:
     image: mailhog/mailhog:v1.0.1
     platform: linux/amd64
@@ -153,6 +173,9 @@ services:
       ACCOUNT_ROUTING_REDIS_PASSWORD: ${REDIS_PASSWORD}
       ACCOUNT_SMTP_HOST: ${ACCOUNT_SMTP_HOST:-mailhog}
       ACCOUNT_SMTP_PORT: ${ACCOUNT_SMTP_PORT:-1025}
+      ACCOUNT_SMTP_USERNAME: ${ACCOUNT_SMTP_USERNAME:-}
+      ACCOUNT_SMTP_PASSWORD: ${ACCOUNT_SMTP_PASSWORD:-}
+      ACCOUNT_SMTP_STARTTLS: ${ACCOUNT_SMTP_STARTTLS:-false}
       ACCOUNT_REGISTRATION_KEY: ${ACCOUNT_REGISTRATION_KEY:-}
       ACCOUNT_ACTIVATION_BASE_URL: ${ACCOUNT_ACTIVATION_BASE_URL:-http://localhost:5173}
       ACCOUNT_PUBLIC_BASE_URL: ${ACCOUNT_PUBLIC_BASE_URL:-http://localhost:${GATEWAY_PORT:-8080}}
@@ -191,6 +214,10 @@ services:
       ROOM_SHARD_US_URL: jdbc:postgresql://postgres:5432/room_us
       ROOM_DB_USER: ${POSTGRES_USER}
       ROOM_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      ROOM_IMAGES_ENDPOINT: http://room-images:9000
+      ROOM_IMAGES_ACCESS_KEY: ${ROOM_IMAGES_ACCESS_KEY:-room-service}
+      ROOM_IMAGES_SECRET_KEY: ${ROOM_IMAGES_SECRET_KEY:?set ROOM_IMAGES_SECRET_KEY in .env}
+      ROOM_IMAGES_PUBLIC_URL: ${ROOM_IMAGES_PUBLIC_URL:-http://localhost:${ROOM_IMAGES_PORT:-9000}/room-images}
     depends_on:
       discovery:
         condition: service_healthy
@@ -198,6 +225,8 @@ services:
         condition: service_healthy
       postgres:
         condition: service_healthy
+      room-images:
+        condition: service_started # Only uploads need it. Without it they answer 503.
 
   search-service:
     <<: *pp-service
@@ -252,6 +281,20 @@ services:
     <<: *pp-service
     build: { <<: *backend, dockerfile: services/event-service/Dockerfile }
     image: provider-portal/event-service
+    environment:
+      EUREKA_URL: *eureka-url
+      LOGGING_LEVEL_COM_NETFLIX_DISCOVERY_SHARED_TRANSPORT_DECORATOR: WARN # this block replaces the shared environment
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      EVENT_DB_URL: jdbc:postgresql://postgres:5432/event
+      EVENT_DB_USER: ${POSTGRES_USER}
+      EVENT_DB_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      discovery:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
 
   # Rating asks CP for rating statistics on Kafka (CP-02, rs.cp.rating.*, M2-38). Discount answers
   # Booking's quote lookups on Kafka (pp.discount.request, M2-15).
@@ -301,3 +344,4 @@ volumes:
   kafka-data:
   postgres-data:
   account-revocation-data:
+  room-images-data:

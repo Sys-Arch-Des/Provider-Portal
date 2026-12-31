@@ -147,12 +147,15 @@ export function createMockProfileApi(
       return COUNTRIES;
     },
 
-    async getGuestPreview() {
+    async getGuestPreviewReviews() {
+      await sleep(latencyMs);
+      return { rating: 4.6, reviewCount: 212 };
+    },
+
+    async getGuestPreviewRooms() {
       await sleep(latencyMs);
       return {
         photoUrl: null,
-        rating: 4.6,
-        reviewCount: 212,
         amenities: ['Free Wi-Fi', 'Private bathroom', 'Air conditioning'],
         fromPrice: { amount: 1_200_000, currency: 'VND' },
       };

@@ -123,6 +123,9 @@ function localToday(): string {
 
 const MAX_PHOTOS = 10;
 
+const roomNotFound = () =>
+  new HttpError(404, { code: 'ROOM_NOT_FOUND', message: 'The room does not exist.', retryable: false });
+
 function touch(room: RoomView) {
   room.version += 1;
   room.updatedAt = new Date().toISOString();
@@ -199,13 +202,13 @@ export function createMockRoomService(latencyMs = 400): RoomService {
     async getRoom(roomId) {
       await sleep(latencyMs);
       const found = rooms.find((r) => r.roomId === roomId);
-      if (!found) throw new Error(`No room ${roomId}`);
+      if (!found) throw roomNotFound();
       return structuredClone(found);
     },
     async updateRoom(roomId, version, request) {
       await sleep(latencyMs);
       const found = rooms.find((r) => r.roomId === roomId);
-      if (!found) throw new Error(`No room ${roomId}`);
+      if (!found) throw roomNotFound();
       if (found.version !== version) {
         throw new HttpError(409, {
           code: 'VERSION_CONFLICT', message: 'The room was changed somewhere else.', retryable: false,
@@ -229,7 +232,7 @@ export function createMockRoomService(latencyMs = 400): RoomService {
     async uploadRoomImage(roomId, file) {
       await sleep(latencyMs);
       const found = rooms.find((r) => r.roomId === roomId);
-      if (!found) throw new Error(`No room ${roomId}`);
+      if (!found) throw roomNotFound();
       if (found.images.length >= MAX_PHOTOS) throw new Error('A room can have at most 10 images');
       // The browser shows the file itself; tests (no object URLs) get a picture with the file's name.
       const url = typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : picture(file.name, '#cfd8c4', 0).url;
@@ -250,7 +253,7 @@ export function createMockRoomService(latencyMs = 400): RoomService {
     async archiveRoom(roomId) {
       await sleep(latencyMs);
       const index = rooms.findIndex((r) => r.roomId === roomId);
-      if (index < 0) throw new Error(`No room ${roomId}`);
+      if (index < 0) throw roomNotFound();
       const bookings = [...(NIGHTS[roomId] ?? '')].filter((n) => n !== 'F').length;
       if (bookings > 0) {
         throw new HttpError(409, {
@@ -283,7 +286,7 @@ export function createMockRoomService(latencyMs = 400): RoomService {
     async getArchivedRoom(roomId) {
       await sleep(latencyMs);
       const found = archived.find((d) => d.room.roomId === roomId);
-      if (!found) throw new Error(`No archived room ${roomId}`);
+      if (!found) throw roomNotFound();
       return structuredClone(found);
     },
   };

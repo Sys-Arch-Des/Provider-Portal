@@ -184,8 +184,14 @@ public final class OutboxRelay {
     }
 
     private void markFailed(Row row, Throwable cause) {
-        Integer attempts = jdbc.queryForObject(MARK_FAILED, Integer.class, cause.toString(), row.seq());
-        if (attempts != null && attempts >= ERROR_AFTER_ATTEMPTS) {
+        List<Integer> updated = jdbc.queryForList(MARK_FAILED, Integer.class, cause.toString(), row.seq());
+        if (updated.isEmpty()) {
+            // Its owner deleted the row while it was being sent, so there is nothing left to try again.
+            log.info("Outbox event {} on {} was not published and is deleted: {}", row.seq(), row.topic(), cause.toString());
+            return;
+        }
+        int attempts = updated.getFirst();
+        if (attempts >= ERROR_AFTER_ATTEMPTS) {
             log.error("Outbox event {} on {} failed {} times: {}", row.seq(), row.topic(), attempts, cause.toString());
         } else {
             log.warn("Outbox event {} on {} not published (attempt {}): {}", row.seq(), row.topic(), attempts, cause.toString());

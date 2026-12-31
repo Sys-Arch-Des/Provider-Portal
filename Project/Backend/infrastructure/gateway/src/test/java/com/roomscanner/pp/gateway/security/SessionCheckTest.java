@@ -30,7 +30,7 @@ import org.springframework.test.context.DynamicPropertySource;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "eureka.client.enabled=false",
         "pp.gateway.retry-after-seconds=7",
-        "pp.gateway.session-check-timeout=500ms"})
+        "pp.gateway.session-check-timeout=2s"}) // as in production: the first check of a run can take half a second
 class SessionCheckTest {
 
     private static final String SESSION = "/api/v1/auth/session";
