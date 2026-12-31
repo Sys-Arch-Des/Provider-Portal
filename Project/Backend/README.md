@@ -143,6 +143,10 @@ Google sign-in (everything under `/api/v1/auth/google/`) does not use the circui
 
 Every other request for Account Service, such as refresh, logout or a profile change, also goes to the next copy when one refuses the connection or accepts none within 2 seconds. If every copy does, the answer is `503` with `Retry-After: 5`. A request that reached a copy is not sent again, because the copy may have done what it asked. These requests never open or close a circuit, and a copy whose circuit is open is tried last.
 
+## When a copy of Booking Service is down
+
+A request for `/api/v1/bookings/**` goes to the next copy when one refuses the connection or accepts none within 2 seconds (PP-BOOK-U01). If every copy does, the answer is `503 TEMPORARILY_UNAVAILABLE` with `Retry-After: 5`. A request that reached a copy is not sent again, because the copy may have approved or cancelled the booking already.
+
 ## Adding a service
 
 1. Copy a folder under `services/`, rename the module, package and application class, and pick the next port.
