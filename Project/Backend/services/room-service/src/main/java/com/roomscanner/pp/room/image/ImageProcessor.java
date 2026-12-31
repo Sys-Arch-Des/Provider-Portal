@@ -33,6 +33,11 @@ import org.springframework.stereotype.Component;
  * <p>Memory: a 10 MB file can hold a 50-megapixel image, about 200 MB once decoded. So the image is decoded
  * already shrunk, to about twice the stored width and never more than {@link #DECODE_BUDGET_PIXELS}, and at
  * most {@code maxConcurrent} uploads are processed at once; the next one waits {@code busyWait}, then gets 503.
+ *
+ * <p>Time: the pixel limit does not limit decoding time. A small crafted JPEG can keep the decoder busy with many
+ * scans or many metadata segments, so both are limited ({@link #MAX_JPEG_SCANS},
+ * {@link #MAX_JPEG_METADATA_SEGMENTS}). Both are checked before a processing slot is taken, so such a file does
+ * not hold up other uploads. Account Service has the same checks for logos, in {@code LogoImages}.
  */
 @Component
 public class ImageProcessor {
@@ -42,6 +47,18 @@ public class ImageProcessor {
 
     /** The most pixels one upload is decoded to: about 32 MB as RGB. A 6000 x 4000 photo becomes 3000 x 2000. */
     static final long DECODE_BUDGET_PIXELS = 8_000_000L;
+
+    /**
+     * Refuses a progressive JPEG that repeats a tiny scan: the decoder goes over the whole image for each one.
+     * A normal progressive JPEG has about 10.
+     */
+    static final int MAX_JPEG_SCANS = 20;
+
+    /**
+     * Refuses a JPEG with many APP1 or APP2 segments. The JDK decoder goes over all earlier ones for every new one,
+     * so the time grows with the square of their number. An empty one is only 4 bytes; ordinary photos have about 10.
+     */
+    static final int MAX_JPEG_METADATA_SEGMENTS = 1_000;
 
     private final RoomImageProperties properties;
     /** Package-private so tests can take the permits and see the busy answer. */
@@ -63,6 +80,9 @@ public class ImageProcessor {
         ImageType type = ImageType.sniff(upload);
         if (type == null) {
             throw RoomServiceException.invalid("Use a JPEG, PNG or WebP image");
+        }
+        if (type == ImageType.JPEG && JpegLimits.exceeded(upload)) {
+            throw unreadable();
         }
         acquire();
         try {
@@ -211,6 +231,52 @@ public class ImageProcessor {
                 return WEBP;
             }
             return null;
+        }
+    }
+
+    /**
+     * Counts the parts of a JPEG that make the decoder slow, without decoding anything. Every position of the file is
+     * checked. Walking the segments by their lengths is not safe: the decoder reads on past markers that such a walk
+     * would trust (a fake segment, a length below 2, an early end marker), so parts could be decoded but not counted.
+     */
+    static final class JpegLimits {
+
+        private JpegLimits() {
+        }
+
+        static boolean exceeded(byte[] jpeg) {
+            return scans(jpeg) > MAX_JPEG_SCANS || metadataSegments(jpeg) > MAX_JPEG_METADATA_SEGMENTS;
+        }
+
+        /**
+         * A scan can only start at {@code FF DA} with a length of {@code 6 + 2n} and {@code n} components, 1 to 4; the
+         * decoder refuses any other. Checking both keeps {@code FF DA} that occurs by chance in metadata from counting.
+         */
+        static int scans(byte[] b) {
+            int scans = 0;
+            for (int i = 2; i + 4 < b.length; i++) {
+                if ((b[i] & 0xFF) != 0xFF || (b[i + 1] & 0xFF) != 0xDA) {
+                    continue;
+                }
+                int length = ((b[i + 2] & 0xFF) << 8) | (b[i + 3] & 0xFF);
+                int components = b[i + 4] & 0xFF;
+                if (components >= 1 && components <= 4 && length == 6 + 2 * components) {
+                    scans++;
+                }
+            }
+            return scans;
+        }
+
+        /** APP1 and APP2 markers. Metadata can hold a few by chance: about 320 in 10 MB of random bytes. */
+        static int metadataSegments(byte[] b) {
+            int segments = 0;
+            for (int i = 2; i + 1 < b.length; i++) {
+                int marker = b[i + 1] & 0xFF;
+                if ((b[i] & 0xFF) == 0xFF && (marker == 0xE1 || marker == 0xE2)) {
+                    segments++;
+                }
+            }
+            return segments;
         }
     }
 

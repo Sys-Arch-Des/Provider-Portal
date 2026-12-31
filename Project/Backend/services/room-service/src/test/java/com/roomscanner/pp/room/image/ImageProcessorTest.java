@@ -14,6 +14,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.zip.CRC32;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
@@ -150,6 +151,89 @@ class ImageProcessorTest {
         assertThatThrownBy(() -> single.process(broken)).isInstanceOf(RoomServiceException.class);
 
         assertWebp(single.process(encode(picture(40, 30), "png")).image(), 40, 30);
+    }
+
+    @Test
+    void aJpegWithTooManyScansIsRefused() throws IOException {
+        byte[] progressive = CraftedJpegs.progressive(picture(600, 400));
+        int own = ImageProcessor.JpegLimits.scans(progressive);
+
+        byte[] atLimit = CraftedJpegs.repeatLastScan(progressive, ImageProcessor.MAX_JPEG_SCANS - own);
+        byte[] overLimit = CraftedJpegs.repeatLastScan(progressive, ImageProcessor.MAX_JPEG_SCANS - own + 1);
+
+        assertWebp(processor.process(atLimit).image(), 600, 400);
+        assertDecodesButIsRefused(overLimit);
+    }
+
+    @Test
+    void aJpegWithTooManyMetadataSegmentsIsRefused() throws IOException {
+        byte[] jpeg = encode(picture(600, 400), "jpg"); // has no APP1 or APP2 of its own
+        int half = ImageProcessor.MAX_JPEG_METADATA_SEGMENTS / 2;
+        byte[] atLimit = CraftedJpegs.withEmptySegments(
+                CraftedJpegs.withEmptySegments(jpeg, 0xE1, half), 0xE2, half);
+
+        assertWebp(processor.process(atLimit).image(), 600, 400);
+        // APP1 and APP2 count together.
+        assertDecodesButIsRefused(CraftedJpegs.withEmptySegments(atLimit, 0xE1, 1));
+        assertDecodesButIsRefused(CraftedJpegs.withEmptySegments(atLimit, 0xE2, 1));
+    }
+
+    /** Files that hide their scans from a check that walks the segments by their lengths (found in review of #238). */
+    @Test
+    void scansCannotBeHiddenFromTheLimit() throws IOException {
+        byte[] progressive = CraftedJpegs.progressive(picture(600, 400));
+        byte[] tooMany = CraftedJpegs.repeatLastScan(progressive, ImageProcessor.MAX_JPEG_SCANS);
+
+        assertDecodesButIsRefused(CraftedJpegs.withZeroLengthComment(tooMany));
+        assertDecodesButIsRefused(CraftedJpegs.scansInAFakeSegment(progressive, 30));
+        assertDecodesButIsRefused(CraftedJpegs.behindATablesOnlyJpeg(tooMany));
+    }
+
+    @Test
+    void aSlowJpegIsRefusedWhenEveryProcessingSlotIsTaken() throws Exception {
+        ImageProcessor busy = processor(2, Duration.ZERO);
+        byte[] progressive = CraftedJpegs.progressive(picture(600, 400));
+        List<byte[]> slow = List.of(
+                CraftedJpegs.repeatLastScan(progressive, ImageProcessor.MAX_JPEG_SCANS),
+                CraftedJpegs.withEmptySegments(progressive, 0xE2, ImageProcessor.MAX_JPEG_METADATA_SEGMENTS + 1));
+        busy.permits.acquire(2);
+        try {
+            assertThatThrownBy(() -> busy.process(progressive)).isInstanceOf(ImageProcessingBusyException.class);
+            for (byte[] jpeg : slow) {
+                assertThat(ImageIO.read(new ByteArrayInputStream(jpeg))).isNotNull();
+                assertRefused(busy, jpeg);
+            }
+        } finally {
+            busy.permits.release(2);
+        }
+    }
+
+    @Test
+    void aNormalProgressiveJpegIsAccepted() throws IOException {
+        byte[] progressive = CraftedJpegs.progressive(picture(600, 400));
+        assertThat(ImageProcessor.JpegLimits.scans(progressive)).isBetween(2, ImageProcessor.MAX_JPEG_SCANS);
+
+        assertWebp(processor.process(progressive).image(), 600, 400);
+    }
+
+    @Test
+    void markersThatOccurByChanceInMetadataDoNotCount() throws IOException {
+        byte[] jpeg = CraftedJpegs.withRandomMetadata(CraftedJpegs.progressive(picture(600, 400)), 9 * 1024 * 1024);
+        assertThat(CraftedJpegs.pairs(jpeg, 0xFF, 0xDA)).isGreaterThan(ImageProcessor.MAX_JPEG_SCANS);
+
+        assertWebp(processor.process(jpeg).image(), 600, 400);
+    }
+
+    /** ImageIO can decode the file, so only the limits can refuse it. */
+    private void assertDecodesButIsRefused(byte[] jpeg) throws IOException {
+        assertThat(ImageIO.read(new ByteArrayInputStream(jpeg))).isNotNull();
+        assertRefused(processor, jpeg);
+    }
+
+    private static void assertRefused(ImageProcessor processor, byte[] jpeg) {
+        assertThatThrownBy(() -> processor.process(jpeg))
+                .isInstanceOf(RoomServiceException.class)
+                .hasMessageStartingWith("The image could not be read");
     }
 
     private static void assertWebp(ImageProcessor.Output output, int width, int height) throws IOException {
