@@ -49,8 +49,8 @@ def stop(reason):
     sys.exit(2)
 
 
-def run(*command, stdin=None):
-    done = subprocess.run(command, cwd=INFRA, input=stdin, capture_output=True, text=True)
+def run(*command, stdin=None, **options):
+    done = subprocess.run(command, cwd=INFRA, input=stdin, capture_output=True, text=True, **options)
     if done.returncode:
         stop(f"{' '.join(command[:4])} failed: {done.stderr.strip()}")
     return done.stdout.strip()
@@ -157,15 +157,26 @@ def main():
     copies = run("docker", "compose", "ps", "-q", "--status", "running", SERVICE).split()
     if len(copies) != 2:
         stop(f"{len(copies)} running copies of {SERVICE}, but this needs 2: docker compose up -d --scale {SERVICE}=2")
-    # Python ends at once on these two, without the finally below. A lost SSH connection sends SIGHUP.
-    for number in (signal.SIGHUP, signal.SIGTERM):
-        signal.signal(number, lambda *_: sys.exit(2))
+    leaving = False
+
+    def leave(*_):
+        nonlocal leaving
+        if not leaving:  # a second signal must not interrupt the start below
+            leaving = True
+            sys.exit(2)
+
+    # Without this, Python ends at once on the first two and skips the finally. A lost SSH connection sends SIGHUP.
+    for number in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+        signal.signal(number, leave)
     try:
         drill(*copies)
     finally:
+        leaving = True
+        # A terminal sends Ctrl+C to the docker command too. Its own session keeps that away, and ignoring the signals
+        # covers the moment before the command is in that session.
         for number in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
             signal.signal(number, signal.SIG_IGN)
-        run("docker", "start", *copies)
+        run("docker", "start", *copies, start_new_session=True)
     print()
     if failures:
         print(f"{failures} check(s) failed")
