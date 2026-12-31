@@ -127,7 +127,7 @@ const admin = kafka.admin();
 await admin.connect();
 const existing = await admin.listTopics();
 const missing = [...LISTEN, ...SEND].filter((topic) => !existing.includes(topic));
-if (missing.length) await admin.createTopics({ topics: missing.map((topic) => ({ topic, numPartitions: 1 })) });
+if (missing.length) await admin.createTopics({ topics: missing.map((topic) => ({ topic, numPartitions: 3 })) });
 await admin.disconnect();
 
 await producer.connect();
