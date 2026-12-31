@@ -237,6 +237,41 @@ class SlowMailTest {
         assertThat(retry.get(15, TimeUnit.SECONDS).getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
     }
 
+    /** After a key change the links written with the old key cannot be read. Other providers must still get theirs. */
+    @Test
+    void anEmailThatCannotBeReadDoesNotStopTheRecoveryJob() throws Exception {
+        for (int number = 209; number <= 210; number++) {
+            var failed = registerInBackground(UUID.randomUUID(), form("changed-key-" + number, number));
+            nextEmail().refuse();
+            assertThat(failed.get(15, TimeUnit.SECONDS).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        // The job takes them in this order.
+        List<UUID> waiting = accounts.shard1.queryForList("""
+                SELECT s.account_id FROM activation_send s JOIN provider_account a USING (account_id)
+                 WHERE a.email LIKE 'changed-key-%' ORDER BY s.send_id
+                """, UUID.class);
+        UUID unreadable = waiting.getFirst();
+        accounts.shard1.update("UPDATE activation_challenge SET encrypted_message = sha256(encrypted_message)"
+                + " WHERE account_id = ?", unreadable);
+        accounts.shard1.update("""
+                UPDATE activation_send SET created_at = now() - interval '2 minutes' WHERE account_id IN (?, ?)
+                """, waiting.toArray());
+
+        try {
+            var recovery = CompletableFuture.runAsync(registration::recoverRegistrations, browsers);
+            Email good = nextEmail();
+            assertThat(good.accountId()).isEqualTo(waiting.getLast());
+            good.accept();
+            recovery.get(15, TimeUnit.SECONDS);
+            assertThat(accounts.shard1.queryForObject(
+                    "SELECT state || ', ' || attempt_count FROM activation_send WHERE account_id = ?",
+                    String.class, unreadable)).isEqualTo("UNCERTAIN, 1");
+        } finally {
+            // Otherwise the recovery job tries it again in the other tests.
+            accounts.shard1.update("UPDATE activation_send SET state = 'RETIRED' WHERE account_id = ?", unreadable);
+        }
+    }
+
     @Test
     void aLateFailureDoesNotEndTheNewerAttempt() throws Exception {
         UUID key = UUID.randomUUID();
