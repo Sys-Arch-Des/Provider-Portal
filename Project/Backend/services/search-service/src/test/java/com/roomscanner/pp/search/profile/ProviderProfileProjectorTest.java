@@ -103,6 +103,19 @@ class ProviderProfileProjectorTest extends SearchDatabasesTestSupport {
         assertThat(found("song han", Set.of(ProviderCategory.RESORT))).hasSize(1);
     }
 
+    /** Registration does not ask for the type of property. The provider chooses it later on the profile (#290). */
+    @Test
+    void aProviderIsFoundOnceATypeOfPropertyIsChosen() {
+        newRoom(vietnam, "VN");
+        projector.apply(profile("Lotus", null, null, 1));
+        assertThat(found("lotus", Set.of())).isEmpty();
+
+        projector.apply(profile("Lotus", "HOTEL", null, 2));
+
+        assertThat(found("lotus", Set.of())).hasSize(1);
+        assertThat(found("", Set.of(ProviderCategory.HOTEL))).hasSize(1);
+    }
+
     @Test
     void theLongestNameTheAccountServiceAllowsIsStored() {
         UUID room = newRoom(vietnam, "VN");

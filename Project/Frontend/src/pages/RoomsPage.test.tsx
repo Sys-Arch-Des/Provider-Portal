@@ -2,10 +2,11 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
+import { ProfileApiProvider, createMockProfileApi, type ProfileApi } from '../features/profile';
 import { RoomServiceProvider, createMockRoomService, type RoomService } from '../features/rooms';
 import { RoomsPage } from './RoomsPage';
 
-function renderPage(overrides: Partial<RoomService> = {}) {
+function renderPage(overrides: Partial<RoomService> = {}, profileApi: ProfileApi = createMockProfileApi(0)) {
   const router = createMemoryRouter(
     [
       { path: '/rooms', element: <RoomsPage /> },
@@ -14,9 +15,11 @@ function renderPage(overrides: Partial<RoomService> = {}) {
     { initialEntries: ['/rooms'] },
   );
   render(
-    <RoomServiceProvider service={{ ...createMockRoomService(0), ...overrides }}>
-      <RouterProvider router={router} />
-    </RoomServiceProvider>,
+    <ProfileApiProvider api={profileApi}>
+      <RoomServiceProvider service={{ ...createMockRoomService(0), ...overrides }}>
+        <RouterProvider router={router} />
+      </RoomServiceProvider>
+    </ProfileApiProvider>,
   );
   return router;
 }
@@ -131,5 +134,29 @@ describe('RoomsPage', () => {
 
     await user.click(await screen.findByRole('link', { name: 'View details of Attic Twin' }));
     expect(router.state.location.pathname).toBe('/rooms/archived/attic-twin');
+  });
+
+  // Search hides the rooms of a provider without a type of property (#290).
+  it('asks a provider without a type of property to choose one on the profile', async () => {
+    const user = userEvent.setup();
+    const api = createMockProfileApi(0);
+    const profile = { ...(await api.getProfile()), category: null };
+    const router = renderPage({}, { ...api, getProfile: () => Promise.resolve(profile) });
+
+    const reminder = await screen.findByText(/so that guests can find you/);
+    expect(reminder.textContent).toBe('Choose your type of property on the profile, so that guests can find you.');
+
+    await user.click(within(reminder).getByRole('link', { name: 'Choose your type of property' }));
+    expect(router.state.location.pathname).toBe('/profile');
+  });
+
+  it.each([
+    ['has a type of property', () => createMockProfileApi(0)],
+    ['cannot load the profile', () => ({ ...createMockProfileApi(0), getProfile: () => Promise.reject(new Error('503')) })],
+  ])('shows the rooms without the reminder when the provider %s', async (_case, api) => {
+    renderPage({}, api());
+
+    expect(await screen.findByRole('link', { name: /Deluxe Double.*sleeps/ })).toBeTruthy();
+    expect(screen.queryByText(/so that guests can find you/)).toBeNull();
   });
 });

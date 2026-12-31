@@ -107,7 +107,7 @@ Providers are ordered by text relevance, name similarity, rating (unrated last) 
 
 ## Known limits
 
-- **A provider without a category** is left out of PP-01 and PP-02, because the contract requires one there. Registration does not ask for it: the provider chooses it on the Profile page.
+- **A provider without a category** is left out of PP-01 and PP-02, because the contract requires one there. Registration does not ask for it: the provider chooses it on the Profile page. The Rooms page reminds a provider who has not chosen one.
 - **Bookings do not lower the free rooms yet:** nothing fills `search_availability`. PP-08 checks again before a booking.
 
 ## When a database is down
