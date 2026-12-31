@@ -14,6 +14,7 @@ import { EmptyState } from '../../../components/common/EmptyState';
 import { AMENITIES, useCities, type CityView } from '../../rooms';
 import { checkStay, localToday, readFilters, readStay, toParams } from '../criteria';
 import { useProviderSearch } from '../hooks/useProviderSearch';
+import { useStayDraft } from '../hooks/useStayDraft';
 import type { Filters, SearchCriteria, Stay } from '../types';
 import { ProviderResults } from './ProviderResults';
 import { SearchForm } from './SearchForm';
@@ -52,6 +53,7 @@ function GuestSearch({ cities, today }: { cities: readonly CityView[]; today: st
   const valid = stay !== null && Object.keys(checkStay(stay, today)).length === 0;
   const criteria: SearchCriteria | null = valid && city ? { ...stay, ...filters, country: city.countryCode } : null;
   const { state, retry, loadMore } = useProviderSearch(criteria);
+  const draft = useStayDraft(stay, today);
 
   // Coming back from a room, the results arrive after the router has restored the scroll position, so the open property
   // is brought into view here. Only for the first results of a visit: later ones follow a filter or a new search.
@@ -66,8 +68,10 @@ function GuestSearch({ cities, today }: { cities: readonly CityView[]; today: st
   }, [items]);
 
   // A filter works in place: the page stays where it is scrolled, and the chosen property stays open if it still matches.
+  // It searches with the values in the form, so the results belong to what the page shows. While those have an error, the
+  // form says so and the last search is used. Before the first search it only remembers the filter.
   const setFilters = (next: Filters) => {
-    const nextParams = toParams(linked, next);
+    const nextParams = toParams(linked && (draft.ready ?? linked), next);
     const property = params.get('property');
     if (property) nextParams.set('property', property);
     setParams(nextParams, { preventScrollReset: true });
@@ -89,7 +93,7 @@ function GuestSearch({ cities, today }: { cities: readonly CityView[]; today: st
 
   return (
     <section className="gv-page" aria-busy={state.status === 'loading'}>
-      <SearchForm stay={stay} today={today} cities={cities} filters={filters} onSearch={search} onFilters={setFilters} />
+      <SearchForm draft={draft} cities={cities} filters={filters} onSearch={search} onFilters={setFilters} />
       <div className="gv-body" ref={bodyRef} tabIndex={-1}>
         {state.status === 'idle' && <p className="gv-message">Choose a place, dates and guests, then search.</p>}
         {state.status === 'loading' && (
