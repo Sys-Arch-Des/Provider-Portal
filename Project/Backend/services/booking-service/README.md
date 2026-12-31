@@ -251,6 +251,7 @@ Through the Gateway, with the provider from `X-Provider-Id`, in the package `ove
 | Request | Answer |
 |---|---|
 | `GET /api/v1/bookings` | `200` every booking of the provider, from every shard, all statuses and archived ones: new requests first, then by arrival (`receivedAt`), the newest first |
+| `GET /api/v1/bookings/nights?branchId=…` | `200` `{from, rooms: [{roomId, nights: [{booked, newRequests}]}]}`: how many units of each room are taken on the next 14 nights, for the Rooms page (#346) |
 | `GET /api/v1/bookings/{bookingId}` | `200` the row's fields plus `membership`, `subtotalAmount`, `discountPercent`, `approvedAt`, `reviewEligibleFrom`, `cancelledAt`, `cancellationReason` and `moneyReturn` |
 | `POST /api/v1/bookings/{bookingId}/archive` | `200` `{bookingId, bookingStatus, reservationVersion, archivedAt}` for a cancelled or completed booking |
 | `POST /api/v1/bookings/{bookingId}/unarchive` | `200` the same with `archivedAt: null` |
@@ -259,15 +260,16 @@ Through the Gateway, with the provider from `X-Provider-Id`, in the package `ove
 |---|---|
 | `404 BOOKING_NOT_FOUND` | No such booking, or it belongs to another provider (the same answer on purpose) |
 | `409 BOOKING_NOT_ARCHIVABLE` | Archive of a new or confirmed booking: its stay may still happen |
-| `400 VALIDATION_ERROR` / `401 UNAUTHORIZED` | The booking ID is not a UUID / no `X-Provider-Id` |
+| `400 VALIDATION_ERROR` / `401 UNAUTHORIZED` | The booking or branch ID is not a UUID, or no `branchId` for the nights / no `X-Provider-Id` |
 | `503 TEMPORARILY_UNAVAILABLE` | A shard did not answer. The list is never sent without that shard's bookings |
 
 - **Not stored yet:** `providerName` and `branchAddress` are `null`. The room events do not carry them; the web app shows the room instead.
 - **`receivedAt`** is when the guest paid (`payment.paid_at`). **Moments** are ISO 8601 in UTC; dates are `YYYY-MM-DD` in the property's time zone.
 - **`moneyReturn`** is the newest PP-09 sent because of a cancellation (`status`, `reference`, `failureCode`, `updatedAt`), or `null`. The release and payout after an approval are not a return.
+- **Nights:** the first one (`from`) is today at the property, and a check-out day is not a night. `booked` counts confirmed bookings and `newRequests` the ones waiting for an answer; an unpaid quote is neither. For a branch without rooms, an unknown one, or another provider's, the answer is `{from: null, rooms: []}`. A new room is missing until its `room.upserted` arrives.
 - **Archive** is the provider's own filing: the status, the version and the money stay as they are, and CP is not told. A second Archive keeps the first time. It waits for a cancel of the same booking on the booking row.
 
-Tests: `ProviderBookingsTest` (two shards, every answer).
+Tests: `ProviderBookingsTest` (two shards, every answer) and `RoomNightsTest` (the nights).
 
 ## Booking outcomes for CP (CP-01, #145)
 

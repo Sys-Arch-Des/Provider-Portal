@@ -173,7 +173,7 @@ docker run -p 3000:80 -e API_UPSTREAM=http://host.docker.internal:8080 provider-
 
 ## Guesses to confirm
 
-* `GET /api/v1/providers/me/guest-preview` and `GET /api/v1/providers/me/partner-sharing` are not in the design's endpoint table. The preview card needs rating, review count, amenities and "from" price from somewhere.
+* `GET /api/v1/providers/me/partner-sharing` is not in the design's endpoint table. The preview card reads its rating and review count from `GET /api/v1/ratings/summary`, and its price, photo and facilities from the provider's rooms (#346).
 * Mock shard map: VN → s1, TH → s2, others → s3 (design §3.1 uses "country A/B"). Mock logs `migrated acc_… s1 -> s3` in the console.
 * Phone is one input ("+84 905 123 456"), split into `phoneCountryCode` + `phoneNumber` using the country list; under 13 digits after the code (PP-REG-M03).
 * Save/Discard are disabled until something changes (the design shows them enabled).

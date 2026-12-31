@@ -52,7 +52,7 @@ describe('RoomsPage', () => {
   it('does not invent booked nights when there are none to show', async () => {
     renderPage({ getOccupancy: async () => null });
 
-    expect(await screen.findAllByText('Bookings not available yet')).toHaveLength(3);
+    expect(await screen.findAllByText('Not available right now')).toHaveLength(3);
     expect(screen.queryByText('New request')).toBeNull();
   });
 

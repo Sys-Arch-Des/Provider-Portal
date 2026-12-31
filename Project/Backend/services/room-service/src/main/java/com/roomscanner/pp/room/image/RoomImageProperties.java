@@ -9,7 +9,7 @@ import org.springframework.util.unit.DataSize;
 /**
  * Room images (PP-ROOM-S05): where they are stored and how they are processed.
  *
- * @param endpoint      the object storage (MinIO, S3 API) the service talks to
+ * @param endpoint      the S3 storage the service talks to
  * @param publicBaseUrl where browsers load the images from: the bucket's URL, without a trailing slash
  * @param maxSize       the largest upload accepted
  * @param maxPerRoom    images a room can have
