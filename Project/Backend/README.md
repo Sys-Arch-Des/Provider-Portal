@@ -129,6 +129,10 @@ Both `503` answers carry `Retry-After: 10`, as long as a circuit stays open. A b
 
 Every HTTP answer counts as working. A wrong password (`401`) never opens a circuit. Neither does a `503` from Account Service, which can mean that one database shard is down while accounts on the other can still sign in. Account Service gives a database 3 seconds for a connection (1 of them to check one already in the pool) and 3 seconds for each answer, so its `503` arrives before the gateway's 5 seconds end, also when the database is frozen. Migrations use their own connections, with 60 seconds for each answer. A database that is slow, but answers each statement within its limit, can still add up to more than 5 seconds. An outage adds no password failure, because only Account Service counts them, after it has checked a password.
 
+After an outage, sign-in works again as soon as the gateway knows that a copy is back. A copy that crashed is still in the gateway's list, so the next probe finds it, at most 10 seconds after it accepts connections. A copy that was stopped normally, or has been gone for a few minutes, has left the list and must register again first. The gateway reads the list from discovery every 5 seconds and keeps it for 5 seconds, so that takes about 10 seconds at most. This holds for every service.
+
+`Project/Infra/scripts/check-sign-in-failover.py` shows all of this on a running Compose stack with two copies: one copy killed, both killed, and both back. **It stops sign-in and most pages for about a minute**, so agree on a time before you run it on a shared machine. The steps are at the top of the file.
+
 Google sign-in (everything under `/api/v1/auth/google/`) does not use the circuits in the same way, because Account Service waits for Google during these requests, and a slow Google says nothing about the copy:
 
 - A copy that refuses the connection, or accepts none within 2 seconds, is passed over for the next one, as for a password sign-in. If every copy does, the answer is the same `503`.

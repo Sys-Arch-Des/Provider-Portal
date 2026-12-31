@@ -48,6 +48,17 @@ class DiscoveryAuthTest {
         assertThat(register(null).statusCode()).isEqualTo(401);
     }
 
+    /** #294: the gateway sends requests to a copy that came back only after it sees it in this list. */
+    @Test
+    void theListOfServicesShowsANewInstanceAtOnce() throws Exception {
+        String login = basic("pp-test", "pp-test-secret");
+        assertThat(get("/eureka/apps", login).body()).doesNotContain("NEW-SERVICE");
+
+        register("NEW-SERVICE", login);
+
+        assertThat(get("/eureka/apps", login).body()).contains("NEW-SERVICE");
+    }
+
     @Test
     void theDashboardAsksForALogin() throws Exception {
         assertThat(get("/", null).statusCode()).isEqualTo(401);
@@ -63,9 +74,13 @@ class DiscoveryAuthTest {
     }
 
     private HttpResponse<String> register(String authorization) throws Exception {
-        HttpRequest.Builder request = HttpRequest.newBuilder(uri("/eureka/apps/TEST-SERVICE"))
+        return register("TEST-SERVICE", authorization);
+    }
+
+    private HttpResponse<String> register(String service, String authorization) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(uri("/eureka/apps/" + service))
                 .header("Content-Type", "application/json")
-                .POST(BodyPublishers.ofString(INSTANCE));
+                .POST(BodyPublishers.ofString(INSTANCE.replace("TEST-SERVICE", service)));
         if (authorization != null) {
             request.header("Authorization", authorization);
         }

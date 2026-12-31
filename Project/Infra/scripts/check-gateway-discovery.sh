@@ -81,7 +81,6 @@ cleanup() {
 trap cleanup EXIT
 
 # registry_status <APP> [<instance id>] prints the HTTP status of that app, or of one instance, in the registry.
-# The per-instance lookup reads the live registry; the per-app list is served from a cache that is up to 30 s old.
 registry_status() {
   http_status -u "$EUREKA_USERNAME:$EUREKA_PASSWORD" -H 'Accept: application/json' "$EUREKA/eureka/apps/$1${2:+/$2}"
 }
@@ -104,7 +103,7 @@ stop() {
   exit 2
 }
 
-# The dashboard shows the live registry; /eureka/apps/<name> can still say 404 up to 30 s after a service registers.
+# The dashboard lists every registered service.
 dashboard="$(curl -s --max-time 10 -w '\n%{http_code}' -u "$EUREKA_USERNAME:$EUREKA_PASSWORD" "$EUREKA/")"
 case "${dashboard##*$'\n'}" in
   200) ;;

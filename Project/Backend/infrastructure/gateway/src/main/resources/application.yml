@@ -11,6 +11,9 @@ spring:
   application:
     name: gateway
   cloud:
+    loadbalancer:
+      cache:
+        ttl: 5s  # how long the list of copies is kept. The default is 35 s, on top of the interval under eureka below.
     gateway:
       server:
         webflux:
@@ -113,6 +116,8 @@ eureka:
   client:
     service-url:
       defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+    # A service that comes back gets requests again only after the gateway sees it here (#294). The default is 30 s.
+    registry-fetch-interval-seconds: 5
   instance:
     prefer-ip-address: true
 
