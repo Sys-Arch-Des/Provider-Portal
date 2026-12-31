@@ -201,6 +201,7 @@ final class AccountMover {
             if (!"SWITCHED".equals(state(move))) return;
             shardTx.get(move.target()).executeWithoutResult(status -> {
                 JdbcTemplate target = shards.get(move.target());
+                // Until this commits, the next move cannot read the account: its copy would repeat this event's version.
                 lockAccount(target, move.accountId());
                 if (serves(target, move)) profileEvents.publish(target, move.accountId());
             });
