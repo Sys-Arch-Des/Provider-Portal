@@ -12,8 +12,8 @@ import org.springframework.stereotype.Component;
  * only one database (PP-SEARCH-U01), and a provider can have rooms in any country, so each one keeps its own copy.
  *
  * <p>Only a newer rating replaces the stored one ({@code refreshed_at}), so the same event twice, or an older one
- * arriving late, changes nothing, and an event that failed halfway is safe to apply again. The average is kept with
- * one decimal, as Search shows it ({@code numeric(2,1)}: 4.25 is stored as 4.3).
+ * arriving late, changes nothing, and an event that failed halfway is safe to apply again. The average keeps
+ * the two decimals the Rating Service sends (M2-77), so 4.64 comes before 4.55.
  */
 @Component
 class ProviderRatingProjector {

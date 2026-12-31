@@ -65,10 +65,10 @@ class RatingEventsKafkaTest extends SearchDatabasesTestSupport {
     void aRatingFromTheRatingServiceReachesEveryCountry() {
         UUID provider = UUID.randomUUID();
 
-        publish(event(provider, "4.6", 10, "2026-12-29T09:00:00Z"));
+        publish(event(provider, "4.64", 10, "2026-12-29T09:00:00Z"));
 
-        awaitRating("VN", provider, new BigDecimal("4.6"), 10);
-        awaitRating("US", provider, new BigDecimal("4.6"), 10);
+        awaitRating("VN", provider, new BigDecimal("4.64"), 10);
+        awaitRating("US", provider, new BigDecimal("4.64"), 10);
     }
 
     @Test
@@ -83,9 +83,9 @@ class RatingEventsKafkaTest extends SearchDatabasesTestSupport {
         send(provider.toString(), codec.encode(MessageEnvelope.event("provider.rating.updated",
                 UUID.randomUUID().toString(), event(marker, "1.0", 1, "2026-12-29T09:00:00Z"))));
 
-        awaitRating("VN", marker, new BigDecimal("1.0"), 1);
-        assertThat(rating("US", provider)).containsExactly(new BigDecimal("4.6"), 10);
-        assertThat(rating("VN", provider)).containsExactly(new BigDecimal("4.6"), 10);
+        awaitRating("VN", marker, new BigDecimal("1.00"), 1);
+        assertThat(rating("US", provider)).containsExactly(new BigDecimal("4.60"), 10);
+        assertThat(rating("VN", provider)).containsExactly(new BigDecimal("4.60"), 10);
     }
 
     @Test
@@ -117,8 +117,8 @@ class RatingEventsKafkaTest extends SearchDatabasesTestSupport {
             changeUnitedStates("RESET default_transaction_read_only");
         }
 
-        awaitRating("US", provider, new BigDecimal("4.6"), 10);
-        awaitRating("VN", provider, new BigDecimal("4.6"), 10);
+        awaitRating("US", provider, new BigDecimal("4.60"), 10);
+        awaitRating("VN", provider, new BigDecimal("4.60"), 10);
     }
 
     @Test
@@ -131,7 +131,7 @@ class RatingEventsKafkaTest extends SearchDatabasesTestSupport {
         send(other.toString(), codec.encode(MessageEnvelope.event("provider.rating.updated", UUID.randomUUID().toString(),
                 event(provider, "4.6", 10, "2026-12-29T09:00:00Z"))));
 
-        awaitRating("VN", provider, new BigDecimal("4.6"), 10);
+        awaitRating("VN", provider, new BigDecimal("4.60"), 10);
         assertThat(rating("VN", other)).isEmpty();
     }
 

@@ -5,17 +5,23 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.ServerSocket;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import com.roomscanner.pp.search.SearchDatabasesTestSupport;
 import com.roomscanner.pp.search.shard.SearchDatabaseProperties.Connection;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.actuate.health.Health;
 import org.springframework.boot.actuate.health.Status;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 
 class SearchDatabasesTest extends SearchDatabasesTestSupport {
@@ -32,6 +38,34 @@ class SearchDatabasesTest extends SearchDatabasesTestSupport {
             addRoom(japan, "JP", "Sakura");
 
             assertThat(japan.queryForObject("SELECT count(*) FROM search_listing", Integer.class)).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void anExistingCountryKeepsItsRatingsWhenTheyGetTwoDecimals() {
+        createDatabase("search_upgrade");
+        Connection old = connection("search_upgrade");
+        Flyway.configure().dataSource(old.url(), old.username(), old.password()).locations("classpath:db/country")
+                .placeholders(Map.of("country", "SG")).baselineOnMigrate(true).baselineVersion("0").target("2")
+                .load().migrate();
+        UUID provider = UUID.randomUUID();
+        new JdbcTemplate(new DriverManagerDataSource(old.url(), old.username(), old.password())).update(
+                "INSERT INTO search_provider_rating VALUES (?, 4.6, 10, now()), (?, NULL, 0, now())",
+                provider, UUID.randomUUID());
+
+        try (SearchDatabases databases = with(Map.of("SG", old))) {
+            var singapore = new SearchShardRouter(databases).forCountry("SG");
+            String rating = "SELECT overall_rating FROM search_provider_rating WHERE provider_id = ?";
+            assertThat(singapore.queryForObject(rating, BigDecimal.class, provider)).isEqualTo("4.60");
+            assertThat(singapore.queryForObject(
+                    "SELECT count(*) FROM search_provider_rating WHERE overall_rating IS NULL", Integer.class)).isEqualTo(1);
+
+            singapore.update("UPDATE search_provider_rating SET overall_rating = 4.64 WHERE provider_id = ?", provider);
+            assertThat(singapore.queryForObject(rating, BigDecimal.class, provider)).isEqualTo("4.64");
+            for (String wrong : List.of("5.01", "-0.01")) {
+                assertThatThrownBy(() -> singapore.update("UPDATE search_provider_rating SET overall_rating = ?::numeric",
+                        wrong)).as(wrong).isInstanceOf(DataIntegrityViolationException.class);
+            }
         }
     }
 

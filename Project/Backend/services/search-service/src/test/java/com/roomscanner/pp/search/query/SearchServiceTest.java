@@ -6,9 +6,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import com.roomscanner.pp.search.SearchDatabasesTestSupport;
 import com.roomscanner.pp.search.shard.UnknownRoomException;
@@ -79,7 +81,7 @@ class SearchServiceTest extends SearchDatabasesTestSupport {
         assertThat(only(criteria("", 2, 0, 1))).isEqualTo(new ProviderSummary(provider, "Lotus",
                 "https://img/logo.png", "da-nang", "VN", "HOMESTAY", List.of("DOUBLE_BED", "SINGLE_TWIN_BED"),
                 List.of("AIR_CONDITIONING", "FREE_WIFI", "KITCHEN"), 5, new Money(30_000_000, "VND"),
-                new BigDecimal("4.5"), 12));
+                new BigDecimal("4.50"), 12));
     }
 
     @Test
@@ -96,6 +98,31 @@ class SearchServiceTest extends SearchDatabasesTestSupport {
 
         assertThat(search(criteria("beach", 2, 0, 1))).extracting(ProviderSummary::providerId)
                 .containsExactly(best, good, unrated, longName, described);
+    }
+
+    @Test
+    void theSecondDecimalDecidesTheOrderAndThePages() {
+        List<UUID> byId = Stream.generate(UUID::randomUUID).limit(4).sorted(Comparator.comparing(UUID::toString)).toList();
+        vietnam.update("UPDATE search_listing SET provider_id = ?", byId.getFirst()); // not rated
+        for (UUID provider : byId.subList(1, 4)) {
+            vietnam.update("UPDATE search_listing SET provider_id = ? WHERE room_id = ?", provider,
+                    addRoom(vietnam, "VN", "Lotus"));
+        }
+        rate(byId.get(1), "4.55", 3); // with one decimal all three were 4.6, and the provider ID decided
+        rate(byId.get(2), "4.60", 3);
+        rate(byId.get(3), "4.64", 3);
+
+        List<UUID> paged = new ArrayList<>();
+        String cursor = null;
+        do {
+            ProviderPage page = service.findProviders(criteria("", 2, 0, 1), cursor, 1);
+            page.items().forEach(provider -> paged.add(provider.providerId()));
+            cursor = page.nextCursor();
+        } while (cursor != null);
+
+        assertThat(search(criteria("", 2, 0, 1))).extracting(ProviderSummary::providerId)
+                .containsExactly(byId.get(3), byId.get(2), byId.get(1), byId.getFirst());
+        assertThat(paged).containsExactly(byId.get(3), byId.get(2), byId.get(1), byId.getFirst());
     }
 
     @ParameterizedTest
@@ -143,6 +170,15 @@ class SearchServiceTest extends SearchDatabasesTestSupport {
             assertThatThrownBy(() -> service.findProviders(criteria("lotus", 2, 0, 1), broken, 1))
                     .isInstanceOf(IllegalArgumentException.class);
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"-1", "5", "4.6", "4.64"}) // 4.6: a page opened before the ratings had two decimals
+    void continuesFromACursorWithAnyRatingAProviderCanHave(String rating) {
+        SearchCriteria criteria = criteria("", 2, 0, 1);
+        String cursor = new PagePosition(0, 0, new BigDecimal(rating), room).toCursor(criteria);
+
+        assertThat(PagePosition.fromCursor(cursor, criteria).rating()).isEqualTo(rating);
     }
 
     @ParameterizedTest
