@@ -37,6 +37,8 @@
   border-radius: var(--pp-radius); background: var(--pp-surface); border-left: 3px solid var(--pp-accent);
 }
 .pp-notice--error { border-left-color: var(--pp-danger); }
+.pp-notice--reminder { margin: 0 0 var(--pp-space-lg); }
+.pp-notice--reminder a { color: var(--pp-ink); font-weight: 500; text-underline-offset: 3px; }
 
 .pp-actions { display: flex; justify-content: space-between; align-items: center; margin-top: clamp(2rem, 10vh, 8rem); gap: 1rem; flex-wrap: wrap; }
 .pp-actions__save { display: flex; gap: var(--pp-space-sm); }
