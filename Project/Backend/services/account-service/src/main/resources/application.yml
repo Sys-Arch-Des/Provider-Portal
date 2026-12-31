@@ -28,12 +28,13 @@ spring:
     host: ${ACCOUNT_SMTP_HOST:localhost}
     port: ${ACCOUNT_SMTP_PORT:1025}
     # A real mail provider needs these three. MailHog needs none of them.
+    # The service does not start with a sign-in but no STARTTLS (SmtpSettingsCheck).
     username: ${ACCOUNT_SMTP_USERNAME:}
     password: ${ACCOUNT_SMTP_PASSWORD:}
     properties:
       # When true, nothing is sent, the password included, unless the connection is encrypted first.
-      mail.smtp.starttls.enable: ${ACCOUNT_SMTP_STARTTLS:false}
       mail.smtp.starttls.required: ${ACCOUNT_SMTP_STARTTLS:false}
+      mail.smtp.ssl.checkserveridentity: true
       mail.smtp.connectiontimeout: 3000
       mail.smtp.timeout: 3000
       mail.smtp.writetimeout: 3000

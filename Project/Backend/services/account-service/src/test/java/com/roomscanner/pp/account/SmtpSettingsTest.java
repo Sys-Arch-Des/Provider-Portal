@@ -10,6 +10,9 @@ import javax.net.ssl.SSLHandshakeException;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.mail.MailSenderAutoConfiguration;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
@@ -36,6 +39,14 @@ class SmtpSettingsTest {
             .withEnv("MP_SMTP_AUTH", "mail-user:mail-key")
             .withEnv("MP_SMTP_TLS_CERT", "sans:localhost")
             .withEnv("MP_SMTP_TLS_KEY", "sans:localhost")
+            .withEnv("MP_SMTP_REQUIRE_STARTTLS", "true");
+
+    /** Like PROVIDER, but its certificate is for another server. */
+    @Container
+    static final GenericContainer<?> OTHER_NAME = new GenericContainer<>(IMAGE).withExposedPorts(SMTP, INBOX)
+            .withEnv("MP_SMTP_AUTH", "mail-user:mail-key")
+            .withEnv("MP_SMTP_TLS_CERT", "sans:other.example.test")
+            .withEnv("MP_SMTP_TLS_KEY", "sans:other.example.test")
             .withEnv("MP_SMTP_REQUIRE_STARTTLS", "true");
 
     /** Like MailHog: no encryption, and a sign-in is possible but not needed. */
@@ -78,6 +89,16 @@ class SmtpSettingsTest {
     }
 
     @Test
+    void aCertificateForAnotherServerIsRefused() {
+        // The issuer is trusted here, so only the name is wrong.
+        service(OTHER_NAME).withPropertyValues("ACCOUNT_SMTP_USERNAME=mail-user", "ACCOUNT_SMTP_PASSWORD=mail-key",
+                "ACCOUNT_SMTP_STARTTLS=true", "spring.mail.properties[mail.smtp.ssl.trust]=localhost")
+                .run(context -> assertThatThrownBy(() -> context.getBean(JavaMailSender.class).send(mail()))
+                        .isInstanceOf(MailSendException.class));
+        assertThat(received(OTHER_NAME)).isZero();
+    }
+
+    @Test
     void nothingIsSentWhenTheServerOffersNoEncryption() {
         service(LOCAL).withPropertyValues("ACCOUNT_SMTP_USERNAME=mail-user", "ACCOUNT_SMTP_PASSWORD=mail-key",
                 "ACCOUNT_SMTP_STARTTLS=true")
@@ -92,10 +113,33 @@ class SmtpSettingsTest {
         assertThat(received(LOCAL)).isEqualTo(1);
     }
 
+    @ParameterizedTest
+    @CsvSource(textBlock = """
+            mail-user, mail-key, false
+            mail-user, mail-key, ''
+            mail-user, '',       false
+            '',        mail-key, false
+            """)
+    void aSignInWithoutEncryptionStopsTheServiceFromStarting(String username, String password, String startTls) {
+        service(LOCAL).withPropertyValues("ACCOUNT_SMTP_USERNAME=" + username, "ACCOUNT_SMTP_PASSWORD=" + password,
+                "ACCOUNT_SMTP_STARTTLS=" + startTls)
+                .run(context -> assertThat(context.getStartupFailure()).rootCause()
+                        .hasMessage("ACCOUNT_SMTP_STARTTLS must be true when a mail user name or password is set"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"yes", "on", "1", "true;"})
+    void anEncryptionSettingOtherThanTrueOrFalseStopsTheServiceFromStarting(String startTls) {
+        service(LOCAL).withPropertyValues("ACCOUNT_SMTP_STARTTLS=" + startTls)
+                .run(context -> assertThat(context.getStartupFailure()).rootCause()
+                        .hasMessage("ACCOUNT_SMTP_STARTTLS must be true or false"));
+    }
+
     private static ApplicationContextRunner service(GenericContainer<?> server) {
         return new ApplicationContextRunner()
                 .withInitializer(new ConfigDataApplicationContextInitializer())
                 .withConfiguration(AutoConfigurations.of(MailSenderAutoConfiguration.class))
+                .withUserConfiguration(SmtpSettingsCheck.class)
                 .withPropertyValues("ACCOUNT_SMTP_HOST=" + server.getHost(),
                         "ACCOUNT_SMTP_PORT=" + server.getMappedPort(SMTP));
     }

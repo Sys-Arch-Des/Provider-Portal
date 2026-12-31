@@ -8,10 +8,12 @@ import javax.sql.DataSource;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.mail.MailException;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -238,10 +240,19 @@ final class AccountShard {
             return true;
         } catch (MailException e) {
             // An SMTP failure can follow acceptance. A retry uses the same challenge.
-            // Only the type is logged, because the message can hold the recipient's address.
-            log.warn("Activation email for account {} was not sent: {}", accountId, e.getClass().getSimpleName());
+            // Only the types are logged, because the messages can hold the recipient's address.
+            log.warn("Activation email for account {} was not sent: {}", accountId, types(e));
             return false;
         }
+    }
+
+    /** The failure and its root cause, for example "MailSendException, SocketTimeoutException". */
+    private static String types(MailException failure) {
+        Throwable cause = failure instanceof MailSendException send && send.getMessageExceptions().length > 0
+                ? send.getMessageExceptions()[0] : failure;
+        String type = failure.getClass().getSimpleName();
+        String root = NestedExceptionUtils.getMostSpecificCause(cause).getClass().getSimpleName();
+        return type.equals(root) ? type : type + ", " + root;
     }
 
     private Account lock(UUID accountId) {

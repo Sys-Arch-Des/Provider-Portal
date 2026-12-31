@@ -8,6 +8,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.util.HashMap;
 import java.util.Map;
@@ -17,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 
 import javax.sql.DataSource;
 
+import jakarta.mail.MessagingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -269,15 +271,17 @@ class RegistrationFlowTest {
 
     @Test
     void theLogTellsARefusedMailPasswordFromAnUnreachableServer(CapturedOutput output) {
+        var noAnswer = new MessagingException("mail-log@example.test", new SocketTimeoutException("Read timed out"));
         doThrow(new MailAuthenticationException("535 refused for mail-log@example.test"))
-                .doThrow(new MailSendException("no answer for mail-log@example.test"))
+                .doThrow(new MailSendException(Map.of(new SimpleMailMessage(), noAnswer)))
                 .when(mail).send(any(SimpleMailMessage.class));
         UUID key = UUID.randomUUID();
         var details = form("VN", "mail-log@example.test", "+84901000120");
         assertThat(register(key, details).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-        assertThat(output).contains("was not sent: MailAuthenticationException");
+        assertThat(output).contains("was not sent: MailAuthenticationException\n");
         assertThat(register(key, details).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-        assertThat(output).contains("was not sent: MailSendException").doesNotContain("mail-log@example.test");
+        assertThat(output).contains("was not sent: MailSendException, SocketTimeoutException")
+                .doesNotContain("mail-log@example.test");
     }
 
     @Test
