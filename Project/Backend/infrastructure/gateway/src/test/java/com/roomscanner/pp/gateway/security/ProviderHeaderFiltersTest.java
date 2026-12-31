@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 import com.roomscanner.pp.gateway.error.ErrorResponses;
+import com.roomscanner.pp.gateway.ratelimit.RateLimits;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -72,6 +73,7 @@ class ProviderHeaderFiltersTest {
     void theTestProviderReplacesTheSessionCheckOnlyWithTheDevProfileAndTheSwitch(String profile, String enabled, boolean devIdentity) {
         withProfiles(profile).withUserConfiguration(SessionCheckFilter.class)
                 .withBean(SessionClient.class, () -> mock(SessionClient.class))
+                .withBean(RateLimits.class, () -> mock(RateLimits.class))
                 .withBean(ErrorResponses.class, () -> mock(ErrorResponses.class))
                 .withPropertyValues("pp.gateway.dev-provider-id=" + DEV_ID, "pp.gateway.dev-identity-enabled=" + enabled)
                 .run(context -> {

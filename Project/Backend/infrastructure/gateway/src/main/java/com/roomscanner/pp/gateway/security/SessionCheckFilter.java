@@ -1,6 +1,7 @@
 package com.roomscanner.pp.gateway.security;
 
 import com.roomscanner.pp.gateway.error.ErrorResponses;
+import com.roomscanner.pp.gateway.ratelimit.RateLimits;
 import com.roomscanner.pp.gateway.security.SessionClient.Refused;
 import com.roomscanner.pp.gateway.security.SessionClient.Unavailable;
 import com.roomscanner.pp.gateway.security.SessionClient.Verified;
@@ -29,10 +30,12 @@ class SessionCheckFilter implements GlobalFilter, Ordered {
     private static final String BEARER = "Bearer ";
 
     private final SessionClient sessions;
+    private final RateLimits limits;
     private final ErrorResponses errors;
 
-    SessionCheckFilter(SessionClient sessions, ErrorResponses errors) {
+    SessionCheckFilter(SessionClient sessions, RateLimits limits, ErrorResponses errors) {
         this.sessions = sessions;
+        this.limits = limits;
         this.errors = errors;
     }
 
@@ -41,16 +44,24 @@ class SessionCheckFilter implements GlobalFilter, Ordered {
         if (isPublic(exchange)) {
             return chain.filter(exchange);
         }
+        return limits.beforeSessionCheck(exchange, () -> check(exchange, chain));
+    }
+
+    private Mono<Void> check(ServerWebExchange exchange, GatewayFilterChain chain) {
         String authorization = exchange.getRequest().getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
         // The scheme name is the same in any case (RFC 9110 §11.1).
         if (authorization == null || !authorization.regionMatches(true, 0, BEARER, 0, BEARER.length())) {
-            return errors.invalidSession(exchange);
+            return refuse(exchange);
         }
         return sessions.check(authorization).flatMap(check -> switch (check) {
             case Verified verified -> chain.filter(withProvider(exchange, verified));
-            case Refused refused -> errors.invalidSession(exchange);
+            case Refused refused -> refuse(exchange);
             case Unavailable unavailable -> errors.unavailable(exchange);
         });
+    }
+
+    private Mono<Void> refuse(ServerWebExchange exchange) {
+        return limits.afterRefusal(exchange, () -> errors.invalidSession(exchange));
     }
 
     private static boolean isPublic(ServerWebExchange exchange) {

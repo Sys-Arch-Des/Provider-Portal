@@ -150,8 +150,24 @@ services:
     <<: *pp-service
     build: { <<: *backend, dockerfile: infrastructure/gateway/Dockerfile }
     image: provider-portal/gateway
+    environment:
+      <<: *pp-service-environment
+      GATEWAY_REDIS_HOST: redis
+      GATEWAY_REDIS_PASSWORD: ${REDIS_PASSWORD}
+      GATEWAY_RATE_LIMIT_WINDOW: ${GATEWAY_RATE_LIMIT_WINDOW:-60s}
+      GATEWAY_RATE_LIMIT_PROVIDER: ${GATEWAY_RATE_LIMIT_PROVIDER:-600}
+      GATEWAY_RATE_LIMIT_ADDRESS: ${GATEWAY_RATE_LIMIT_ADDRESS:-300}
+      GATEWAY_RATE_LIMIT_SIGN_IN: ${GATEWAY_RATE_LIMIT_SIGN_IN:-20}
+      GATEWAY_TRUSTED_PROXIES: ${GATEWAY_TRUSTED_PROXIES:-}
     ports:
       - "${GATEWAY_PORT:-8080}:8080"
+    depends_on:
+      discovery:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_started # Only counts requests here. Without it they are not limited.
 
   # ---------- PP services (reached through the gateway or Kafka; ports not published) ----------
   account-service:
