@@ -31,6 +31,34 @@ describe('provider session', () => {
     expect(service.refreshSession.mock.calls).toEqual([['refresh-1'], ['refresh-2']]);
   });
 
+  it.each([
+    ['a 503', new ApiError(503, { code: 'TEMPORARILY_UNAVAILABLE', message: 'Try again shortly.', retryable: true })],
+    ['a proxy error page', new ApiError(502, null)],
+    ['a request limit', new ApiError(429, { code: 'TOO_MANY_REQUESTS', message: 'Wait a moment.', retryable: true })],
+    // The Gateway calls this one not retryable, because it cannot tell whether the service did the work.
+    ['a Gateway time limit', new ApiError(504, { code: 'GATEWAY_TIMEOUT', message: 'Too slow.', retryable: false })],
+    ['no response', new TypeError('Failed to fetch')],
+  ])('keeps the refresh token after %s, so the next refresh can use it', async (_name, failure) => {
+    const { service, session } = setup();
+    service.refreshSession.mockRejectedValueOnce(failure).mockResolvedValueOnce(tokens('2'));
+    await session.signIn(credentials);
+
+    await expect(session.refreshAccessToken()).rejects.toBe(failure);
+    await expect(session.refreshAccessToken()).resolves.toBe('access-2');
+
+    expect(service.refreshSession.mock.calls).toEqual([['refresh-1'], ['refresh-1']]);
+  });
+
+  it('reports no token when the server refuses the refresh', async () => {
+    const { service, session } = setup();
+    service.refreshSession.mockRejectedValue(
+      new ApiError(401, { code: 'INVALID_SESSION', message: 'Sign in again.', retryable: false }),
+    );
+    await session.signIn(credentials);
+
+    await expect(session.refreshAccessToken()).resolves.toBeNull();
+  });
+
   it('forgets the refresh token when the session ends', async () => {
     const { store, service, session } = setup();
     await session.signIn(credentials);

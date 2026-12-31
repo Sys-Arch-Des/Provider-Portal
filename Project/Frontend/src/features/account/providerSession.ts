@@ -7,7 +7,10 @@ export interface ProviderSession {
   getStatus(): SessionStatus;
   subscribe(listener: () => void): () => void;
   signIn(credentials: Credentials): Promise<void>;
-  /** For HttpClient, which shares one call between requests that got a 401 together. */
+  /**
+   * For HttpClient, which shares one call between requests that got a 401 together. Resolves to null when the server
+   * refuses the refresh token (401). Rejects on any other failure and keeps the refresh token for the next call.
+   */
   refreshAccessToken(): Promise<string | null>;
   /**
    * Ends the session on the server first, then here. Rejects and keeps the session when the server did not confirm it:
@@ -53,9 +56,15 @@ export function createProviderSession(
     async refreshAccessToken() {
       const session = current;
       if (!session) return null;
-      const { accessToken, refreshToken } = await service.refreshSession(session.refreshToken);
-      session.refreshToken = refreshToken;
-      return accessToken;
+      try {
+        const { accessToken, refreshToken } = await service.refreshSession(session.refreshToken);
+        session.refreshToken = refreshToken;
+        return accessToken;
+      } catch (error) {
+        // Only a 401 says that the refresh token is bad. Anything else must not cost the provider an unsaved form.
+        if (error instanceof ApiError && error.status === 401) return null;
+        throw error;
+      }
     },
   };
 }
