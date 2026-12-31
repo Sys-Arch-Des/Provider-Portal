@@ -107,12 +107,12 @@ All services share one PostgreSQL in Compose, and each keeps its connections ope
 | `account-service` | 3 | 30 |
 | `room-service` | 3 | 30 |
 | `search-service` | 3 | 15 |
-| `booking-service` | 3 | 15 |
+| `booking-service` | 3 | 15 (Compose runs two copies: 30) |
 | `rating-service` | 1 | 10 |
 | `discount-service` | 1 | 10 |
-| **Total** | | **110** |
+| **Total in Compose** | | **125** |
 
-A second copy of `account-service` makes it 140. Migrations at startup need no more than this. `account-service` opens its connections when it first uses them, about a minute after it starts if no request comes, so count them after that. Two copies of every service would need 220, so before you add a database, a larger pool or more copies, add it up again. On another PostgreSQL, set its own limit in the same way.
+A second copy of `account-service` makes it 155. Migrations at startup need no more than this. `account-service` opens its connections when it first uses them, about a minute after it starts if no request comes, so count them after that. Two copies of every service would need 220, so before you add a database, a larger pool or more copies, add it up again. On another PostgreSQL, set its own limit in the same way.
 
 ## Sign-in when a copy of Account Service is down
 
@@ -145,7 +145,7 @@ Every other request for Account Service, such as refresh, logout or a profile ch
 
 ## When a copy of Booking Service is down
 
-A request for `/api/v1/bookings/**` goes to the next copy when one refuses the connection or accepts none within 2 seconds (PP-BOOK-U01). If every copy does, the answer is `503 TEMPORARILY_UNAVAILABLE` with `Retry-After: 5`. A request that reached a copy is not sent again, because the copy may have approved or cancelled the booking already.
+A request for `/api/v1/bookings/**` goes to the next copy when one refuses the connection or accepts none within 2 seconds (PP-BOOK-U01). If every copy does, the answer is `503 TEMPORARILY_UNAVAILABLE` with `Retry-After: 5`. A request that reached a copy is not sent again, because the copy may have approved or cancelled the booking already. Kafka requests, and how long all of this takes, are in the [booking-service README](services/booking-service/README.md).
 
 ## Adding a service
 

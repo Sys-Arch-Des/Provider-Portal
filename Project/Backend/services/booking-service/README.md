@@ -346,7 +346,21 @@ Both copies use the same databases and the same Kafka group `rs.pp.booking`, so 
 - **An order in progress** is booked once. If it was not written yet, the database rolls it back and the resend books it. If it was written but not answered, the resend gets the stored decision.
 - **Each copy needs its own reply group.** Leave `INSTANCE` empty, or give each copy a different one.
 
-`TwoCopiesTest` runs the copies as two processes on real Kafka and PostgreSQL, and kills one with SIGKILL.
+Compose starts both copies. `Project/Infra/scripts/check-booking-failover.mjs` takes one away on a running disposable stack and brings it back. Measured on 31 December 2026 on one Mac, in two runs:
+
+| What | Time |
+|---|---|
+| CP's quote after a crash (`docker kill`), with its resends | 11.3 s and 13.0 s |
+| CP's quote after a normal stop (`docker stop`) | 2.3 s and 1.8 s |
+| A page or an approval through the gateway meanwhile | at most 2.0 s |
+| The copy is in Eureka again, after it is started | 2.3 s |
+| It reads requests from Kafka again | 2.6 to 4.6 s |
+
+A copy whose process dies is started again by Docker. One that was killed or stopped with a `docker` command stays down until someone starts it.
+
+`TwoCopiesTest` runs the copies as two processes on real Kafka and PostgreSQL, and kills one with SIGKILL while an order is in progress.
+
+**On Machine 4** `rs.pp.booking.request` has 1 partition (checked on 31 December 2026). Until it has 3, one copy reads all requests there and the other one only takes over.
 
 ## Run and test
 
