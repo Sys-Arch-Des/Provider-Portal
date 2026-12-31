@@ -148,7 +148,11 @@ describe('sign-in against a mocked backend', () => {
       .mockImplementation(() => pair(2));
     const { router, calls } = await openPortal('/profile', () => accepted, refresh, (path, init) => {
       if (path === profilePath) return { ...profile, ...JSON.parse(String(init?.body ?? '{}')) };
-      return path.endsWith('/countries') ? [{ code: 'VN', name: 'Vietnam', dialCode: '+84' }] : null;
+      if (path.endsWith('/countries')) return [{ code: 'VN', name: 'Vietnam', dialCode: '+84' }];
+      // The guest preview card. Without an answer it shows an alert of its own.
+      if (path === '/api/v1/ratings/summary') return { overall: { average: null, count: 0 } };
+      if (path === '/api/v1/branches') return [];
+      return null;
     });
     await signIn('Room2026!');
     const company = await screen.findByLabelText<HTMLInputElement>(/^Company name/);
