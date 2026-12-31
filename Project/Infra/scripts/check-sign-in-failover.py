@@ -10,11 +10,13 @@ machine, agree on a time first. It works on the Compose stack on this machine. F
 CHECK_EMAIL and CHECK_PASSWORD are an active test account that nobody else uses meanwhile, because the script counts its
 sessions and wrong passwords in the database. It adds two wrong passwords and some sessions, and prints no email, account
 ID, password or token. It reads GATEWAY_PORT and POSTGRES_USER from .env (or the environment). Exit code 0 means that
-every check passed. Copies that it stopped are started again when it ends, also after a failure.
+every check passed. Copies that it stopped are started again when it ends, also after a failure, Ctrl+C or a lost SSH
+connection. If they are still stopped, for example after kill -9, run: docker compose start account-service
 """
 import json
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 import time
@@ -47,8 +49,8 @@ def stop(reason):
     sys.exit(2)
 
 
-def run(*command, stdin=None):
-    done = subprocess.run(command, cwd=INFRA, input=stdin, capture_output=True, text=True)
+def run(*command, stdin=None, **options):
+    done = subprocess.run(command, cwd=INFRA, input=stdin, capture_output=True, text=True, **options)
     if done.returncode:
         stop(f"{' '.join(command[:4])} failed: {done.stderr.strip()}")
     return done.stdout.strip()
@@ -107,7 +109,10 @@ def wrong_password():
 def stored(started):
     """Sessions and wrong passwords of the test account since the start, on both shards. Older wrong passwords do not
     count, because Account Service deletes them after a minute."""
-    query = """
+    # The email goes in the text for psql, because everyone on the machine can read the arguments of a command.
+    email = ENV["CHECK_EMAIL"].replace("\\", "\\\\").replace("'", "''")
+    query = f"""
+        \\set email '{email}'
         SELECT (SELECT count(*) FROM app_session WHERE account_id = a.account_id),
                (SELECT count(*) FROM failed_login WHERE account_id = a.account_id AND failed_at >= :'started')
           FROM provider_account a WHERE lower(a.email) = lower(:'email');
@@ -115,8 +120,7 @@ def stored(started):
     sessions = wrong = 0
     for database in ("account_shard_1", "account_shard_2"):
         rows = run("docker", "compose", "exec", "-T", "postgres", "psql", "-U", ENV["POSTGRES_USER"], "-d", database,
-                   "-v", f"email={ENV['CHECK_EMAIL']}", "-v", f"started={started}", "-v", "ON_ERROR_STOP=1",
-                   "-At", "-F", " ", stdin=query)
+                   "-v", f"started={started}", "-v", "ON_ERROR_STOP=1", "-At", "-F", " ", stdin=query)
         for row in rows.splitlines():
             sessions += int(row.split()[0])
             wrong += int(row.split()[1])
@@ -153,10 +157,26 @@ def main():
     copies = run("docker", "compose", "ps", "-q", "--status", "running", SERVICE).split()
     if len(copies) != 2:
         stop(f"{len(copies)} running copies of {SERVICE}, but this needs 2: docker compose up -d --scale {SERVICE}=2")
+    leaving = False
+
+    def leave(*_):
+        nonlocal leaving
+        if not leaving:  # a second signal must not interrupt the start below
+            leaving = True
+            sys.exit(2)
+
+    # Without this, Python ends at once on the first two and skips the finally. A lost SSH connection sends SIGHUP.
+    for number in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+        signal.signal(number, leave)
     try:
         drill(*copies)
     finally:
-        run("docker", "start", *copies)
+        leaving = True
+        # A terminal sends Ctrl+C to the docker command too. Its own session keeps that away, and ignoring the signals
+        # covers the moment before the command is in that session.
+        for number in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+            signal.signal(number, signal.SIG_IGN)
+        run("docker", "start", *copies, start_new_session=True)
     print()
     if failures:
         print(f"{failures} check(s) failed")
@@ -177,6 +197,8 @@ def drill(first, second):
     after = stored(started)
     check("sessions and wrong passwords are counted", after == (sessions + 2, wrong + 1),
           f"sessions {sessions} -> {after[0]}, wrong passwords {wrong} -> {after[1]}")
+    if failures:
+        stop("nothing was stopped, because the checks before the outage failed.")
 
     print("== One copy is killed ==")
     since = now()
