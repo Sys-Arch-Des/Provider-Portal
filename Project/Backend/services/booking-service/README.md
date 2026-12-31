@@ -34,9 +34,9 @@ Rules:
 - **Consumer group:** `rs.pp.booking.room-events`. The Machine 4 broker lets the `pp` user read only groups that start with `rs.pp.`.
 - **A message that is not a valid envelope is dropped** (logged): it cannot be read, so there is nothing to keep.
 - **Database availability failures and uncategorized SQL errors** trigger unlimited retries. The delay doubles from 1 s to a maximum of 30 s (`booking.room-events.retry.*`). A shard may be read-only during failover or out of disk space. If the error persists, inspect the SQL state and restore writes. Later events on that partition wait until the failed event succeeds.
-- **A shard this copy does not know** (`ShardUnavailableException`) is retried in the same way. It means that the copy still runs with the settings from before the shard was added (see "Add a shard"). Its later events on that partition wait until it is restarted with the new settings. Its other partitions go on, but slower: one thread reads them all, and each new try can take up to 30 s.
+- **A shard this copy does not know** (`ShardUnavailableException`) is retried in the same way. It means that the copy still runs with the settings from before the shard was added (see "Add a shard"). Its later events on that partition wait until it is restarted with the new settings. The other partitions go on: each of the topic's 3 partitions has its own reader (`booking.room-events.readers`). If the topic gets more partitions, raise this number too. Two partitions that share a reader hold each other back.
 - **Anything else** (a constraint, a bug in the code, bad data) will fail the same way next time. The event is **set aside at once** in the directory table `room_event_failure` (topic, partition, offset, key, the whole payload, the error) and the events behind it go on, so a rejected event does not stop the partition. If the directory is down while setting it aside, Kafka delivers the event again.
-- `RoomEventsRedeliveryTest` shows them: an event that fails 12 times (more than Spring's default of 10) is still handled; an event for an unknown shard waits and is applied after a restart; a refused event and a bug each leave one row in `room_event_failure` and the next event is handled.
+- `RoomEventsRedeliveryTest` shows them: an event that fails 12 times (more than Spring's default of 10) is still handled; an event for an unknown shard waits, holds back only its own partition, and is applied after a restart; a refused event and a bug each leave one row in `room_event_failure` and the next event is handled.
 - `source_version` is a `bigint`, like the Room Service's version.
 
 ## May this room be archived? (PP-BOOKING-CHECK, M2-66)
@@ -384,7 +384,7 @@ Branches that already have a shard stay where they are.
 
 1. Stop every Booking copy.
 2. Restore `booking_directory` from the newest backup. The project has no backup job yet, so make one with `pg_dump` before any risky work.
-3. If the backup is older than the last change, first add what is missing from the shards: `branch_shard_map` and `room_locator` from `room_snapshot`, and `booking_locator` from `booking_quote` and `booking`. Without its `room_locator` row, a newer room is answered with `ROOM_NOT_FOUND`. There is no script for this yet.
+3. If the backup is older than the last change, first add what is missing from the shards: `branch_shard_map` and `room_locator` from `room_snapshot`, `booking_locator` from `booking_quote` and `booking`, and `command_dispatch` (state `BOUND`) from `booking_quote` for PP-08 and `order_decision` for PP-04. Without its `room_locator` row, a newer room is answered with `ROOM_NOT_FOUND`. Without its `command_dispatch` row, a decided order is answered with `UNKNOWN` in PP-06b until CP sends PP-04 again. Requests that the directory refused itself have no row on a shard and cannot be added. There is no script for this yet.
 4. Start Booking and check `/actuator/health`.
 
 ## Known limits

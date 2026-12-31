@@ -44,6 +44,8 @@ booking:
   room-events:
     topic: pp.room.events
     group: rs.pp.booking.room-events  # Machine 4 lets the pp user read only groups that start with rs.pp.
+    # One reader for each of the topic's 3 partitions, so an event that waits holds back only its own partition.
+    readers: 3
     retry:  # wait between tries of an event that failed because a database is down
       initial: 1s
       max: 30s
