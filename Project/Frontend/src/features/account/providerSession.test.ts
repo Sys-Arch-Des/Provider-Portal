@@ -34,7 +34,9 @@ describe('provider session', () => {
   it.each([
     ['a 503', new ApiError(503, { code: 'TEMPORARILY_UNAVAILABLE', message: 'Try again shortly.', retryable: true })],
     ['a proxy error page', new ApiError(502, null)],
-    ['a request limit', new ApiError(429, { code: 'TOO_MANY_REQUESTS', message: 'Slow down.', retryable: false })],
+    ['a request limit', new ApiError(429, { code: 'TOO_MANY_REQUESTS', message: 'Wait a moment.', retryable: true })],
+    // The Gateway calls this one not retryable, because it cannot tell whether the service did the work.
+    ['a Gateway time limit', new ApiError(504, { code: 'GATEWAY_TIMEOUT', message: 'Too slow.', retryable: false })],
     ['no response', new TypeError('Failed to fetch')],
   ])('keeps the refresh token after %s, so the next refresh can use it', async (_name, failure) => {
     const { service, session } = setup();
