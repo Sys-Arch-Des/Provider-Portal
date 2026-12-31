@@ -1,8 +1,14 @@
 // UI for "How guests see you". Data from useGuestPreview (headless).
 import { Button } from '../../../components/common/Button';
-import type { GuestPreview } from '../hooks/useGuestPreview';
+import type { GuestPreview, LoadState } from '../hooks/useGuestPreview';
+
+/** Names what is loading or missing: "reviews", "prices", "reviews and prices", or nothing. */
+const partsIn = (state: LoadState, { reviewsState, roomsState }: GuestPreview) =>
+  [reviewsState === state && 'reviews', roomsState === state && 'prices'].filter(Boolean).join(' and ');
 
 export function GuestPreviewCard({ preview }: { preview: GuestPreview }) {
+  const loading = partsIn('loading', preview);
+  const missing = partsIn('error', preview);
   return (
     <article className="pp-card pp-preview" aria-label="Guest preview">
       <div className="pp-preview__photo">
@@ -24,15 +30,15 @@ export function GuestPreviewCard({ preview }: { preview: GuestPreview }) {
             <strong>{preview.priceText}</strong> <span className="pp-muted">per night, from</span>
           </p>
         )}
-        {preview.statsState === 'loading' && (
+        {loading && (
           <p className="pp-muted" aria-busy="true">
-            Loading reviews and prices…
+            Loading {loading}…
           </p>
         )}
-        {preview.statsState === 'error' && (
+        {missing && (
           <div className="pp-card__retry">
             <p className="pp-muted" role="alert">
-              Reviews and prices are unavailable right now.
+              {missing.charAt(0).toUpperCase() + missing.slice(1)} are unavailable right now.
             </p>
             <Button variant="link" onClick={preview.reloadStats}>
               Try again

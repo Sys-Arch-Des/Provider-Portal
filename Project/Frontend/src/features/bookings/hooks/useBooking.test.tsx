@@ -46,6 +46,14 @@ describe('useBooking', () => {
     expect(statusOf(result)).toBe('PENDING');
   });
 
+  it('says "not found" for an address whose id the API refuses (400), where "Try again" could not help', async () => {
+    const { result } = renderBooking(() =>
+      Promise.reject(new HttpError(400, { code: 'VALIDATION_ERROR', message: 'bookingId is not valid', retryable: false })),
+    );
+
+    await waitFor(() => expect(statusOf(result)).toBe('not-found'));
+  });
+
   it('refresh: an empty list and "not found" when the booking is gone, null and no change when it can’t be read', async () => {
     let failure: Error | null = null;
     const { result } = renderBooking((id) => (failure ? Promise.reject(failure) : mock.getBooking(id)));

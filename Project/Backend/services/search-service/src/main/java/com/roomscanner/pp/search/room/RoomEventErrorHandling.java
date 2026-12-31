@@ -20,7 +20,9 @@ class RoomEventErrorHandling {
     /**
      * What happens to a room event that fails: while a database is down, it is tried again until it works. Any other
      * failure (an unknown country, a room that changed country, a refused value, a bug) is set aside in
-     * room_event_failure, so it does not block the events after it.
+     * room_event_failure, so it does not block the events after it. Spring Boot gives this handler to every listener of
+     * the service, so rating events on pp.rating.events (M2-64) and profile events on pp.profile.events (M2-67) are
+     * handled the same way; the row's topic tells them apart.
      */
     @Bean
     DefaultErrorHandler roomEventErrorHandler(SearchDatabases databases,

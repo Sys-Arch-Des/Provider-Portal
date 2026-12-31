@@ -10,8 +10,9 @@ Reviews are not stored: they are read from CP page by page (CP-03).
 
 Schema: `src/main/resources/db/migration` (Flyway). Hibernate only validates it.
 
-The outbox for `pp.rating.events` (rating changes for Search) is added with the shared
-`pp-messaging` library (M2-10), so its table matches the library.
+The outbox for `pp.rating.events` (ratings for Search, M2-64) comes from the shared `pp-messaging` library
+(`pp.messaging.outbox.enabled: true`): its tables `outbox_event` and `inbox_message` are created in the Rating DB by the
+library's own Flyway history (`flyway_schema_history_pp_messaging`).
 
 ## Rating statistics from CP (CP-02, M2-38a)
 
@@ -51,6 +52,44 @@ The APIs use `CachedRatingStats` and `LoggedReviewList` in front of the two clie
 - **D1 and the fake clock.** The cache expiry is tested with a fake clock. pp-messaging's `RequestReplyClient` makes
   its own timer, so D1 (four attempts, same IDs, stop after a definitive reply) is tested with a 200 ms reply timeout
   instead (`RatingStatsD1Test`).
+
+## Ratings for Search (M2-64)
+
+Each time a new CP-02 answer replaces the cached row, the Rating Service writes a `provider.rating.updated` event to
+the outbox in the same transaction, and the relay publishes it on `pp.rating.events` (key `providerId`):
+`{ providerId, overallRating, ratingCount, refreshedAt }`. The Search Service stores it (see its README).
+
+**Every provider with a room is refreshed once an hour** (M2-64 review), so Search has a rating for providers who
+never open their Reviews page:
+
+- `RoomEventListener` reads `room.upserted` on `pp.room.events` from the earliest offset (group
+  `rs.pp.rating.room-events`) and keeps each room's provider in `rated_provider` (V2). A new provider is due at once.
+  A database that is down is retried (1 s doubling to 30 s); another type or a message without `providerId` is dropped.
+- `RatingRefresh` runs every minute (`rating.refresh.tick`). It takes up to 50 due providers (`rating.refresh.batch-size`)
+  and moves their turn one hour on (`rating.refresh.interval`, `RATING_REFRESH_INTERVAL`) in the same statement, with
+  `FOR UPDATE SKIP LOCKED`, so two copies never ask for the same provider. Each one goes through the cache: a new
+  answer is stored and published; a failure publishes nothing, and that provider is asked again after 5 minutes
+  (`rating.refresh.retry-after`), so a provider who was due while CP was stopped gets its rating soon after CP is back.
+- So CP gets one CP-02 request per provider per hour while it answers, plus the page loads after the 10-minute cache.
+  A provider without an answer is asked again every 5 minutes, up to 12 times an hour, and while CP is silent each try
+  sends up to four messages (first send plus three resends, D1).
+
+- **Same figures as CP:** `overallRating` and `ratingCount` are CP's overall average and count. With no reviews the
+  rating is `null` and the count `0`, never 0 stars.
+- **`refreshedAt` is when PP asked CP,** the same stamp as `fetched_at`. A slow older reply does not replace the row,
+  so it is not published either.
+- **Only new answers are published.** A cached answer, a refusal or no reply publishes nothing, so Search keeps the
+  last known rating.
+- **A database that cannot be written** costs the cache row and the event together; the next page load asks CP again.
+- **Machine 4:** `pp.rating.events` is internal to PP and not provisioned yet (requested from Team 14, PP contract §2):
+  compacted by `providerId`, so a new Search group still reads every provider's newest rating. A Search database
+  emptied under an existing group is not read again from the topic; the hourly refresh fills it in about an hour, once
+  CP answers. Until it exists the relay keeps the events and retries; nothing is lost. Reading `pp.room.events` uses
+  the grant `pp` already has; the group is covered by the `rs.pp.` group grant.
+- Tests: `RatingCacheTest` (the events in `outbox_event`, the relay is held for an hour), `RatingRefreshTest` (the
+  hourly refresh with a fake clock), `RatingStatsKafkaTest` (real Kafka: the relay publishes, a room event adds its
+  provider) and `RoomEventErrorHandlingTest` (a room event is retried while the Rating DB is down, anything else
+  skipped).
 
 ## Review list from CP (CP-03, M2-38b)
 
@@ -136,8 +175,8 @@ Deployment facts for the Azure machines (#104, M2-26):
 | Machine | `pp-m2` |
 | Image | `Dockerfile` in this folder, built from `Project/Backend`: `docker build -f services/rating-service/Dockerfile -t provider-portal/rating-service Project/Backend` |
 | Port and health check | `8087`, `GET /actuator/health` (the image's `HEALTHCHECK` waits for `"status":"UP"`) |
-| Database | `rating` on the shared PostgreSQL, created by `Project/Infra/postgres/init-databases.sql`; tables `rating_request` and `provider_rating_cache` created by Flyway (V1) |
-| Kafka | `KAFKA_BOOTSTRAP_SERVERS`; sends on `rs.cp.rating.request`, reads `rs.cp.rating.response` (group `rs.pp.rating.replies.<INSTANCE>`, `INSTANCE` is `1` in Compose) |
+| Database | `rating` on the shared PostgreSQL, created by `Project/Infra/postgres/init-databases.sql`; tables `rating_request` and `provider_rating_cache` (V1) and `rated_provider` (V2) created by Flyway; `outbox_event` and `inbox_message` by pp-messaging |
+| Kafka | `KAFKA_BOOTSTRAP_SERVERS`; sends on `rs.cp.rating.request` and `pp.rating.events` (outbox), reads `pp.room.events` (group `rs.pp.rating.room-events`) and `rs.cp.rating.response` (group `rs.pp.rating.replies.<random>`, one per running copy; never set the same `INSTANCE` on two copies, #300) |
 | Memory | About 412 MiB idle (`docker stats`, no limit); suggested `mem_limit: 768m` |
 | Depends on | PostgreSQL and Kafka healthy; Eureka (Machine 4) to register |
 

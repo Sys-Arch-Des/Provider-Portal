@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
@@ -76,6 +76,54 @@ describe('Guest view search', () => {
     await waitFor(async () => expect(await names()).toEqual(['Han River Homestay']));
   });
 
+  it('filters with the values in the form, also when Search was not pressed after a change', async () => {
+    const service = createMockSearchService(0);
+    const search = vi.spyOn(service, 'searchProviders');
+    const router = renderPage(STAY, service);
+    await results();
+
+    await userEvent.click(screen.getByRole('button', { name: /^Guests/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Fewer adults' }));
+    expect(search).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Homestay' }));
+
+    await waitFor(() => expect(search).toHaveBeenCalledTimes(2));
+    expect(search.mock.calls[1][0]).toMatchObject({ city: 'da-nang', adults: 2, children: 1, rooms: 2, categories: ['HOMESTAY'] });
+    expect(new URLSearchParams(router.state.location.search).get('adults')).toBe('2');
+
+    await act(() => router.navigate(-1));
+    expect(screen.getByRole('button', { name: /^Guests/ }).textContent).toContain('4 guests');
+  });
+
+  it('filters the last search while a value in the form is wrong, and keeps the error', async () => {
+    const service = createMockSearchService(0);
+    const search = vi.spyOn(service, 'searchProviders');
+    renderPage(STAY, service);
+    await results();
+
+    await userEvent.click(screen.getByRole('button', { name: /^Dates/ }));
+    fireEvent.change(screen.getByLabelText('Check-out'), { target: { value: '2027-01-10' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Homestay' }));
+
+    await waitFor(() => expect(search).toHaveBeenCalledTimes(2));
+    expect(search.mock.calls[1][0]).toMatchObject({ checkIn: '2027-01-18', checkOut: '2027-01-21', categories: ['HOMESTAY'] });
+    expect(screen.getByText('Check-out must be after check-in.')).toBeTruthy();
+  });
+
+  it('does not search when a filter is chosen before the first search', async () => {
+    const service = createMockSearchService(0);
+    const search = vi.spyOn(service, 'searchProviders');
+    renderPage('', service);
+
+    await userEvent.selectOptions(await screen.findByLabelText('Where'), 'da-nang');
+    await userEvent.click(screen.getByRole('button', { name: 'Homestay' }));
+    expect(search).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await results();
+    expect(search.mock.calls[0][0]).toMatchObject({ city: 'da-nang', categories: ['HOMESTAY'] });
+  });
+
   it('adds pages without duplicates, moves focus to the first new one and ends', async () => {
     const mock = createMockSearchService(0);
     // The last row of a page comes again on the next one, as when a rating changes between two requests.
@@ -128,6 +176,17 @@ describe('Guest view search', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(await results()).toHaveLength(10);
     expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('clears the filters with the values in the form', async () => {
+    const router = renderPage(`${STAY}&category=MOTEL_HOSTEL&amenity=KITCHEN`);
+    await screen.findByRole('heading', { name: 'No places match these dates' });
+
+    await userEvent.type(screen.getByLabelText('Name or keyword'), 'lotus');
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+    await waitFor(async () => expect(await names()).toEqual(['Lotus Riverside Hotel']));
+    expect(new URLSearchParams(router.state.location.search).get('q')).toBe('lotus');
   });
 
   it('never shows a failed search as an empty one, and tries again', async () => {
@@ -222,7 +281,7 @@ describe('Guest view search', () => {
   });
 
   it('loads the next page by scrolling, and keeps focus when the button goes away with the last page', async () => {
-    let reachEnd: () => void = () => undefined;
+    let reachEnd: (() => void) | undefined;
     vi.stubGlobal(
       'IntersectionObserver',
       class {
@@ -230,19 +289,26 @@ describe('Guest view search', () => {
           reachEnd = () => report([{ isIntersecting: true }]);
         }
         observe() {}
-        disconnect() {}
+        disconnect() {
+          reachEnd = undefined;
+        }
       },
     );
+    // The page starts watching its end a moment after the rows appear. A scroll before that would be lost.
+    const scrollToEnd = async () => {
+      await waitFor(() => expect(reachEnd).toBeDefined());
+      act(() => reachEnd?.());
+    };
     try {
       renderPage(STAY);
       expect(await results()).toHaveLength(10);
 
-      act(() => reachEnd());
+      await scrollToEnd();
       await waitFor(async () => expect(await results()).toHaveLength(20));
       expect(document.activeElement).toBe(document.body);
 
       screen.getByRole('button', { name: 'Show more' }).focus();
-      act(() => reachEnd());
+      await scrollToEnd();
       await waitFor(async () => expect(await results()).toHaveLength(23));
       expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
       expect(document.activeElement).toBe((await results())[20]);

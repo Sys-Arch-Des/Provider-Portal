@@ -22,6 +22,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.roomscanner.pp.booking.BookingDatabasesTestSupport;
 import com.roomscanner.pp.booking.order.OrderDirectory.Bound;
 import com.roomscanner.pp.booking.quote.HoldExpiry;
+import com.roomscanner.pp.booking.room.RoomSnapshotProjector;
+import com.roomscanner.pp.booking.room.RoomUpserted;
 import com.roomscanner.pp.booking.shard.ShardRouter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -389,6 +391,24 @@ class OrderServiceTest extends BookingDatabasesTestSupport {
         shard.update("UPDATE room_snapshot SET status = 'ARCHIVED', bookable = false, quantity = 0, price_amount = 99999");
         assertThat(send(order()).at("/data/orderDecision").asText()).isEqualTo("ACCEPTED");
         assertThat(shard.queryForObject("SELECT total_amount FROM booking", Long.class)).isEqualTo(12000);
+    }
+
+    /** M2-65: the provider edits the room while one stay is booked and another is quoted. */
+    @Test
+    void aLowerQuantityAndANewPriceLeaveExistingBookingsAndQuotesAlone() {
+        send(order());
+        addQuote(UUID.randomUUID(), "qr-002", "c-10");
+        var before = List.of("booking", "booking_quote", "quote_hold_night", "room_inventory_day").stream()
+                .map(table -> shard.queryForList("SELECT * FROM " + table + " ORDER BY 1, 2")).toList();
+
+        new RoomSnapshotProjector(DATABASES_UNDER_TEST, new ShardRouter(DATABASES_UNDER_TEST))
+                .apply(new RoomUpserted(room, provider, branch, "Renamed", "ACTIVE", true, null, null, 1, 2,
+                        new RoomUpserted.Money(99999L, "USD"), "Asia/Ho_Chi_Minh", 2L));
+
+        assertThat(shard.queryForMap("SELECT name, quantity, price_amount FROM room_snapshot"))
+                .containsEntry("name", "Renamed").containsEntry("quantity", 1).containsEntry("price_amount", 99999L);
+        assertThat(List.of("booking", "booking_quote", "quote_hold_night", "room_inventory_day").stream()
+                .map(table -> shard.queryForList("SELECT * FROM " + table + " ORDER BY 1, 2")).toList()).isEqualTo(before);
     }
 
     @Test

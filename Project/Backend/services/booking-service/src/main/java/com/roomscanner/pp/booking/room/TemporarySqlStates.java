@@ -2,14 +2,24 @@ package com.roomscanner.pp.booking.room;
 
 import java.sql.SQLException;
 
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.TransientDataAccessResourceException;
+import org.springframework.jdbc.UncategorizedSQLException;
+
 /**
  * SQL states that mean the database is temporarily unable to accept the write, so the same event is worth trying
  * again. Spring leaves some of them uncategorized (for example 25006, a read-only shard during failover).
  * Any other state (a bad statement, a missing column, a refused value) is deterministic and is not retried.
  */
-final class TemporarySqlStates {
+public final class TemporarySqlStates {
 
     private TemporarySqlStates() {}
+
+    /** What a listener throws, so {@link RoomEventErrorHandling} tries again only if the database may recover. */
+    public static DataAccessException retryable(UncategorizedSQLException failure) {
+        return isTemporary(failure.getSQLException())
+                ? new TransientDataAccessResourceException("The database is temporarily unavailable", failure) : failure;
+    }
 
     static boolean isTemporary(SQLException failure) {
         String state = failure == null ? null : failure.getSQLState();

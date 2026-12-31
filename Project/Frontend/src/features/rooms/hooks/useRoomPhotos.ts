@@ -25,6 +25,7 @@ export function photoErrorMessage(error: unknown): string {
   if (error instanceof HttpError) {
     if (error.status === 400) return 'This file could not be used as a photo. Use a JPEG, PNG or WebP image.';
     if (error.status === 413) return 'The photo must be 10 MB or smaller.';
+    if (error.code === 'VERSION_CONFLICT') return 'The room was being changed at the same moment. Try the photo again.';
     if (error.status === 409) return `A room can have at most ${MAX_PHOTOS} photos.`;
     if (error.status === 403 || error.status === 404) return 'This room is no longer yours or no longer exists.';
     if (error.status === 503) return 'Photos can’t be saved right now. Try again in a moment.';

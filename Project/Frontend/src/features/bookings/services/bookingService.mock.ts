@@ -111,11 +111,11 @@ export function createMockBookingService(latencyMs = 300, now: () => Date = () =
   const changes = new Map<string, Partial<BookingDetail>>();
   const bookings = () => bookingsAt(now()).map((b) => ({ ...b, ...changes.get(b.bookingId) }));
 
-  async function change(bookingId: string, from: BookingStatus[], to: BookingStatus, details: Partial<BookingDetail>): Promise<BookingChange> {
+  async function change(bookingId: string, from: BookingStatus, to: BookingStatus, details: Partial<BookingDetail>): Promise<BookingChange> {
     await sleep(latencyMs);
     const booking = bookings().find((b) => b.bookingId === bookingId);
     if (!booking) throw refusal(404, 'BOOKING_NOT_FOUND');
-    if (!from.includes(booking.bookingStatus)) throw refusal(409, to === 'APPROVED' ? 'BOOKING_NOT_PENDING' : 'BOOKING_NOT_CANCELLABLE');
+    if (booking.bookingStatus !== from) throw refusal(409, to === 'APPROVED' ? 'BOOKING_NOT_PENDING' : 'BOOKING_CHANGED');
     const result = { bookingId, bookingStatus: to, reservationVersion: booking.reservationVersion + 1 };
     changes.set(bookingId, { ...changes.get(bookingId), ...details, ...result });
     return result;
@@ -140,8 +140,8 @@ export function createMockBookingService(latencyMs = 300, now: () => Date = () =
       if (!booking) throw refusal(404, 'BOOKING_NOT_FOUND');
       return booking;
     },
-    approve: (bookingId) => change(bookingId, ['PENDING'], 'APPROVED', { approvedAt: now().toISOString() }),
-    cancel: (bookingId, message) => change(bookingId, ['PENDING', 'APPROVED'], 'CANCELLED_BY_PROVIDER', cancellation(now(), message)),
+    approve: (bookingId) => change(bookingId, 'PENDING', 'APPROVED', { approvedAt: now().toISOString() }),
+    cancel: (bookingId, reason, expectedStatus) => change(bookingId, expectedStatus, 'CANCELLED_BY_PROVIDER', cancellation(now(), reason)),
     archive: (bookingId) => setArchived(bookingId, now().toISOString()),
     unarchive: (bookingId) => setArchived(bookingId, null),
   };

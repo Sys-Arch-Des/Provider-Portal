@@ -46,4 +46,9 @@ public class SearchService {
         // An archived room still has its route, but no listing.
         return repository.findRoom(roomId, stay).orElseThrow(() -> new UnknownRoomException(roomId));
     }
+
+    /** The same room with its property's name and rating, for the Guest view. */
+    public GuestRoom findGuestRoom(UUID roomId, Stay stay) {
+        return repository.findGuestRoom(roomId, stay).orElseThrow(() -> new UnknownRoomException(roomId));
+    }
 }

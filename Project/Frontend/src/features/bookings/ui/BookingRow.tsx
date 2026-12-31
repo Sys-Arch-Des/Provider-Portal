@@ -6,6 +6,7 @@ import { Status } from '../../../components/common/Status';
 import { formatMoney } from '../../../utils/money';
 import type { BookingListItem, BookingTab } from '../types';
 import { checkInDay, guestName, moneyNote, roomText, stayText, timeAgo } from './bookingText';
+import { propertyName } from '../bookingList';
 
 export interface RowActions {
   /** An action on this booking is running, so its buttons do nothing. */
@@ -76,7 +77,7 @@ export function BookingRow({ booking, tab, now, ...actions }: { booking: Booking
         <span className="bk-row__room">{roomText(booking)}</span>
       </div>
       <span className="bk-row__property">
-        {booking.branchAddress}
+        {propertyName(booking)}
         {/* Phones show the time here, as in Figma, instead of a status column. */}
         {tab === 'new' && <span className="bk-row__ago"> · {timeAgo(booking.receivedAt, now, booking.propertyTimeZone)}</span>}
         {tab === 'archived' && <span className="bk-row__ago"> · archived {archivedWhen(booking, now)}</span>}

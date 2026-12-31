@@ -29,6 +29,9 @@ spring:
     password: ${RATING_DB_PASSWORD:}
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    listener:
+      # Keep trying a topic this service may not read yet (Machine 4 grant missing), instead of stopping for good.
+      auth-exception-retry-interval: 10s
   mvc:
     async:
       # A CP-02 call takes at most four 5 s attempts (D1); the API then answers 503 TEMPORARILY_UNAVAILABLE.
@@ -39,8 +42,20 @@ spring:
 pp:
   messaging:
     reply-topics: rs.cp.rating.response
+    # M2-64: each new CP answer is published on pp.rating.events for Search, through the outbox in the Rating DB.
+    outbox:
+      enabled: true
 
 rating:
+  room-events:
+    # M2-64 review: each room's provider, so the refresh knows every provider with a room.
+    topic: pp.room.events
+    group: rs.pp.rating.room-events  # Machine 4 lets the pp user read only groups that start with rs.pp.
+  refresh:
+    # Each provider's statistics are asked from CP this often and published for Search.
+    interval: ${RATING_REFRESH_INTERVAL:PT1H}
+    batch-size: 50  # providers asked per tick (one tick a minute)
+    retry-after: PT5M  # a provider CP did not answer is asked again this soon
   cache:
     # How long CP's statistics are kept before PP asks CP again (M2-38c).
     ttl: ${RATING_CACHE_TTL:10m}

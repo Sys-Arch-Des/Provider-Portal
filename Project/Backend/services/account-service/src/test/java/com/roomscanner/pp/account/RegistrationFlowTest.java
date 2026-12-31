@@ -8,6 +8,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.util.HashMap;
 import java.util.Map;
@@ -17,15 +18,19 @@ import java.util.concurrent.TimeUnit;
 
 import javax.sql.DataSource;
 
+import jakarta.mail.MessagingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -34,6 +39,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -50,6 +56,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
         "account.registration.key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 })
 @Testcontainers
+@ExtendWith(OutputCaptureExtension.class)
 class RegistrationFlowTest {
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine")
@@ -58,6 +65,7 @@ class RegistrationFlowTest {
     @Autowired TestRestTemplate rest;
     @Autowired RegistrationService registration;
     @Autowired RegistrationSecrets secrets;
+    @Autowired ProviderProfileEvents profileEvents;
     @Autowired CredentialLookup credentials;
     @Autowired ObjectMapper json;
     @Autowired @Qualifier("directoryDataSource") DataSource directory;
@@ -263,6 +271,21 @@ class RegistrationFlowTest {
     }
 
     @Test
+    void theLogTellsARefusedMailPasswordFromAnUnreachableServer(CapturedOutput output) {
+        var noAnswer = new MessagingException("mail-log@example.test", new SocketTimeoutException("Read timed out"));
+        doThrow(new MailAuthenticationException("535 refused for mail-log@example.test"))
+                .doThrow(new MailSendException(Map.of(new SimpleMailMessage(), noAnswer)))
+                .when(mail).send(any(SimpleMailMessage.class));
+        UUID key = UUID.randomUUID();
+        var details = form("VN", "mail-log@example.test", "+84901000120");
+        assertThat(register(key, details).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(output).contains("was not sent: MailAuthenticationException\n");
+        assertThat(register(key, details).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(output).contains("was not sent: MailSendException, SocketTimeoutException")
+                .doesNotContain("mail-log@example.test");
+    }
+
+    @Test
     void recoversReservedPlacementAfterAShardWriteFails() {
         UUID key = UUID.randomUUID();
         var form = form("US", "shard-recovery@example.test", "+12025550107");
@@ -321,7 +344,8 @@ class RegistrationFlowTest {
         var retry = register(key, form);
         assertThat(retry.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(retry.getBody().at("/error/code").asText()).isEqualTo("REGISTRATION_ATTEMPT_EXPIRED");
-        var delayed = new AccountShard(shard2, secrets, mail, URI.create("http://localhost"), "demo@example.test");
+        var delayed = new AccountShard(shard2, secrets, mail, URI.create("http://localhost"), "demo@example.test",
+                profileEvents);
         assertThatThrownBy(() -> delayed.create(reservation.attemptId(), reservation.accountId(),
                 RegistrationForm.parse(json.valueToTree(form)))).isInstanceOfSatisfying(RegistrationFailure.class,
                         failure -> assertThat(failure.code).isEqualTo("REGISTRATION_ATTEMPT_EXPIRED"));

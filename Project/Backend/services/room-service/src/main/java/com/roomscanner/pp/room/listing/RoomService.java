@@ -11,13 +11,14 @@ import com.roomscanner.pp.room.shard.Shards;
 import com.roomscanner.pp.room.web.RoomServiceException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-/** Creates, lists and shows the rooms of a provider's branches (PP-ROOM-S02, S03, S06). */
+/** Creates, updates, lists and shows the rooms of a provider's branches (PP-ROOM-S02, S03, S06). */
 @Service
 public class RoomService {
 
@@ -42,10 +43,7 @@ public class RoomService {
 
     public RoomView create(UUID providerId, UUID branchId, RoomRequest request) {
         Route route = branches.requireOwned(providerId, branchId);
-        if (request.availableFrom() != null && request.availableUntil() != null
-                && request.availableUntil().isBefore(request.availableFrom())) {
-            throw RoomServiceException.invalid("availableUntil must not be before availableFrom");
-        }
+        requireDatesInOrder(request);
         UUID roomId = UUID.randomUUID();
         directory.addRoom(roomId, branchId, route.countryCode());
         return shards.write(route.countryCode(), () -> {
@@ -55,6 +53,37 @@ public class RoomService {
                     Instant.now().truncatedTo(ChronoUnit.MICROS));
             rooms.saveAndFlush(room);
             outbox.roomUpserted(room, branch, city);
+            return RoomView.from(room);
+        });
+    }
+
+    /**
+     * Replaces the room's details if {@code expectedVersion} is still current, and publishes the next version in the
+     * same transaction. Two updates at the same moment can both pass the check; the entity's version then lets only
+     * one of them commit, and the other gets the same {@code VERSION_CONFLICT} from {@code ApiExceptionHandler}.
+     */
+    public RoomView update(UUID providerId, UUID roomId, long expectedVersion, RoomRequest request) {
+        Route route = requireOwned(providerId, roomId);
+        if (request.bookable() == null) {
+            throw RoomServiceException.invalid("bookable", "must not be null");
+        }
+        if (request.amenities() == null) {
+            throw RoomServiceException.invalid("amenities", "must not be null");
+        }
+        requireDatesInOrder(request);
+        return shards.write(route.countryCode(), () -> {
+            Room room = rooms.findById(roomId).orElseThrow(RoomService::notFound);
+            if (room.getVersion() != expectedVersion) {
+                throw RoomServiceException.versionConflict();
+            }
+            // An amenity the room already has may stay after it is retired from the list.
+            Set<String> added = new HashSet<>(request.amenities());
+            room.getAmenities().forEach(added::remove);
+            knownAmenities(added);
+            room.update(request, Instant.now().truncatedTo(ChronoUnit.MICROS));
+            rooms.saveAndFlush(room);
+            Branch branch = branches.load(room.getBranchId());
+            outbox.roomUpserted(room, branch, cities.require(branch.getCityCode()));
             return RoomView.from(room);
         });
     }
@@ -81,6 +110,13 @@ public class RoomService {
         return route;
     }
 
+    private static void requireDatesInOrder(RoomRequest request) {
+        if (request.availableFrom() != null && request.availableUntil() != null
+                && request.availableUntil().isBefore(request.availableFrom())) {
+            throw RoomServiceException.invalid("availableUntil", "must not be before availableFrom");
+        }
+    }
+
     private Set<String> knownAmenities(Set<String> requested) {
         if (requested == null || requested.isEmpty()) {
             return Set.of();
@@ -88,7 +124,7 @@ public class RoomService {
         Set<String> unknown = new TreeSet<>(requested);
         amenities.findByActiveTrueAndCodeIn(requested).forEach(amenity -> unknown.remove(amenity.getCode()));
         if (!unknown.isEmpty()) {
-            throw RoomServiceException.invalid("amenities has unknown codes: " + String.join(", ", unknown));
+            throw RoomServiceException.invalid("amenities", "has unknown codes: " + String.join(", ", unknown));
         }
         return requested;
     }

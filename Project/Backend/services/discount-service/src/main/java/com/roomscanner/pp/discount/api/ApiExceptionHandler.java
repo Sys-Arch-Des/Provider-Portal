@@ -1,12 +1,14 @@
 package com.roomscanner.pp.discount.api;
 
 import com.roomscanner.pp.discount.domain.PackageStateException;
+import com.roomscanner.pp.discount.room.DatabaseOutage;
 import com.roomscanner.pp.discount.service.DiscountException;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
@@ -25,6 +27,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 public class ApiExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
+    /** Seconds the caller should wait before trying again when the database does not answer, as in Booking. */
+    static final String RETRY_AFTER_SECONDS = "5";
 
     @ExceptionHandler(DiscountException.class)
     ResponseEntity<ErrorResponse> business(DiscountException e) {
@@ -64,8 +68,8 @@ public class ApiExceptionHandler {
     }
 
     /**
-     * PostgreSQL refused a row lock (for example it broke a deadlock). No lock timeout is set, so a request normally
-     * waits for the other one to finish; this is the rare case where it can't. The caller can try again.
+     * PostgreSQL refused a row lock (for example it broke a deadlock). The caller can try again. A request waiting for
+     * a lock held by another one stops after the 2 s socketTimeout and gets the 503 of a database outage instead (#313).
      */
     @ExceptionHandler(PessimisticLockingFailureException.class)
     ResponseEntity<ErrorResponse> busy(PessimisticLockingFailureException e) {
@@ -80,9 +84,21 @@ public class ApiExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(ErrorResponse.of("CONFLICT", "The change conflicts with existing data"));
     }
 
-    /** Spring's own errors (404 unknown path, 405 wrong method, ...) and anything unexpected (500). */
+    /**
+     * Spring's own errors (404 unknown path, 405 wrong method, ...), a database that does not answer (503, #313) and
+     * anything unexpected (500). The outage is checked here because Spring wraps it in many types
+     * ({@code CannotCreateTransactionException}, {@code JpaSystemException}, ...); {@link DatabaseOutage} reads the whole
+     * cause chain.
+     */
     @ExceptionHandler(Exception.class)
     ResponseEntity<ErrorResponse> fallback(Exception e) {
+        if (DatabaseOutage.isOutage(e)) {
+            // The class only: the message can hold the database's address.
+            log.warn("The database did not answer: {}", e.getClass().getSimpleName());
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS)
+                    .body(ErrorResponse.of("TEMPORARILY_UNAVAILABLE", "The discounts are not available right now; try again", true));
+        }
         if (e instanceof org.springframework.web.ErrorResponse spring) {
             HttpStatusCode status = spring.getStatusCode();
             HttpStatus known = HttpStatus.resolve(status.value());

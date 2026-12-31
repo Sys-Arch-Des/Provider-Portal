@@ -58,7 +58,8 @@ public class ShardRouter {
         return shardForBranch(branchId).orElseGet(() -> assignNewBranch(branchId));
     }
 
-    private Optional<ShardId> shardForBranch(UUID branchId) {
+    /** Empty while no room event of the branch has arrived. */
+    public Optional<ShardId> shardForBranch(UUID branchId) {
         return findShard("SELECT shard_id FROM branch_shard_map WHERE branch_id = ?", branchId);
     }
 

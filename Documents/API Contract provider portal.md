@@ -92,6 +92,12 @@ Same IDs, topics and types as CP v0.5 §3. The "PP service" column shows which P
 
 **PP-internal request/reply.** Not used by CP; listed here so Booking and Discount use the same names. `PP-DISCOUNT-QUOTE`, Booking → Discount: `pp.discount.request` · `discount.quote.request` → `pp.discount.response` · `discount.quote.response`, key `roomId`, consumer group `rs.pp.discount`. Both topics were provisioned on Machine 4 on 16 Dec (one partition, one replica each); `pp` has Read and Write on both and CP is denied. The `rs.pp.discount` group is covered by the `rs.pp.` group grant. Team 14 maintains the provisioning script in `Customer-Portal/deploy/machine4` (D2). Request `{ roomId, providerId }`; reply `{ roomId, providerId, discountPackageId, discountPercent }`, with `null` and `0` when the room has no active package of that provider. Booking uses it in §4.3 step 3.
 
+`PP-BOOKING-CHECK`, Room → Booking, asked before a room is archived: `pp.booking.check.request` · `booking.check.request` → `pp.booking.check.response` · `booking.check.response`, key `roomId`, consumer group `rs.pp.booking`. Request `{ roomId, sourceVersion }`; reply `{ roomId, sourceVersion, closed, activeBookings, activeHolds }`. `closed: true` means the room has no active booking or hold, and Booking takes no new quote for it. When Booking cannot check the room, for example because it has another version of it or a database is down, it replies with the error `TEMPORARILY_UNAVAILABLE`, and the room is not archived. Neither topic is provisioned on Machine 4 yet.
+
+**PP-internal events.** Not used by CP. `pp.rating.events` · `provider.rating.updated`, Rating → Search (M2-64), key `providerId`, consumer group `rs.pp.search.rating-events`. Payload `{ providerId, overallRating: number|null, ratingCount, refreshedAt }`: the provider's overall average and count from CP-02, and when PP asked CP. `overallRating` is `null` when `ratingCount` is 0, never 0. The Rating Service asks CP-02 for every provider with a room once an hour (it learns the providers from `pp.room.events`, group `rs.pp.rating.room-events`) and publishes through its outbox each time a new answer replaces the cached one; a refusal or no reply publishes nothing, so Search keeps the last known rating. Search writes it to `search_provider_rating` in every country shard and keeps only the newest `refreshedAt`, so a repeated or older event changes nothing. Not on Machine 4 yet: requested from Team 14 (D2) with one partition and one replica, `cleanup.policy=compact` keyed by `providerId` (so a new Search group still reads every provider's newest rating, as for `pp.room.events`; an emptied Search database is filled again by the hourly refresh), Read and Write for `pp`, CP denied; the groups are covered by the `rs.pp.` group grant.
+
+`pp.profile.events` · `provider.profile.updated`, Account → Search (M2-67), key `providerId`, consumer group `rs.pp.search.profile-events`. Payload `{ providerId, name, category: string|null, logoUrl: string|null, version }`: what customers see of a provider, never an email, phone number, address or password. `name` is the provider's `displayName`, or its `companyName` without one. `category` is `null` until the provider chooses one. `logoUrl` is a full address on the PP Gateway that needs no sign-in, so CP can load it as it is. `version` rises by one with every event of a provider, also after a change of country. The Account Service publishes through its outbox when an account is activated, when its name, category or logo is saved, and after a change of country; accounts that were active before M2-67 are published once by a scheduled job. Search writes the profile to `search_provider_profile` in every country shard and copies it to the provider's listings. It keeps only the highest `version`, so a repeated or older event changes nothing, and room and profile events can arrive in either order. Not on Machine 4 yet: it needs one partition and one replica, `cleanup.policy=compact` keyed by `providerId`, Read and Write for `pp`, CP denied (D2).
+
 **Removed from PP v0.2.** `event.favorite.request` with `notifyFrom`, and PP-07b `event.suggestions.published`: CP now owns the schedule and asks PP when a favourite is due (PP-07a).
 
 ## 3. Search (PP-01, PP-02, PP-03)
@@ -132,7 +138,7 @@ Covers `PP-BOOK-S01`, `S02`, `U01`, `PP-MONEY-S01`, `M01–M03`, `U01`, `PP-DISC
 
 ### 4.2 How PP routes and protects each command
 
-- **Shard routing (BE-M07).** Booking data is sharded by `branch_id`. PP-08 finds the shard from `roomId` (`room_locator` → `branch_shard_map`). PP-04 and PP-10 find it from `quoteId` (`booking_locator`). PP-05 finds it from `bookingId`. PP-06a reads `customer_booking_index`; PP-06b reads the command claim or `order_locator`. CP never sees a shard.
+- **Shard routing (BE-M07).** Booking data is sharded by `branch_id`. PP-08 finds the shard from `roomId` (`room_locator` → `branch_shard_map`). PP-04 and PP-10 find it from `quoteId` (`booking_locator`). PP-05 finds it from `bookingId`. PP-06a asks every shard for the customer's next page and merges them; PP-06b reads the command claim. CP never sees a shard.
 - **Command claim.** Before any shard write, the Booking Directory claims each PP-08 and PP-04 once in `command_dispatch` by `(platformId, command type, quoteRequestId or orderId)`, together with the verified customer and the canonical request hash.
   - An identical resend gets the bound shard or the stored rejection.
   - A changed hash gets `IDEMPOTENCY_CONFLICT` before any branch is touched.
@@ -282,7 +288,7 @@ Reply data: `bookingId`, `reservationVersion`, `bookingStatus`, `payment` (mirro
 
 ### 4.8 PP-06a and PP-06b
 
-- **PP-06a** `booking.list.request`: `platformId`, `customerId`, `statuses?: ReservationStatus[]`, `PageInput` → `items: BookingSummary[]`, `nextCursor`. Only that customer's bookings, across all branches, ordered by `checkIn` descending, then `bookingId`, so pages never repeat or skip. PP reads `customer_booking_index`, which each shard's outbox keeps current. An unknown customer gets an empty list. Never used to recover an order decision.
+- **PP-06a** `booking.list.request`: `platformId`, `customerId`, `statuses?: ReservationStatus[]`, `PageInput` → `items: BookingSummary[]`, `nextCursor`. Only that customer's bookings, across all branches, ordered by `checkIn` descending, then `bookingId`, so pages never repeat or skip. PP asks every shard and merges the answers, so each status is the current one. With a `statuses` filter, a booking whose status changes between two pages can enter or leave the list. An unknown customer gets an empty list. Never used to recover an order decision.
 - **PP-06b** `booking.lookup.request`: `platformId`, `customerId`, `orderId` → `orderId`, `orderDecision`, `bookingId|null`, `booking: BookingSummary|null`, `error: Error|null`.
 
 | `orderDecision` | `booking` | `error` | Meaning for CP |
@@ -387,9 +393,9 @@ Each PP service owns its databases (BE-U03). The final model is `Documents/diagr
 |---|---|---|
 | Search (2.5) | Search DB × N, one shard per country | `search_listing`, `search_availability`, `search_provider_rating` |
 | Booking (2.6) | Booking DB × N, sharded by `branch_id`, hot standby per shard | `booking_quote`, `quote_hold_night`, `room_inventory_day`, `room_snapshot`, `order_decision`, `booking`, `payment` (mirror of CP's), `payment_operation` (PP-09 requests), `booking_status_history`, `cancellation_command`, `outbox_event` |
-| Booking (2.6) | Booking Directory DB, not sharded, hot standby | `command_dispatch`, `room_locator`, `branch_shard_map`, `booking_locator`, `order_locator`, `customer_booking_index` |
+| Booking (2.6) | Booking Directory DB, not sharded, hot standby | `command_dispatch`, `room_locator`, `branch_shard_map`, `booking_locator`, `order_locator` (not used), `customer_booking_index` (not used) |
 | Rating (2.7) | Rating DB | `rating_request`, `provider_rating_cache` |
-| Discount (2.8) | Discount DB | `discount_package`, `room_policy` |
+| Discount (2.8) | Discount DB | `discount_package`, `room_policy`, `room_owner` (local copy of each room's owner and whether it is archived, from `room.upserted`; #106, #201) |
 | Event (2.10) | Event DB | `event_request`, `event_message` |
 
 Rules:
@@ -413,7 +419,7 @@ IDs follow CP v0.5 §12.
 | ID | Topic | PP position |
 |---|---|---|
 | D1 | Retries and idempotency retention | Agree: first send + 3 resends, 5 s each; a timed-out write is `UNKNOWN`. Keep order decisions and command claims for the agreed reconciliation period. |
-| D2 | Broker identities, ACLs, topics | Agree. PP provisions `rs.pp.*` topics; CP provisions `rs.cp.*`. PP's internal `pp.discount.request` / `pp.discount.response` (§2) were provisioned on Machine 4 on 16 Dec; `pp` has Read and Write, CP is denied, and the `rs.pp.` group grant covers `rs.pp.discount`. The provisioning script is maintained by Team 14 in `Customer-Portal/deploy/machine4`. |
+| D2 | Broker identities, ACLs, topics | Agree. PP provisions `rs.pp.*` topics; CP provisions `rs.cp.*`. PP's internal `pp.discount.request` / `pp.discount.response` (§2) were provisioned on Machine 4 on 16 Dec; `pp` has Read and Write, CP is denied, and the `rs.pp.` group grant covers `rs.pp.discount`. The provisioning script is maintained by Team 14 in `Customer-Portal/deploy/machine4`. `pp.booking.check.request` / `pp.booking.check.response` (§2) still need the same setup. `pp.rating.events` (§2, M2-64) is requested in Sys-Arch-Des/Customer-Portal#161. `pp.profile.events` (§2, M2-67) needs the same setup. |
 | D3 / D5 (search) | Search matching | Open. PP proposal in §3.1; agree fixtures first. |
 | D4 | Gateways and currency | CP's decision; PP mirrors `paymentProvider`, base and gateway amounts. |
 | D5 | Quote price and hold | Agree: hold per night until `expiresAt` (proposed 10 min), idempotent `quoteRequestId`, atomic hold → booking, PP-10 early release, expiry job always releases. |

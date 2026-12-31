@@ -11,16 +11,18 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.RecoverableDataAccessException;
 import org.springframework.dao.TransientDataAccessException;
 import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.transaction.TransactionException;
 import org.springframework.util.backoff.ExponentialBackOff;
 
 @Configuration
 class RoomEventErrorHandling {
 
     /**
-     * What happens to a room event that fails:
+     * What happens to a message that fails, for every {@code @KafkaListener} of this service (room events and the
+     * results of money returns):
      * <ul>
      *   <li>Retry database availability failures indefinitely with exponential backoff. An uncategorized SQL
-     *       exception is retried only when its SQL state is temporary (RoomEventListener converts it, see
+     *       exception is retried only when its SQL state is temporary (the listeners convert it, see
      *       TemporarySqlStates); a deterministic SQL error is set aside like any other failure.</li>
      *   <li>Set other failures aside in room_event_failure so a constraint violation or a projector bug
      *       does not block subsequent events.</li>
@@ -36,7 +38,8 @@ class RoomEventErrorHandling {
         handler.setClassifications(Map.of(
                 TransientDataAccessException.class, true,
                 RecoverableDataAccessException.class, true,
-                DataAccessResourceFailureException.class, true), false);
+                DataAccessResourceFailureException.class, true,
+                TransactionException.class, true), false); // could not start or commit
         return handler;
     }
 }

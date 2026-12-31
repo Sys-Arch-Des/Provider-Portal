@@ -2,6 +2,7 @@ package com.roomscanner.pp.search;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.roomscanner.pp.messaging.requestreply.RequestResponder;
 import com.roomscanner.pp.search.shard.SearchDatabaseProperties;
 import com.roomscanner.pp.search.shard.SearchDatabases;
 import org.junit.jupiter.api.Test;
@@ -23,6 +24,9 @@ class SearchServiceApplicationTest extends SearchDatabasesTestSupport {
     @Autowired
     private SearchDatabases databases;
 
+    @Autowired
+    private RequestResponder responder;
+
     @DynamicPropertySource
     static void databases(DynamicPropertyRegistry registry) {
         SearchDatabaseProperties properties = properties();
@@ -42,5 +46,22 @@ class SearchServiceApplicationTest extends SearchDatabasesTestSupport {
     @Test
     void startsWithTheTwoSquadCountries() {
         assertThat(databases.countries()).containsExactlyInAnyOrder("VN", "US");
+    }
+
+    /** The whole service over HTTP, as the Gateway calls it. */
+    @Test
+    void theGuestViewCanSearch() {
+        addRoom(ROUTER.forCountry("VN"), "VN", "Lotus");
+
+        ResponseEntity<String> response = rest.getForEntity("/api/v1/search/providers?country=VN&city=da-nang"
+                + "&checkIn=2027-01-10&checkOut=2027-01-12&adults=2&amenities=FREE_WIFI,KITCHEN", String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).contains("\"name\":\"Lotus\"");
+    }
+
+    @Test
+    void readsOnlyTheTopicsOfTheCustomerPortalByDefault() {
+        assertThat(responder.requestTopics()).containsExactlyInAnyOrder("rs.pp.search.request", "rs.pp.rooms.request");
     }
 }

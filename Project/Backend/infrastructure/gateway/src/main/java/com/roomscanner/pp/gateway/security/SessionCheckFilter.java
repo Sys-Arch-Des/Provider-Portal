@@ -8,7 +8,7 @@ import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.cloud.gateway.route.Route;
 import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
-import org.springframework.context.annotation.Profile;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.core.Ordered;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
@@ -19,10 +19,10 @@ import reactor.core.publisher.Mono;
  * BE-U04: a request reaches a service only with a usable access token, and the service is told whose it is in
  * {@code X-Provider-Id}. Every route is checked unless its metadata in application.yml says {@code public: true}, so
  * a new route is protected by default. Each request is checked again, so a logout applies to the next one.
- * With the {@code dev} profile {@link DevProviderHeaderFilter} supplies the provider instead.
+ * In development {@link DevProviderHeaderFilter} can supply the provider instead ({@link DevIdentity}).
  */
 @Component
-@Profile("!dev")
+@Conditional(DevIdentity.Off.class)
 class SessionCheckFilter implements GlobalFilter, Ordered {
 
     private static final String PUBLIC = "public";
@@ -42,7 +42,8 @@ class SessionCheckFilter implements GlobalFilter, Ordered {
             return chain.filter(exchange);
         }
         String authorization = exchange.getRequest().getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
-        if (authorization == null || !authorization.startsWith(BEARER)) {
+        // The scheme name is the same in any case (RFC 9110 §11.1).
+        if (authorization == null || !authorization.regionMatches(true, 0, BEARER, 0, BEARER.length())) {
             return errors.invalidSession(exchange);
         }
         return sessions.check(authorization).flatMap(check -> switch (check) {

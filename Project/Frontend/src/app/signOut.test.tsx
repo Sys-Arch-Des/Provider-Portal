@@ -31,6 +31,9 @@ async function openProfile(logout: () => Response | Promise<Response>) {
     if (path === LOGOUT) return logout();
     if (path === '/api/v1/providers/me/profile') return Response.json(PROFILE);
     if (path.endsWith('/countries')) return Response.json([{ code: 'VN', name: 'Vietnam', dialCode: '+84' }]);
+    // The guest preview card. Without an answer it shows an alert of its own.
+    if (path === '/api/v1/ratings/summary') return Response.json({ overall: { average: null, count: 0 } });
+    if (path === '/api/v1/branches') return Response.json([]);
     return Response.json(null);
   });
   vi.stubGlobal('fetch', fetch);

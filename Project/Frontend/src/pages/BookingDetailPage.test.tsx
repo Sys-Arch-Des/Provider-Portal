@@ -121,7 +121,7 @@ describe('Cancel booking', () => {
 
   async function cancelWith(user: ReturnType<typeof userEvent.setup>, message: string) {
     await user.click(await cancelButton());
-    await user.type(within(dialog()).getByLabelText(/Message to the guest/), message);
+    await user.type(within(dialog()).getByRole('textbox', { name: 'Reason (required)' }), message);
     await user.click(within(dialog()).getByRole('button', { name: 'Cancel and return money' }));
   }
 
@@ -131,13 +131,13 @@ describe('Cancel booking', () => {
     return renderAt('/bookings/bk-8', { ...service, ...methods(service) });
   }
 
-  it('cancels with a message to the guest: the page shows it, Cancel is gone and focus is on the guest', async () => {
+  it('cancels with a reason that the guest does not see: the page shows it, Cancel is gone and focus is on the guest', async () => {
     const user = userEvent.setup();
     const sent: string[] = [];
     lanWith((service) => ({
-      cancel: (id, message) => {
-        sent.push(id, message);
-        return service.cancel(id, message);
+      cancel: (...args) => {
+        sent.push(...args);
+        return service.cancel(...args);
       },
     }));
 
@@ -147,13 +147,14 @@ describe('Cancel booking', () => {
     ).toBeTruthy();
     const accept = within(dialog()).getByRole('button', { name: 'Cancel and return money' }) as HTMLButtonElement;
     expect(accept.disabled).toBe(true);
-    await user.type(within(dialog()).getByLabelText(/Message to the guest/), '   ');
+    const reason = within(dialog()).getByRole('textbox', { name: 'Reason (required)', description: /The guest doesn’t see it\./ });
+    await user.type(reason, '   ');
     expect(accept.disabled).toBe(true);
-    await user.type(within(dialog()).getByLabelText(/Message to the guest/), 'A pipe burst.');
+    await user.type(reason, 'A pipe burst.');
     await user.click(accept);
 
     expect(await screen.findByText('Booking cancelled. Ngo Thi Lan gets ₫2,700,000 back.')).toBeTruthy();
-    expect(sent).toEqual(['bk-8', 'A pipe burst.']);
+    expect(sent).toEqual(['bk-8', 'A pipe burst.', 'APPROVED']);
     // The time and the money return are read after the answer.
     expect(await screen.findByText('Cancelled by you on 8 Jan.')).toBeTruthy();
     expect(screen.getByText('Money return started')).toBeTruthy();
@@ -187,9 +188,9 @@ describe('Cancel booking', () => {
     const user = userEvent.setup();
     let finish: () => void = () => {};
     lanWith((service) => ({
-      cancel: async (id, message) => {
+      cancel: async (...args) => {
         await new Promise<void>((resolve) => (finish = resolve));
-        return service.cancel(id, message);
+        return service.cancel(...args);
       },
     }));
 
@@ -212,7 +213,7 @@ describe('Cancel booking', () => {
       },
       cancel: () => {
         guestCancelled = true;
-        return Promise.reject(new HttpError(409, { code: 'BOOKING_NOT_CANCELLABLE', message: 'x', retryable: false }));
+        return Promise.reject(new HttpError(409, { code: 'BOOKING_CHANGED', message: 'x', retryable: false }));
       },
     }));
 
@@ -226,8 +227,8 @@ describe('Cancel booking', () => {
   it('counts as cancelled when only the answer got lost', async () => {
     const user = userEvent.setup();
     lanWith((service) => ({
-      cancel: async (id, message) => {
-        await service.cancel(id, message);
+      cancel: async (...args) => {
+        await service.cancel(...args);
         throw new Error('connection lost');
       },
     }));
@@ -243,7 +244,7 @@ describe('Cancel booking', () => {
     let down = false;
     lanWith((service) => ({
       getBooking: (id) => (down ? Promise.reject(new Error('down')) : service.getBooking(id)),
-      cancel: (id, message) => ((down = true), service.cancel(id, message)),
+      cancel: (...args) => ((down = true), service.cancel(...args)),
     }));
 
     await cancelWith(user, 'Sorry');
@@ -309,14 +310,14 @@ describe('leaving while a cancel runs', () => {
     let finish: () => void = () => {};
     const router = renderAt('/bookings/bk-8', {
       ...service,
-      cancel: async (id, message) => {
+      cancel: async (...args) => {
         await new Promise<void>((resolve) => (finish = resolve));
         if (answer === 'fails') throw new Error('down');
-        return service.cancel(id, message);
+        return service.cancel(...args);
       },
     });
     await user.click(await screen.findByRole('button', { name: 'Cancel booking' }));
-    await user.type(screen.getByLabelText(/Message to the guest/), 'Sorry');
+    await user.type(screen.getByRole('textbox', { name: 'Reason (required)' }), 'Sorry');
     await user.click(screen.getByRole('button', { name: 'Cancel and return money' }));
     await act(() => router.navigate('/bookings/bk-9'));
     await screen.findByRole('heading', { level: 1, name: 'Hoang Van Nam' });

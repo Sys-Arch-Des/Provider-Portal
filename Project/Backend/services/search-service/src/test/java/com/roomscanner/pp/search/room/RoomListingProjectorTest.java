@@ -93,17 +93,19 @@ class RoomListingProjectorTest extends SearchDatabasesTestSupport {
         assertThat(roomNames(ROUTER.forRoom(ROOM))).containsExactly("Garden");
     }
 
+    /** The profile came first (M2-67): the new room takes it, and an edit of the room keeps it. */
     @Test
     void aNewRoomTakesTheProfileOfItsProviderAndAnUpdateKeepsIt() {
-        projector.apply(room(UUID.randomUUID(), "VN", "Garden", "ACTIVE", 1));
-        vietnam.update("UPDATE search_listing SET provider_name = 'Lotus', provider_category = 'HOTEL'");
+        vietnam.update("INSERT INTO search_provider_profile (provider_id, name, category, logo_url, version) "
+                + "VALUES (?, 'Lotus', 'HOTEL', 'https://portal.example.test/l.webp', 3)", PROVIDER);
 
         projector.apply(room(ROOM, "VN", "River", "ACTIVE", 1));
         projector.apply(room(ROOM, "VN", "River view", "ACTIVE", 2));
 
-        assertThat(vietnam.queryForMap("SELECT room_name, provider_name, provider_category FROM search_listing "
-                + "WHERE room_id = ?", ROOM)).containsEntry("room_name", "River view")
-                .containsEntry("provider_name", "Lotus").containsEntry("provider_category", "HOTEL");
+        assertThat(vietnam.queryForMap("SELECT room_name, provider_name, provider_category, logo_url, profile_version "
+                + "FROM search_listing WHERE room_id = ?", ROOM)).containsEntry("room_name", "River view")
+                .containsEntry("provider_name", "Lotus").containsEntry("provider_category", "HOTEL")
+                .containsEntry("logo_url", "https://portal.example.test/l.webp").containsEntry("profile_version", 3L);
     }
 
     /**

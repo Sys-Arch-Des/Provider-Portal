@@ -51,7 +51,10 @@ final class CredentialLookup {
 
     private Result verifyOnSelectedShard(Identifier identifier, String password) {
         Optional<LocalCredential> credential = routes.resolve(identifier)
-                .flatMap(route -> findCredentialOnShard(route, identifier));
+                .flatMap(route -> findCredentialOnShard(route, identifier)
+                        // At most one more shard, and only when the directory names a different route.
+                        .or(() -> routes.resolveAfterRejection(identifier, route)
+                                .flatMap(current -> findCredentialOnShard(current, identifier))));
 
         // Compare once for each valid attempt that reaches a credential outcome.
         boolean matches = passwords.matches(password, credential.map(LocalCredential::passwordHash).orElse(dummyHash));

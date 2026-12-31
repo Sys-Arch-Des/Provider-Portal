@@ -1,6 +1,8 @@
 package com.roomscanner.pp.account;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -28,7 +30,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.roomscanner.pp.account.RegistrationFailure.FieldError;
 
 /**
- * The signed-in provider's profile (PP-PROFILE-S01, U01): reads and the country list (M2-28a), and edits (M2-28b).
+ * The signed-in provider's profile (PP-PROFILE-S01, U01): reads and the country list (M2-28a), edits (M2-28b) and
+ * country transfer (M2-28c), which {@link AccountMover} carries out.
  * The directory says which shard holds the account; the profile is then read and written on that shard only.
  */
 @Service
@@ -39,18 +42,27 @@ final class ProfileService {
     private static final PhoneNumberUtil PHONES = PhoneNumberUtil.getInstance();
     private static final Logger log = LoggerFactory.getLogger(ProfileService.class);
     private static final int RECOVERY_BATCH_SIZE = 50;
+    /** Shorter than the 3 seconds this service waits for an answer, so PostgreSQL ends the wait and not only we do. */
+    private static final Duration REQUEST_LOCK_WAIT = Duration.ofMillis(2_500);
+    /** The recovery job comes back a minute later, so it does not wait for a change that is still open. */
+    private static final Duration RECOVERY_LOCK_WAIT = Duration.ofMillis(100);
 
     private final JdbcTemplate directory;
     private final TransactionTemplate directoryTx;
     private final Map<String, JdbcTemplate> shards;
     private final Map<String, TransactionTemplate> shardTx;
     private final ObjectMapper json;
+    private final AccountMover mover;
+    private final ProviderProfileEvents profileEvents;
+    private String phoneRecoveryCursor;
 
     ProfileService(@Qualifier("directoryDataSource") DataSource directory,
                    @Qualifier("shard1DataSource") DataSource shard1,
                    @Qualifier("shard2DataSource") DataSource shard2,
-                   ObjectMapper json) {
+                   ObjectMapper json, AccountMover mover, ProviderProfileEvents profileEvents) {
         this.json = json;
+        this.mover = mover;
+        this.profileEvents = profileEvents;
         this.directory = new JdbcTemplate(directory);
         directoryTx = new TransactionTemplate(new JdbcTransactionManager(directory));
         shards = Map.of("shard-1", new JdbcTemplate(shard1), "shard-2", new JdbcTemplate(shard2));
@@ -63,12 +75,14 @@ final class ProfileService {
         JdbcTemplate shard = shard(destination);
 
         // FENCED rows are still served: reads keep working from the source shard during a move (design §6).
+        // STAGED rows are served too: the placement names the destination only after the switch, when the copy is
+        // complete, and its guard may stay STAGED until the clean-up or the recovery job sets it to SERVING.
         AccountRow account = shard.query("""
                 SELECT a.company_name, a.address, a.country_of_residence, a.email, a.phone, a.auth_method, a.version,
                        a.display_name, a.city, a.category, a.logo::text AS logo
                   FROM provider_account a
                   JOIN shard_account_guard g ON g.account_id = a.account_id
-                 WHERE a.account_id = ? AND a.account_status = 'ACTIVE' AND g.mode IN ('SERVING', 'FENCED')
+                 WHERE a.account_id = ? AND a.account_status = 'ACTIVE' AND g.mode IN ('SERVING', 'FENCED', 'STAGED')
                 """, (rs, row) -> new AccountRow(rs.getString("company_name"), rs.getString("address"),
                         rs.getString("country_of_residence"), rs.getString("email"), rs.getString("phone"),
                         rs.getString("auth_method"), rs.getLong("version"), rs.getString("display_name"),
@@ -103,13 +117,34 @@ final class ProfileService {
         if (repeat != null) return repeat;
 
         String phone = edit.phone();
-        boolean reserved = phone != null && directoryTx.execute(status -> reservePhone(accountId, phone, changeId));
+        // A Google account's phone is only a contact detail. Claiming it would take the number from a password account.
+        OffsetDateTime reservedAt = phone == null || ssoProvider != null ? null
+                : directoryTx.execute(status -> reservePhone(accountId, phone, changeId));
+        AccountMover.Move move = null;
         try {
-            return shardTx.get(destination).execute(status -> apply(destination, accountId, expectedVersion,
-                    idempotencyKey, edit, targetDestination, ssoProvider));
+            // A country served by another shard moves the whole account there (M2-28c).
+            if (edit.countryOfResidence() != null && !destination.equals(targetDestination)) {
+                move = mover.begin(accountId, destination, targetDestination, edit.countryOfResidence());
+            }
+            AccountMover.Move started = move;
+            Outcome outcome = shardTx.get(destination).execute(status -> apply(destination, accountId,
+                    expectedVersion, idempotencyKey, edit, ssoProvider, started));
+            return switch (outcome) {
+                case Saved saved -> {
+                    // A repeat, or the country did not change after all: nothing was fenced.
+                    if (started != null) mover.abandon(started);
+                    yield saved.view();
+                }
+                case Fenced fenced -> mover.complete(started, fenced.snapshot(), target ->
+                        save(target, accountId, fenced.current(), edit, idempotencyKey, ssoProvider));
+            };
+        } catch (RuntimeException e) {
+            // Rolls back only a move that did not reach the switch; complete() has usually done so already.
+            if (move != null) mover.rollBack(move);
+            throw e;
         } finally {
-            // Also after a failure: the shard row was locked, so whatever it holds now is final for this request.
-            if (reserved) settlePhoneOrLeaveForRecovery(destination, accountId, changeId, phone);
+            // Also after a failure. After a move the account's shard is the new one.
+            if (reservedAt != null) settlePhoneOrLeaveForRecovery(accountId, changeId, phone, reservedAt);
         }
     }
 
@@ -125,10 +160,10 @@ final class ProfileService {
         return read(previous.get()[1], ProfileView.class);
     }
 
-    private void settlePhoneOrLeaveForRecovery(String destination, UUID accountId, UUID changeId, String phone) {
+    private void settlePhoneOrLeaveForRecovery(UUID accountId, UUID changeId, String phone, OffsetDateTime reservedAt) {
         try {
-            settlePhone(destination, accountId, changeId, phone);
-        } catch (DataAccessException | TransactionException e) {
+            settlePhone(accountId, changeId, phone, reservedAt, REQUEST_LOCK_WAIT);
+        } catch (DataAccessException | TransactionException | ProfileFailure e) {
             log.warn("Phone change {} is left for the recovery job", changeId);
         }
     }
@@ -136,19 +171,50 @@ final class ProfileService {
     /**
      * Finishes the reservation if the shard holds the reserved number, and releases it otherwise. The number a
      * replayed or refused request reserved is never made current, so an old number cannot come back.
+     *
+     * <p>A commit can outlast the time this service waits for it, and is then saved after the request has failed. It
+     * holds its row lock until then, so {@code FOR SHARE} waits for the final answer: first for the shard, which a
+     * move may be changing, then for the account. If that takes too long, the reservation stays for the next run of
+     * {@link #recoverPhoneChanges()}.
+     *
+     * <p>The account stays locked until the directory is updated, so no other change can come between the two. This
+     * cannot deadlock: nothing waits for a shard while it holds a lock in the directory.
      */
-    private void settlePhone(String destination, UUID accountId, UUID changeId, String phone) {
-        String saved = shard(destination).query("SELECT phone FROM provider_account WHERE account_id = ?",
-                (rs, row) -> rs.getString("phone"), accountId).stream().findFirst().orElse(null);
-        if (phone.equals(saved)) {
-            directoryTx.executeWithoutResult(status -> finishPhone(accountId, changeId, phone));
-        } else {
-            releasePhone(accountId, changeId, phone);
-        }
+    private void settlePhone(UUID accountId, UUID changeId, String phone, OffsetDateTime reservedAt, Duration lockWait) {
+        // A subquery and not a join: after waiting for the lock, a join would still compare with the old shard.
+        String destination = directoryTx.execute(status -> {
+            limitLockWait(directory, lockWait);
+            return directory.query("""
+                    SELECT (SELECT s.destination_ref FROM shard s WHERE s.shard_id = p.shard_id) AS destination_ref
+                      FROM account_placement p WHERE p.account_id = ? FOR SHARE
+                    """, (rs, row) -> rs.getString("destination_ref"), accountId).stream().findFirst()
+                    .orElseThrow(ProfileFailure::notFound);
+        });
+        JdbcTemplate shard = shard(destination);
+        shardTx.get(destination).executeWithoutResult(status -> {
+            limitLockWait(shard, lockWait);
+            // Without a row, or behind a fence, a move is taking the account to another shard. Only that shard knows
+            // which number was saved, so nothing is decided here.
+            String saved = shard.query("""
+                    SELECT a.phone FROM provider_account a JOIN shard_account_guard g ON g.account_id = a.account_id
+                     WHERE a.account_id = ? AND g.mode IN ('SERVING', 'STAGED') FOR SHARE OF a, g
+                    """, (rs, row) -> rs.getString("phone"), accountId).stream().findFirst()
+                    .orElseThrow(ProfileFailure::migrating);
+            directoryTx.executeWithoutResult(settling -> {
+                limitLockWait(directory, lockWait);
+                if (phone.equals(saved)) finishPhone(accountId, changeId, phone);
+                else releasePhone(accountId, changeId, phone, reservedAt);
+            });
+        });
     }
 
-    private ProfileView apply(String destination, UUID accountId, long expectedVersion, UUID idempotencyKey,
-                              ProfileEdit edit, String targetDestination, String ssoProvider) {
+    /** For the current transaction only. */
+    private static void limitLockWait(JdbcTemplate database, Duration wait) {
+        database.queryForObject("SELECT set_config('lock_timeout', ?, true)", String.class, wait.toMillis() + "ms");
+    }
+
+    private Outcome apply(String destination, UUID accountId, long expectedVersion, UUID idempotencyKey,
+                          ProfileEdit edit, String ssoProvider, AccountMover.Move move) {
         JdbcTemplate shard = shards.get(destination);
         LockedAccount locked = shard.query("""
                 SELECT a.company_name, a.address, a.country_of_residence, a.email, a.phone, a.auth_method, a.version,
@@ -162,26 +228,31 @@ final class ProfileService {
                         rs.getString("phone"), rs.getString("auth_method"), rs.getLong("version"),
                         rs.getString("display_name"), rs.getString("city"), rs.getString("category"),
                         rs.getString("logo")), rs.getString("mode")),
-                accountId).stream().findFirst().orElseThrow(ProfileFailure::notFound);
+                accountId).stream().findFirst().orElseThrow(() -> AccountMover.missing(shard, accountId));
 
         // Checked again under the row lock, for a repeat that raced the first request. A repeat is answered
         // before any other check, so a retry after success never fails on the new version.
         String fingerprint = edit.fingerprint();
         ProfileView repeat = previousResponse(shard, accountId, idempotencyKey, fingerprint);
-        if (repeat != null) return repeat;
+        if (repeat != null) return new Saved(repeat);
 
-        switch (locked.mode()) {
-            case "SERVING" -> { }
-            case "FENCED", "STAGED" -> throw ProfileFailure.migrating();
-            default -> throw ProfileFailure.notFound();
-        }
+        if (!"SERVING".equals(locked.mode())) throw ProfileFailure.migrating();
         AccountRow current = locked.account();
         if (current.version() != expectedVersion) throw ProfileFailure.versionConflict();
-        if (edit.countryOfResidence() != null && !edit.countryOfResidence().equals(current.countryOfResidence())
-                && !destination.equals(targetDestination)) {
-            throw ProfileFailure.moveNotAvailable();
+        if (move != null && !edit.countryOfResidence().equals(current.countryOfResidence())) {
+            // The source stays exactly as it is, so a failed move leaves the original account.
+            return new Fenced(current, mover.fence(shard, move));
         }
+        ProfileView saved = save(shard, accountId, current, edit, idempotencyKey, ssoProvider);
+        // Not in save(): that also writes the new shard's copy during a move, which publishes after the switch.
+        profileEvents.publish(shard, accountId);
+        return new Saved(saved);
+    }
 
+    /** Writes the edit and its stored response on the shard that holds, or is about to hold, the account. */
+    private ProfileView save(JdbcTemplate shard, UUID accountId, AccountRow current, ProfileEdit edit,
+                             UUID idempotencyKey, String ssoProvider) {
+        String fingerprint = edit.fingerprint();
         AccountRow updated = new AccountRow(
                 or(edit.companyName(), current.companyName()), or(edit.addressLine(), current.address()),
                 or(edit.countryOfResidence(), current.countryOfResidence()), current.email(),
@@ -203,14 +274,17 @@ final class ProfileService {
         return view;
     }
 
-    /** Returns true when this request holds a reservation it must finish or release. */
-    private boolean reservePhone(UUID accountId, String phone, UUID changeId) {
-        int inserted = directory.update("""
+    /**
+     * Returns the time of the reservation this request must finish or release, or null if the account already has the
+     * number. A retry renews the time of the reservation it reuses, so the first request can no longer release it.
+     */
+    private OffsetDateTime reservePhone(UUID accountId, String phone, UUID changeId) {
+        var inserted = directory.query("""
                 INSERT INTO login_directory_entry (identifier_type, identifier_value, account_id, state, change_id)
                 VALUES ('PHONE', ?, ?, 'RESERVED', ?)
-                ON CONFLICT (identifier_type, identifier_value) DO NOTHING
-                """, phone, accountId, changeId);
-        if (inserted == 1) return true;
+                ON CONFLICT (identifier_type, identifier_value) DO NOTHING RETURNING reserved_at
+                """, (rs, row) -> rs.getObject("reserved_at", OffsetDateTime.class), phone, accountId, changeId);
+        if (!inserted.isEmpty()) return inserted.getFirst();
         var holder = directory.query("""
                 SELECT account_id, state, change_id FROM login_directory_entry
                  WHERE identifier_type = 'PHONE' AND identifier_value = ? FOR UPDATE
@@ -218,22 +292,24 @@ final class ProfileService {
                         rs.getObject("change_id", UUID.class)), phone).stream().findFirst()
                 .orElseThrow(ProfileFailure::editInProgress);
         if (!holder.accountId().equals(accountId)) throw ProfileFailure.phoneAlreadyUsed();
-        if ("CURRENT".equals(holder.state())) return false;
-        if (changeId.equals(holder.changeId())) return true;
-        throw ProfileFailure.editInProgress();
+        if ("CURRENT".equals(holder.state())) return null;
+        if (!changeId.equals(holder.changeId())) throw ProfileFailure.editInProgress();
+        return directory.queryForObject("""
+                UPDATE login_directory_entry SET reserved_at = now()
+                 WHERE identifier_type = 'PHONE' AND identifier_value = ? RETURNING reserved_at
+                """, OffsetDateTime.class, phone);
     }
 
-    /** Frees only this number: a request reusing a key shares its change ID with the first request. */
-    private void releasePhone(UUID accountId, UUID changeId, String phone) {
-        try {
-            directory.update("""
-                    DELETE FROM login_directory_entry
-                     WHERE identifier_type = 'PHONE' AND identifier_value = ? AND account_id = ? AND change_id = ?
-                       AND state = 'RESERVED'
-                    """, phone, accountId, changeId);
-        } catch (DataAccessException e) {
-            log.warn("Phone reservation {} is left for the recovery job", changeId);
-        }
+    /**
+     * Frees only this number: a request reusing a key shares its change ID with the first request. The time must be
+     * the one that was read, so a reservation that a retry has renewed since then stays.
+     */
+    private void releasePhone(UUID accountId, UUID changeId, String phone, OffsetDateTime reservedAt) {
+        directory.update("""
+                DELETE FROM login_directory_entry
+                 WHERE identifier_type = 'PHONE' AND identifier_value = ? AND account_id = ? AND change_id = ?
+                   AND state = 'RESERVED' AND reserved_at = ?
+                """, phone, accountId, changeId, reservedAt);
     }
 
     /** Makes the reserved number the account's sign-in phone and frees the old one. Safe to run twice. */
@@ -256,30 +332,31 @@ final class ProfileService {
 
     /**
      * Every minute: a phone reservation older than five minutes belongs to a request that stopped. If the shard
-     * saved that number, the switch is finished; otherwise the number is released.
+     * saved that number, the switch is finished; otherwise the number is released. Each run goes on after the last
+     * number of a full batch, so reservations that cannot be settled yet do not block the others.
      */
     @Scheduled(fixedDelay = 60_000, initialDelay = 60_000)
     synchronized void recoverPhoneChanges() {
         List<OpenChange> open;
         try {
             open = directory.query("""
-                    SELECT e.account_id, e.change_id, e.identifier_value, s.destination_ref
-                      FROM login_directory_entry e
-                      JOIN account_placement p ON p.account_id = e.account_id
-                      JOIN shard s ON s.shard_id = p.shard_id
-                     WHERE e.identifier_type = 'PHONE' AND e.state = 'RESERVED' AND e.change_id IS NOT NULL
-                       AND e.reserved_at <= now() - interval '5 minutes'
-                     ORDER BY e.reserved_at LIMIT ?
+                    SELECT account_id, change_id, identifier_value, reserved_at FROM login_directory_entry
+                     WHERE identifier_type = 'PHONE' AND state = 'RESERVED' AND change_id IS NOT NULL
+                       AND reserved_at <= now() - interval '5 minutes'
+                       AND (CAST(? AS text) IS NULL OR identifier_value > ?)
+                     ORDER BY identifier_value LIMIT ?
                     """, (rs, row) -> new OpenChange(rs.getObject("account_id", UUID.class),
                             rs.getObject("change_id", UUID.class), rs.getString("identifier_value"),
-                            rs.getString("destination_ref")), RECOVERY_BATCH_SIZE);
+                            rs.getObject("reserved_at", OffsetDateTime.class)),
+                    phoneRecoveryCursor, phoneRecoveryCursor, RECOVERY_BATCH_SIZE);
         } catch (DataAccessException e) {
             log.warn("Phone change recovery could not read the directory");
             return;
         }
+        phoneRecoveryCursor = open.size() == RECOVERY_BATCH_SIZE ? open.getLast().phone() : null;
         for (OpenChange change : open) {
             try {
-                settlePhone(change.destination(), change.accountId(), change.changeId(), change.phone());
+                settlePhone(change.accountId(), change.changeId(), change.phone(), change.reservedAt(), RECOVERY_LOCK_WAIT);
             } catch (DataAccessException | TransactionException | ProfileFailure e) {
                 log.warn("Phone change {} is still pending", change.changeId());
             }
@@ -394,8 +471,15 @@ final class ProfileService {
                               String category, String logo) {}
 
     private record LockedAccount(AccountRow account, String mode) {}
+
+    private sealed interface Outcome permits Saved, Fenced {}
+
+    private record Saved(ProfileView view) implements Outcome {}
+
+    /** The account is fenced for a move; the edit is applied on the destination. */
+    private record Fenced(AccountRow current, AccountMover.Snapshot snapshot) implements Outcome {}
     private record PhoneHolder(UUID accountId, String state, UUID changeId) {}
-    private record OpenChange(UUID accountId, UUID changeId, String phone, String destination) {}
+    private record OpenChange(UUID accountId, UUID changeId, String phone, OffsetDateTime reservedAt) {}
 
     /** GET /api/v1/providers/me/profile. city, category and logo are null until the provider sets them. */
     record ProfileView(UUID accountId, long version, String authType, String ssoProvider, String email,
@@ -483,11 +567,50 @@ final class ProfileService {
                     "Your account is being moved to its new region. Try again in a few seconds.", true, List.of());
         }
 
-        /** Until the shard move (M2-28c) exists, a country that maps to another shard cannot be saved. */
-        static ProfileFailure moveNotAvailable() {
-            return new ProfileFailure(HttpStatus.CONFLICT, "ACCOUNT_MOVE_NOT_AVAILABLE",
-                    "Moving your account to that country is not available yet. Nothing was saved.", false,
-                    List.of(new FieldError("countryOfResidence", "Moving to this country is not available yet.")));
+        /** Logo upload (M2-28d): the same codes and messages as the frontend's own checks. */
+        static ProfileFailure imageTooLarge() {
+            return new ProfileFailure(HttpStatus.PAYLOAD_TOO_LARGE, "IMAGE_TOO_LARGE", "The image must be 5 MB or smaller.");
         }
+
+        static ProfileFailure unsupportedImage() {
+            return new ProfileFailure(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_IMAGE_TYPE",
+                    "Use a JPEG, PNG or WebP image.");
+        }
+
+        static ProfileFailure unreadableImage() {
+            return new ProfileFailure(HttpStatus.UNPROCESSABLE_ENTITY, "IMAGE_UNREADABLE",
+                    "The image could not be read. Use a JPEG, PNG or WebP image.");
+        }
+
+        static ProfileFailure imageTooManyPixels() {
+            return new ProfileFailure(HttpStatus.UNPROCESSABLE_ENTITY, "IMAGE_UNREADABLE",
+                    "The image is too large to process. Use one under 50 megapixels.");
+        }
+
+        static ProfileFailure tooManyJpegSegments() {
+            return new ProfileFailure(HttpStatus.UNPROCESSABLE_ENTITY, "IMAGE_UNREADABLE",
+                    "The JPEG has too many metadata segments to process. Save it again without its metadata, "
+                            + "or use a PNG.");
+        }
+
+        static ProfileFailure tooManyJpegScans() {
+            return new ProfileFailure(HttpStatus.UNPROCESSABLE_ENTITY, "IMAGE_UNREADABLE",
+                    "The JPEG has too many scans to process. Save it again as a standard JPEG, or use a PNG.");
+        }
+
+        static ProfileFailure animatedImage() {
+            return new ProfileFailure(HttpStatus.UNPROCESSABLE_ENTITY, "IMAGE_UNREADABLE",
+                    "Animated images are not supported. Use a still JPEG, PNG or WebP image.");
+        }
+
+        static ProfileFailure logoBusy() {
+            return new ProfileFailure(HttpStatus.SERVICE_UNAVAILABLE, "TEMPORARILY_UNAVAILABLE",
+                    "Logo uploads are busy right now. Try again.", true, List.of());
+        }
+
+        static ProfileFailure logoMissing() {
+            return validation(List.of(new FieldError("file", "Choose an image to upload.")));
+        }
+
     }
 }

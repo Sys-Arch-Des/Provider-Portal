@@ -10,6 +10,8 @@ spring:
     gateway:
       server:
         webflux:
+          httpclient:
+            connect-timeout: 2000  # ms, for every route: a stopped container accepts nothing and refuses nothing
           routes:
             # Registration, activation, sign-in and the country list. /api/v1/auth/session checks the token itself.
             - id: account-public
@@ -63,8 +65,20 @@ pp:
   gateway:
     retry-after-seconds: ${GATEWAY_RETRY_AFTER_SECONDS:5}  # Retry-After on a 503 when a service cannot be reached (BE-U07)
     session-check-timeout: 2s  # how long Account Service may take to check a token
-    # Only read when the dev profile is active: the test provider every request is treated as coming from.
+    # How long any service may take to answer once it has the whole request. Longer than Rating Service, which waits up
+    # to 30 s for CP. Sign-in has shorter limits of its own below.
+    response-timeout: 35s
+    # Development only: with the dev profile and this set to true, no token is checked and every request is treated
+    # as coming from dev-provider-id. Either one alone changes nothing.
+    dev-identity-enabled: ${DEV_IDENTITY_ENABLED:false}
     dev-provider-id: ${DEV_PROVIDER_ID:}
+    # One circuit for each copy of Account Service, for sign-in only (PP-LOGIN-U06, BE-U08).
+    login-circuit:
+      failures: 3  # sign-ins in a row that a copy does not answer before it is skipped
+      open-for: 10s  # how long it is skipped before one sign-in tries it again
+      response-timeout: 5s  # longer than Account Service waits for a database, so a shard outage is not blamed on a copy
+      # Account Service gives up after 20 s: 7 s for Google's token, 7 s for Google's keys, 6 s for a database.
+      google-response-timeout: 25s
 
 eureka:
   client:

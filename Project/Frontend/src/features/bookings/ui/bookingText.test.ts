@@ -45,7 +45,7 @@ describe('the message after an action', () => {
   it.each([
     ['CANCELLED_BY_CUSTOMER', 'This booking just changed: Nguyen Thi Mai cancelled it. We’ve updated your list.'],
     ['CANCELLED_BY_PROVIDER', 'This booking just changed: it was already declined. We’ve updated your list.'],
-    ['APPROVED', 'This booking just changed: it was already confirmed. We’ve updated your list.'],
+    ['APPROVED', 'This booking just changed: it was already confirmed, so nothing was cancelled. We’ve updated your list.'],
     ['COMPLETED', 'This booking just changed: it is not a new request any more. We’ve updated your list.'],
   ] as const)('explains %s, and stays until it is closed', (bookingStatus, message) => {
     expect(outcomeToast('decline', booking(), { kind: 'changed', booking: booking({ bookingStatus }) })).toMatchObject({ message, durationMs: 0 });
@@ -55,6 +55,14 @@ describe('the message after an action', () => {
     expect(outcomeToast('decline', booking(), { kind: 'unknown' }).message).toBe(
       'We can’t tell if the request from Nguyen Thi Mai was declined. Reload the page to check.',
     );
+  });
+
+  it('says a request can’t be declined on its check-in day, instead of "Please try again"', () => {
+    const toast = outcomeToast('decline', booking(), { kind: 'failed', reason: 'not-cancellable' });
+
+    expect(toast.message).toBe('This booking can’t be cancelled any more, because the check-in day has started.');
+    expect(toast).toMatchObject({ tone: 'danger', durationMs: 0 });
+    expect(cancelToast(booking(), { kind: 'failed', reason: 'not-cancellable' }).message).toBe(toast.message);
   });
 
   it('reads well without a name', () => {
