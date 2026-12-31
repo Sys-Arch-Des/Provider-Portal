@@ -8,12 +8,16 @@ import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 
 /** The proxies here are 10.0.0.0/24, 172.18.0.5 and 2001:db8:ffff::/48. */
+@ExtendWith(OutputCaptureExtension.class)
 class ClientAddressTest {
 
     private final ClientAddress addresses = trusting("10.0.0.0/24", " 172.18.0.5 ", "2001:db8:ffff::/48");
@@ -70,6 +74,20 @@ class ClientAddressTest {
     @Test
     void aConnectionThatHasJustClosedHasNoAddress() {
         assertThat(addresses.of(MockServerHttpRequest.get("/").build())).isEqualTo("unknown");
+    }
+
+    /** Otherwise nobody would see why all users of the web app share one limit. */
+    @Test
+    void aForwardedAddressFromAnUnknownMachineIsWarnedAboutOnce(CapturedOutput log) throws Exception {
+        address(addresses, "10.0.0.2", "203.0.113.7");
+        address(addresses, "172.18.0.9");
+        assertThat(log).doesNotContain("GATEWAY_TRUSTED_PROXIES");
+
+        address(addresses, "172.18.0.9", "203.0.113.7");
+        address(addresses, "172.18.0.10", "203.0.113.7");
+
+        assertThat(log.toString().lines().filter(line -> line.contains("GATEWAY_TRUSTED_PROXIES"))).singleElement()
+                .asString().contains("WARN", "172.18.0.9").doesNotContain("203.0.113.7");
     }
 
     /** A name would be looked up only once, at the start, so it is refused like a typing mistake. */

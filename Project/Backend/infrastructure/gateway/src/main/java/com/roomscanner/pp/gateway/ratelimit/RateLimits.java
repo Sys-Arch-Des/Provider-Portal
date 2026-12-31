@@ -41,6 +41,10 @@ public class RateLimits {
      * Goes on unless this address has already sent as many requests without a usable token as it may. Called before the
      * session check, so made-up tokens cannot keep Account Service busy. They have a count of their own: the public
      * routes of a busy office do not use it up.
+     *
+     * <p>The count grows only after the check, so requests that arrive together can all pass, once in each window. To
+     * count first and take good tokens back would close that gap, but then many good requests at once, or requests that a
+     * browser cancels during the check, could block an honest address.
      */
     public Mono<Void> beforeSessionCheck(ServerWebExchange exchange, Supplier<Mono<Void>> check) {
         return counts.read(refused(exchange)).flatMap(sent -> sent.requests() >= limits.address()
