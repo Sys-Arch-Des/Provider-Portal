@@ -62,11 +62,11 @@ So the full path does not work on `staging` yet. It works once #230 is merged. T
 | W1 | "Sign in" is always disabled, "Sign out" does nothing, and a signed-out visitor sees "We could not load…" on most pages | #163, in review in #230 | khuuthienquang123 |
 | W2 | Events is a placeholder. #176 and #177 build the page on sample data only. The Event Service has no HTTP endpoint yet, so the page has no real data after both are done | #176, #177 for the page. #359 for the real data | Tkphuc |
 | W3 | Guest view finds no property, also with free rooms. Search has no provider names or categories yet, and it hides a room when either is missing. #290 publishes both, but registration does not ask for the category: a provider is not found until they choose "Type of property" on the profile. The page says "No places match these dates" | #290 | khuuthienquang123 |
-| W4 | A room photo can't be saved: `503`. Compose has no storage for photos and does not pass its settings to Room Service | #346 | MilkySin |
+| W4 | A room photo can't be saved: `503`. Compose has no storage for photos and does not pass its settings to Room Service | #346, fixed in #350 after this build | MilkySin |
 | W5 | "Archive room" only says that archiving is waiting for Booking Service | #288, merged in #333 after this build | MilkySin |
-| W6 | "Next 14 nights" on Rooms always says "Bookings not available yet". No service provides the booked nights to this page | #346 | MilkySin |
-| W7 | A room that does not exist (`404`) shows "could not be loaded" and "Try again", which can never help. Small | #346 | MilkySin |
-| W8 | "How guests see you" on the profile always says "Reviews and prices are unavailable right now". `GET /api/v1/providers/me/guest-preview` does not exist (`404`) | #346 | MilkySin |
+| W6 | "Next 14 nights" on Rooms always says "Bookings not available yet". No service provides the booked nights to this page | #346, fixed in #350 after this build | MilkySin |
+| W7 | A room that does not exist (`404`) shows "could not be loaded" and "Try again", which can never help. Small | #346, fixed in #350 after this build | MilkySin |
+| W8 | "How guests see you" on the profile always says "Reviews and prices are unavailable right now". `GET /api/v1/providers/me/guest-preview` does not exist (`404`) | #346, fixed in #350 after this build | MilkySin |
 | W9 | "Forgot it?" on `/sign-in` and "Change password" on `/profile/password` only say "not available yet". A provider who forgets the password cannot recover the account alone | No issue needed: out of scope for Milestone 2, decided in the review of #347 | – |
 
 ## Not checked
