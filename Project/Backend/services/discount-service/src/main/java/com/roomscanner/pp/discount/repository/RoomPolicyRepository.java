@@ -47,6 +47,11 @@ public interface RoomPolicyRepository extends JpaRepository<RoomPolicy, UUID> {
     @Query("delete from RoomPolicy r where r.roomId = :roomId and r.providerId <> :providerId")
     int deleteForOtherProviders(@Param("roomId") UUID roomId, @Param("providerId") UUID providerId);
 
+    /** Removes the package from an archived room, whoever put it there (#201). */
+    @Modifying(flushAutomatically = true)
+    @Query("delete from RoomPolicy r where r.roomId = :roomId")
+    int deleteByRoomId(@Param("roomId") UUID roomId);
+
     /** Removes the package from all its rooms; used when the package ends. */
     @Modifying(flushAutomatically = true)
     @Query("delete from RoomPolicy r where r.packageId = :packageId")

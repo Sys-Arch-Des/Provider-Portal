@@ -2,13 +2,17 @@
 // retry reads as "loading" without a synchronous setState in the effect.
 import { useCallback, useEffect, useState } from 'react';
 import { useRoomService } from '../services/RoomServiceContext';
+import { isRoomNotFound } from '../services/isRoomNotFound';
 import type { RoomView } from '../types';
 
-export type RoomState = { status: 'loading' } | { status: 'error' } | { status: 'ready'; room: RoomView };
+type RoomResult = { status: 'not-found' } | { status: 'error' } | { status: 'ready'; room: RoomView };
+
+/** 'not-found' when there is no such room, also for an archived one or another provider's: trying again would not help. */
+export type RoomState = { status: 'loading' } | RoomResult;
 
 interface Answer {
   key: string;
-  result: { status: 'error' } | { status: 'ready'; room: RoomView };
+  result: RoomResult;
 }
 
 export function useRoom(roomId: string): RoomState & { retry: () => void } {
@@ -22,7 +26,8 @@ export function useRoom(roomId: string): RoomState & { retry: () => void } {
     service
       .getRoom(roomId, ctrl.signal)
       .then((room) => !ctrl.signal.aborted && setAnswer({ key, result: { status: 'ready', room } }))
-      .catch(() => !ctrl.signal.aborted && setAnswer({ key, result: { status: 'error' } }));
+      .catch((e: unknown) =>
+        !ctrl.signal.aborted && setAnswer({ key, result: { status: isRoomNotFound(e) ? 'not-found' : 'error' } }));
     return () => ctrl.abort();
     // key already changes with roomId and attempt
     // eslint-disable-next-line react-hooks/exhaustive-deps

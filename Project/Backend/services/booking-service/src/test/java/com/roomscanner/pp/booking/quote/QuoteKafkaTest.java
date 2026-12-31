@@ -12,6 +12,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Stream;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -38,9 +39,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.kafka.KafkaContainer;
 
 /**
- * PP-08, PP-04, PP-05, PP-06b and PP-10 over a real Kafka: the whole Booking service, asked only through its request topic. The
- * test plays CP and the Discount Service and writes the contract's JSON by hand, so a wrong topic, type or field on our
- * side is not mirrored.
+ * PP-08, PP-04, PP-05, PP-06a, PP-06b and PP-10 over a real Kafka: the whole Booking service, asked only through its
+ * request topic. The test plays CP and the Discount Service and writes the contract's JSON by hand, so a wrong topic,
+ * type or field on our side is not mirrored.
  * It starts the service itself because one test stops it in the middle of a quote.
  */
 class QuoteKafkaTest extends BookingDatabasesTestSupport {
@@ -451,6 +452,43 @@ class QuoteKafkaTest extends BookingDatabasesTestSupport {
         assertThat(lookUp("o-lost", "c-other").path("orderDecision").asText()).isEqualTo("UNKNOWN");
         assertThat(count("booking")).isOne();
         assertThat(shard.queryForList("SELECT reserved_quantity FROM room_inventory_day", Integer.class)).containsExactly(1, 1);
+    }
+
+    /** PP-06a, as CP sends it. {@code page} holds the optional fields, for example {@code , "limit": 1}. */
+    private static JsonNode listBookings(String customer, String page) {
+        String id = "list-" + UUID.randomUUID();
+        producer.send(new ProducerRecord<>("rs.pp.booking.request", customer, """
+                {"messageId": "%s", "correlationId": "%s", "type": "booking.list.request",
+                 "timestamp": "2026-12-22T02:05:00Z", "attempt": 1, "payload": {
+                 "platformId": "platform-14", "customerId": "%s"%s}}
+                """.formatted(UUID.randomUUID(), id, customer, page)));
+        producer.flush();
+        Answer answer = answerTo(id, 1, Duration.ofSeconds(10));
+        assertThat(answer.topic()).isEqualTo("rs.pp.booking.response");
+        assertThat(answer.key()).isEqualTo(customer);
+        assertThat(answer.envelope().path("type").asText()).isEqualTo("booking.list.response");
+        return answer.envelope().at("/payload/data");
+    }
+
+    @Test
+    void aCustomerListsTheirBookingsFromBothShards() {
+        UUID roomOnShard2 = UUID.randomUUID();
+        addRoom(roomOnShard2); // the second branch goes to shard 2
+        pay(quote("qr-list-1", "c-standard", room), "o-list-1", 1, "c-standard");
+        pay(quote("qr-list-2", "c-standard", roomOnShard2), "o-list-2", 1, "c-standard");
+        List<String> booked = Stream.of("o-list-1", "o-list-2")
+                .map(order -> decision(order, 1).envelope().at("/payload/data/bookingId").asText()).toList();
+        assertThat(count("booking")).isOne(); // of the two, on shard 1
+
+        JsonNode first = listBookings("c-standard", ", \"limit\": 1");
+        JsonNode last = listBookings("c-standard", ", \"limit\": 1, \"cursor\": " + first.path("nextCursor"));
+
+        assertThat(first.path("items")).hasSize(1);
+        assertThat(last.path("items")).hasSize(1);
+        assertThat(last.path("nextCursor").isNull()).isTrue();
+        assertThat(List.of(first.at("/items/0/bookingId").asText(), last.at("/items/0/bookingId").asText()))
+                .containsExactlyInAnyOrderElementsOf(booked);
+        assertThat(listBookings("c-other", "").path("items")).isEmpty();
     }
 
     @Test

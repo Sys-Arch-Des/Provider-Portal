@@ -15,10 +15,11 @@ export interface BookingSummary {
   bookingId: string;
   orderId: string;
   providerId: string;
-  providerName: string;
+  /** Null until the Booking Service stores it (#284). The pages do not show it. */
+  providerName: string | null;
   branchId: string;
-  /** The property column shows this, for example "Riverside, Da Nang". */
-  branchAddress: string;
+  /** The property column shows this, for example "Riverside, Da Nang". Null when no name is known (see propertyName). */
+  branchAddress: string | null;
   roomId: string;
   roomName: string;
   /** Dates as `YYYY-MM-DD`, in the property's time zone. */
@@ -54,7 +55,7 @@ export interface MoneyReturn {
   updatedAt: string;
 }
 
-/** One booking with what its own page shows. The Booking Service stores all of it; its detail endpoint is Sprint 3. */
+/** One booking with what its own page shows (GET /api/v1/bookings/{bookingId}). */
 export interface BookingDetail extends BookingListItem {
   membership: 'STANDARD' | 'PREMIUM';
   /** The price before the discount. `totalAmount` is what the guest paid. */

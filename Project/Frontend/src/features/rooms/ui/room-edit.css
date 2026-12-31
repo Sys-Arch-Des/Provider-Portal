@@ -16,9 +16,21 @@
 .re-back:focus-visible, .re-photo:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
 .re-message { margin: var(--pp-space-md) 0; }
 .re-notice { margin: 0 0 var(--pp-space-sm); font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-danger); }
+.re-conflict {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pp-space-md);
+  margin: 0 0 var(--pp-space-md);
+  padding: var(--pp-space-md);
+  border: 1px solid var(--pp-danger);
+  border-radius: var(--pp-radius);
+}
+.re-conflict__text { margin: 0; font-size: var(--e-type-body-size); line-height: var(--e-type-body-line); color: var(--pp-ink); }
+.re-conflict > .ui-btn { flex: none; }
 .re-note { margin: 0 0 var(--pp-space-md); font-size: var(--e-type-body-sm-size); line-height: var(--e-type-body-sm-line); color: var(--pp-ink-soft); }
 
-.re-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--pp-space-md); margin-top: var(--pp-space-md); }
+.re-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--pp-space-md); margin: var(--pp-space-md) 0 var(--pp-space-sm); }
 .re-title {
   margin: 0;
   font-family: var(--pp-font-display);
@@ -41,6 +53,8 @@
 }
 .re-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--pp-edit-field-gap) var(--pp-space-md); }
 .re-dates { grid-column: 2; display: grid; grid-template-columns: 1fr 1fr; gap: var(--pp-space-md); }
+.re-switch { display: flex; align-items: center; gap: var(--pp-tight-gap); }
+.re-switch__text { margin: 0; font-size: var(--e-type-body-size); color: var(--pp-ink); }
 .re-description { margin-top: var(--pp-edit-field-gap); }
 .re-form input, .re-form select { width: 100%; }
 
@@ -86,6 +100,7 @@
   .re-title { font-size: var(--pp-edit-title-size-phone); }
   .re-head { flex-direction: column; align-items: stretch; }
   .re-actions { flex-direction: column; }
+  .re-conflict { flex-direction: column; align-items: stretch; }
   .re-grid, .re-details { grid-template-columns: minmax(0, 1fr); }
   .re-dates { grid-column: auto; grid-template-columns: minmax(0, 1fr); }
   .re-photos { grid-template-columns: repeat(2, 1fr); }

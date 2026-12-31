@@ -55,6 +55,8 @@ export function messageFor(error: unknown): string {
         return 'This promotion was changed at the same moment somewhere else. The list is up to date again; try once more.';
       case 'FORBIDDEN':
         return 'This room or promotion belongs to another account.';
+      case 'ROOM_ARCHIVED':
+        return 'This room is archived, so it can\'t get a promotion. The list is up to date again.';
     }
   }
   return 'That did not work. Check your connection and try again.';

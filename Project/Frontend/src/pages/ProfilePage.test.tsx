@@ -105,7 +105,8 @@ describe('ProfilePage: side cards and logo, error and retry', () => {
     let fail = true;
     renderPage({
       ...base,
-      getGuestPreview: (signal) => (fail ? Promise.reject(new TypeError('down')) : base.getGuestPreview(signal)),
+      getGuestPreviewReviews: (signal) => (fail ? Promise.reject(new TypeError('down')) : base.getGuestPreviewReviews(signal)),
+      getGuestPreviewRooms: (signal) => (fail ? Promise.reject(new TypeError('down')) : base.getGuestPreviewRooms(signal)),
     });
 
     expect(await screen.findByText('Reviews and prices are unavailable right now.')).toBeTruthy();
@@ -116,6 +117,14 @@ describe('ProfilePage: side cards and logo, error and retry', () => {
 
     expect(await screen.findByText('212 reviews', { exact: false })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('still shows the price when only the reviews fail', async () => {
+    renderPage({ ...createMockProfileApi(0), getGuestPreviewReviews: () => Promise.reject(new TypeError('down')) });
+
+    expect(await screen.findByText('Reviews are unavailable right now.')).toBeTruthy();
+    const preview = screen.getByRole('article', { name: 'Guest preview' });
+    expect(await within(preview).findByText('₫1,200,000')).toBeTruthy();
   });
 
   it('does not show the Partner sharing (PMS) card or ask for its data (PMS dropped on 20 Dec 2026)', async () => {

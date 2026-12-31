@@ -7,8 +7,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 
 /**
- * Object storage for the API tests, in memory. MinioImageStorage itself is checked by the local run against a
- * real MinIO (see the room-service README), because no MinIO image can be pulled in the test environment.
+ * Object storage for the API tests, in memory. {@link StoredPhotosTest} checks MinioImageStorage against the storage
+ * of Compose.
  */
 public class InMemoryImageStorage implements ImageStorage {
 

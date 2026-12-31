@@ -81,12 +81,15 @@ export function guestName(booking: Pick<BookingListItem, 'customerName'>) {
   return booking.customerName?.trim() || 'Guest';
 }
 
-/** What declining or cancelling does, and the message the guest must get. Both dialogs say the same (Figma 60:1691, 9:1144). */
+/**
+ * What declining or cancelling does, and why. Both dialogs say the same (Figma 60:1691, 9:1144). Figma calls the reason a
+ * message that the guest gets by email, but CP-01 has no field for it, so it never leaves the Provider Portal.
+ */
 function giveBackDialog(booking: BookingListItem) {
   const rooms = booking.quantity > 1 ? `${booking.quantity} × ${booking.roomName}. The rooms become` : `${booking.roomName}. The room becomes`;
   return {
     message: `${datesText(booking)} · ${rooms} free again, and the guest gets ${formatMoney(booking.totalAmount)} back as a separate transfer from your account.`,
-    reason: { label: 'Message to the guest', required: true, maxLength: 500, hint: 'The guest sees this in the email we send.' },
+    reason: { label: 'Reason', required: true, maxLength: 500, hint: 'We save this with the booking. The guest doesn’t see it.' },
     tone: 'danger' as const,
   };
 }
@@ -113,6 +116,13 @@ export function cancelDialog(booking: BookingListItem): ConfirmOptions {
   };
 }
 
+/** The Booking Service refused: a booking can be cancelled or declined only before its check-in day. Trying again can't help. */
+const NOT_CANCELLABLE: ToastInput = {
+  message: 'This booking can’t be cancelled any more, because the check-in day has started.',
+  tone: 'danger',
+  durationMs: 0,
+};
+
 /** The message after Cancel booking. One that says the booking changed, or that we can't tell, stays until it is closed. */
 export function cancelToast(booking: BookingListItem, outcome: ActionOutcome): ToastInput {
   const name = booking.customerName?.trim() || 'the guest';
@@ -121,6 +131,7 @@ export function cancelToast(booking: BookingListItem, outcome: ActionOutcome): T
     case 'done':
       return { message: `Booking cancelled. ${Name} gets ${formatMoney(booking.totalAmount)} back.`, tone: 'ok' };
     case 'failed':
+      if (outcome.reason === 'not-cancellable') return NOT_CANCELLABLE;
       return { message: `We couldn’t cancel the stay of ${name}. Please try again.`, tone: 'danger' };
     case 'unknown':
       return { message: `We can’t tell if the stay of ${name} was cancelled. Reload the page to check.`, tone: 'danger', durationMs: 0 };
@@ -146,7 +157,7 @@ export function outcomeToast(action: 'confirm' | 'decline', booking: BookingList
   const name = booking.customerName?.trim() || 'the guest';
   const Name = booking.customerName?.trim() || 'The guest';
   if (outcome.kind === 'done') {
-    // Figma adds "and started your payout", but confirming a paid booking moves no money.
+    // Figma adds "and started your payout", but no money moves with pay-now, and with escrow CP has only been asked.
     return action === 'confirm'
       ? { message: `Booking confirmed. ${Name} gets an email.`, tone: 'ok' }
       : { message: `Request declined. ${Name} gets ${formatMoney(booking.totalAmount)} back.`, tone: 'ok' };
@@ -155,6 +166,7 @@ export function outcomeToast(action: 'confirm' | 'decline', booking: BookingList
     if (outcome.reason === 'payment-not-received') {
       return { message: `The payment from ${name} hasn’t arrived yet, so this booking can’t be confirmed.`, tone: 'danger' };
     }
+    if (outcome.reason === 'not-cancellable') return NOT_CANCELLABLE;
     return { message: `We couldn’t ${action} the request from ${name}. Please try again.`, tone: 'danger' };
   }
   if (outcome.kind === 'unknown') {
@@ -168,7 +180,7 @@ export function outcomeToast(action: 'confirm' | 'decline', booking: BookingList
     case 'CANCELLED_BY_PROVIDER':
       return changed('it was already declined.');
     case 'APPROVED':
-      return changed('it was already confirmed.');
+      return changed(action === 'decline' ? 'it was already confirmed, so nothing was cancelled.' : 'it was already confirmed.');
     default:
       return changed('it is not a new request any more.');
   }

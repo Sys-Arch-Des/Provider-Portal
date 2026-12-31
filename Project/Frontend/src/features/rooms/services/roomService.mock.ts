@@ -1,6 +1,7 @@
 // In-memory RoomService with the data of the Figma frame "2.4 Rooms".
 // Hoi An is in the design only: room-service doesn't list it as a city.
 import type { ArchivedRoomDetail, ArchivedRoomView, BranchView, CityView, NightStatus, Occupancy, RoomImageView, RoomType, RoomView, Tonight } from '../types';
+import { HttpError } from '../../../services/http/httpClient';
 import type { RoomService } from './roomService';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -114,17 +115,6 @@ const ARCHIVED_DETAILS: ArchivedRoomDetail[] = [
   },
 ];
 
-const ARCHIVED: ArchivedRoomView[] = [
-  {
-    roomId: 'attic-twin', branchId: 'riverside', name: 'Attic Twin', roomType: 'SINGLE_TWIN_BED',
-    pricePerNight: { amount: 850_000, currency: 'VND' }, archivedAt: '2026-11-02T03:00:00Z',
-  },
-  {
-    roomId: 'family-bunk', branchId: 'district-1', name: 'Family Bunk', roomType: 'BUNK_BED',
-    pricePerNight: { amount: 600_000, currency: 'VND' }, archivedAt: '2026-10-18T03:00:00Z',
-  },
-];
-
 /** Today in the browser's time zone, YYYY-MM-DD. */
 function localToday(): string {
   const d = new Date();
@@ -132,6 +122,9 @@ function localToday(): string {
 }
 
 const MAX_PHOTOS = 10;
+
+const roomNotFound = () =>
+  new HttpError(404, { code: 'ROOM_NOT_FOUND', message: 'The room does not exist.', retryable: false });
 
 function touch(room: RoomView) {
   room.version += 1;
@@ -142,6 +135,7 @@ export function createMockRoomService(latencyMs = 400): RoomService {
   // Each mock keeps its own list, so a property added in one test or session does not leak into another.
   const branches: BranchView[] = structuredClone(BRANCHES);
   const rooms: RoomView[] = structuredClone(ROOMS);
+  const archived: ArchivedRoomDetail[] = structuredClone(ARCHIVED_DETAILS);
   let imageCount = 0;
   return {
     async listBranches() {
@@ -208,13 +202,37 @@ export function createMockRoomService(latencyMs = 400): RoomService {
     async getRoom(roomId) {
       await sleep(latencyMs);
       const found = rooms.find((r) => r.roomId === roomId);
-      if (!found) throw new Error(`No room ${roomId}`);
+      if (!found) throw roomNotFound();
+      return structuredClone(found);
+    },
+    async updateRoom(roomId, version, request) {
+      await sleep(latencyMs);
+      const found = rooms.find((r) => r.roomId === roomId);
+      if (!found) throw roomNotFound();
+      if (found.version !== version) {
+        throw new HttpError(409, {
+          code: 'VERSION_CONFLICT', message: 'The room was changed somewhere else.', retryable: false,
+        });
+      }
+      Object.assign(found, {
+        name: request.name.trim(),
+        description: request.description?.trim() ?? '',
+        roomType: request.roomType,
+        maxGuests: request.maxGuests,
+        quantity: request.quantity,
+        pricePerNight: { ...found.pricePerNight, amount: request.pricePerNightMinor },
+        availableFrom: request.availableFrom ?? null,
+        availableUntil: request.availableUntil ?? null,
+        bookable: request.bookable,
+        amenities: [...request.amenities].sort(),
+      } satisfies Partial<RoomView>);
+      touch(found);
       return structuredClone(found);
     },
     async uploadRoomImage(roomId, file) {
       await sleep(latencyMs);
       const found = rooms.find((r) => r.roomId === roomId);
-      if (!found) throw new Error(`No room ${roomId}`);
+      if (!found) throw roomNotFound();
       if (found.images.length >= MAX_PHOTOS) throw new Error('A room can have at most 10 images');
       // The browser shows the file itself; tests (no object URLs) get a picture with the file's name.
       const url = typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : picture(file.name, '#cfd8c4', 0).url;
@@ -232,6 +250,21 @@ export function createMockRoomService(latencyMs = 400): RoomService {
       touch(found);
       return structuredClone(found);
     },
+    async archiveRoom(roomId) {
+      await sleep(latencyMs);
+      const index = rooms.findIndex((r) => r.roomId === roomId);
+      if (index < 0) throw roomNotFound();
+      const bookings = [...(NIGHTS[roomId] ?? '')].filter((n) => n !== 'F').length;
+      if (bookings > 0) {
+        throw new HttpError(409, {
+          code: 'ROOM_HAS_BOOKINGS', message: 'The room has bookings that have not ended.', retryable: false,
+        });
+      }
+      const [room] = rooms.splice(index, 1);
+      const detail = { room, archivedAt: new Date().toISOString(), reason: 'Archived by the provider' };
+      archived.unshift(detail);
+      return structuredClone(detail);
+    },
     async getOccupancy(branchId): Promise<Occupancy> {
       await sleep(latencyMs);
       const branchRooms = rooms.filter((r) => r.branchId === branchId);
@@ -246,12 +279,14 @@ export function createMockRoomService(latencyMs = 400): RoomService {
     },
     async listArchivedRooms(branchId) {
       await sleep(latencyMs);
-      return structuredClone(ARCHIVED.filter((r) => r.branchId === branchId));
+      return archived.filter((d) => d.room.branchId === branchId).map(({ room: r, archivedAt }): ArchivedRoomView => ({
+        roomId: r.roomId, branchId, name: r.name, roomType: r.roomType, pricePerNight: { ...r.pricePerNight }, archivedAt,
+      }));
     },
     async getArchivedRoom(roomId) {
       await sleep(latencyMs);
-      const found = ARCHIVED_DETAILS.find((d) => d.room.roomId === roomId);
-      if (!found) throw new Error(`No archived room ${roomId}`);
+      const found = archived.find((d) => d.room.roomId === roomId);
+      if (!found) throw roomNotFound();
       return structuredClone(found);
     },
   };

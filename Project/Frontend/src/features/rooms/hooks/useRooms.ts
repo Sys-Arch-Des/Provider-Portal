@@ -28,10 +28,14 @@ export type RoomsState =
       totalRooms: number | null;
     };
 
+// The page waits for the nights this long, then shows the rooms without them. A stopped Booking Service answers sooner
+// (503); one that hangs would otherwise hide the rooms until the Gateway gives up, after 35 s.
+const NIGHTS_LIMIT_MS = 5000;
+
 async function loadProperty(service: RoomService, branch: BranchView, signal: AbortSignal): Promise<Property> {
   const [rooms, occupancy, archivedRooms] = await Promise.all([
     service.listRooms(branch.branchId, signal).catch(() => null),
-    service.getOccupancy(branch.branchId, signal).catch(() => null),
+    service.getOccupancy(branch.branchId, AbortSignal.any([signal, AbortSignal.timeout(NIGHTS_LIMIT_MS)])).catch(() => null),
     service.listArchivedRooms(branch.branchId, signal).catch(() => null),
   ]);
   return { branch, rooms, roomCount: rooms && rooms.reduce((sum, r) => sum + r.quantity, 0), occupancy, archivedRooms };

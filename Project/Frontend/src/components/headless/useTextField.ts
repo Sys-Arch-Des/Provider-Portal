@@ -9,6 +9,8 @@ export interface UseTextFieldOptions {
   onChange?: (value: string) => void;
   description?: ReactNode;
   error?: ReactNode;
+  /** Id of an element outside the field that also describes it, such as a password checklist. */
+  describedBy?: string;
   readOnly?: boolean;
   disabled?: boolean;
   required?: boolean;
@@ -20,7 +22,7 @@ export function useTextField(opts: UseTextFieldOptions) {
   const inputId = opts.id ?? `${id}-input`;
   const descriptionId = opts.description ? `${fieldId}-desc` : undefined;
   const errorId = opts.error ? `${fieldId}-err` : undefined;
-  const describedBy = [descriptionId, errorId].filter(Boolean).join(' ') || undefined;
+  const describedBy = [opts.describedBy, descriptionId, errorId].filter(Boolean).join(' ') || undefined;
 
   return {
     hasError: Boolean(opts.error),

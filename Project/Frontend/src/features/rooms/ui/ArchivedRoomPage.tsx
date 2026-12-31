@@ -6,6 +6,7 @@ import { Chip } from '../../../components/common/Chip';
 import { formatMoney } from '../../../utils/money';
 import { useArchivedRoom } from '../hooks/useArchivedRoom';
 import { AMENITIES, ROOM_TYPE_LABELS, type ArchivedRoomDetail } from '../types';
+import { RoomNotFound } from './RoomNotFound';
 import { formatDate, plural, sortedImages } from './roomText';
 import '../../../components/common/ui.css';
 import './room-edit.css';
@@ -16,6 +17,9 @@ export function ArchivedRoomPage() {
 
   if (state.status === 'loading') {
     return <main className="re-page"><p className="re-message">Loading the archived room…</p></main>;
+  }
+  if (state.status === 'not-found') {
+    return <RoomNotFound>We can’t find an archived room at this address.</RoomNotFound>;
   }
   if (state.status === 'error') {
     return (

@@ -5,20 +5,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import com.roomscanner.pp.account.RegistrationController.ApiError;
-import com.roomscanner.pp.account.RegistrationController.ErrorEnvelope;
 import com.roomscanner.pp.account.RegistrationFailure.FieldError;
 import com.roomscanner.pp.account.SessionService.IssuedTokens;
 
-import org.springframework.dao.DataAccessException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.transaction.TransactionException;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -59,27 +53,13 @@ final class SessionController {
     @GetMapping("/session")
     ResponseEntity<SessionResponse> session(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
-        if (authorization == null || !authorization.startsWith(BEARER)) throw SessionFailures.invalidSession();
+        // The scheme name is the same in any case (RFC 9110 §11.1).
+        if (authorization == null || !authorization.regionMatches(true, 0, BEARER, 0, BEARER.length())) {
+            throw SessionFailures.invalidSession();
+        }
         var access = sessions.authenticate(authorization.substring(BEARER.length()));
         return noStore(HttpStatus.OK).body(new SessionResponse(access.accountId(), access.role(), access.sessionId(),
                 access.expiresAt()));
-    }
-
-    @ExceptionHandler(RegistrationFailure.class)
-    ResponseEntity<ErrorEnvelope> failure(RegistrationFailure failure) {
-        return noStore(failure.status).contentType(MediaType.APPLICATION_JSON).body(new ErrorEnvelope(new ApiError(failure.code, failure.getMessage(),
-                failure.status == HttpStatus.SERVICE_UNAVAILABLE, failure.fieldErrors)));
-    }
-
-    @ExceptionHandler(HttpMessageNotReadableException.class)
-    ResponseEntity<ErrorEnvelope> invalidBody() {
-        return failure(RegistrationFailure.validation(List.of(new FieldError("body", "Send a valid JSON request."))));
-    }
-
-    // Redis failures reach this handler as DataAccessException too.
-    @ExceptionHandler({DataAccessException.class, TransactionException.class})
-    ResponseEntity<ErrorEnvelope> storeUnavailable() {
-        return failure(SessionFailures.unavailable());
     }
 
     private static String required(RefreshRequest body) {

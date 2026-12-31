@@ -1,7 +1,7 @@
 // Loads one booking for its page. The page has the booking id as its key, so another booking starts from a new hook and
 // an answer for this one can never reach it.
 import { useCallback, useEffect, useState } from 'react';
-import { HttpError } from '../../../services/http/httpClient';
+import { isNotFound } from '../../../services/http/httpClient';
 import { bookingFilterStore, useBookingFilter } from '../../../stores/bookingFilterStore';
 import { ALL_PROPERTIES, withChange } from '../bookingList';
 import { useBookingService } from '../services/BookingServiceContext';
@@ -13,8 +13,6 @@ export type BookingState =
   | { status: 'ready'; booking: BookingDetail }
   | { status: 'not-found' }
   | { status: 'error' };
-
-const isNotFound = (e: unknown) => e instanceof HttpError && e.status === 404;
 
 export interface UseBooking {
   state: BookingState;

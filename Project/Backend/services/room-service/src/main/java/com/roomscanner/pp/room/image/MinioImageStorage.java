@@ -13,8 +13,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * Room images in MinIO over the S3 API (report §3.3: object storage under the {@code rooms/} prefix).
- * The bucket is made on the first upload, readable by anyone, so the service starts even while MinIO is down
+ * Room images in S3 storage, through the MinIO client (report §3.3: object storage under the {@code rooms/} prefix).
+ * The bucket is made on the first upload, readable by anyone, so the service starts even while the storage is down
  * and browsers (and the Customer Portal, through Search) load the images straight from storage.
  */
 @Component

@@ -1,0 +1,13 @@
+# Added to the main application.yml. Port 1 is closed, so a test uses Redis only when it starts its own container
+# and never saves routes in a Redis that a developer runs on localhost. The relay of the outbox and the job that writes
+# missing events wait an hour, so they never change an account or call Kafka in the middle of a test.
+account:
+  profile-events:
+    publish-missing-interval: 1h # see ProviderProfileEventsTest, which runs the job and the relay itself
+  routing:
+    redis:
+      port: 1
+pp:
+  messaging:
+    outbox:
+      poll-interval: 1h

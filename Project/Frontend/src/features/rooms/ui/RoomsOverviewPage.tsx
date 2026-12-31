@@ -1,5 +1,6 @@
 // Page for SRS 2.4 "Rooms" (Figma "2.4 Rooms"): property tabs, the rooms of the open property, and a
 // summary of one room. Data comes from useRooms; changes are made on the pages it links to.
+import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Button } from '../../../components/common/Button';
 import { PageHeading } from '../../../components/common/PageHeading';
@@ -21,7 +22,8 @@ function Summary({ properties, totalRooms }: { properties: Property[]; totalRoom
   );
 }
 
-export function RoomsOverviewPage() {
+/** notice: shown under the heading, for something another module has to tell the provider. */
+export function RoomsOverviewPage({ notice }: { notice?: ReactNode }) {
   const rooms = useRooms();
   // The open property is in the URL, so Back from a room returns to the same tab.
   const [params, setParams] = useSearchParams();
@@ -47,6 +49,7 @@ export function RoomsOverviewPage() {
         </div>
       </div>
 
+      {notice}
       {rooms.status === 'loading' && <p className="rm-message">Loading rooms…</p>}
       {rooms.status === 'error' && (
         <div className="rm-message">

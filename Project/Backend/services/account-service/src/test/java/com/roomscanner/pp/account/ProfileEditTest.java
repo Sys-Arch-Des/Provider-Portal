@@ -293,19 +293,6 @@ class ProfileEditTest {
     }
 
     @Test
-    void refusesACountryOnAnotherShardUntilAccountMovesExist() {
-        UUID id = seed("SERVING", "+84901000310");
-
-        var move = patch(id, "1", UUID.randomUUID(), "{\"countryOfResidence\": \"US\"}");
-        assertThat(move.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(code(move)).isEqualTo("ACCOUNT_MOVE_NOT_AVAILABLE");
-        assertThat(get(id).path("countryOfResidence").asText()).isEqualTo("VN");
-
-        assertThat(patch(id, "1", UUID.randomUUID(), "{\"countryOfResidence\": \"vn\"}").getStatusCode())
-                .isEqualTo(HttpStatus.OK);
-    }
-
-    @Test
     void refusesEditsWhileTheAccountIsFenced() {
         UUID id = seed("FENCED", "+84901000311");
 

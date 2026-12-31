@@ -45,6 +45,12 @@ export interface RoomRequest {
   amenities: string[];
 }
 
+/**
+ * Body of PUT /api/v1/rooms/{roomId}: every field is replaced, so a description or date left out is cleared.
+ * The currency stays the one of the property's city.
+ */
+export type RoomUpdateRequest = RoomRequest;
+
 /** A city a property can be in. GET /api/v1/cities */
 export interface CityView {
   cityCode: string;
@@ -88,6 +94,22 @@ export interface RoomView {
   updatedAt: string;
 }
 
+/** One room's units that are taken on one night. */
+export interface TakenUnits {
+  booked: number;
+  /** Booking requests the provider hasn't answered yet. */
+  newRequests: number;
+}
+
+/** GET /api/v1/bookings/nights?branchId=… (Booking Service): the next 14 nights of a branch's rooms. */
+export interface BranchNights {
+  /** Tonight at the property, YYYY-MM-DD; null when Booking Service knows no rooms of the branch. */
+  from: string | null;
+  /** nights[0] is `from`. A room added a moment ago can be missing. */
+  rooms: { roomId: string; nights: TakenUnits[] }[];
+}
+
+/** BOOKED when any unit of the room is booked, else NEW_REQUEST when there is one, else FREE. */
 export type NightStatus = 'BOOKED' | 'NEW_REQUEST' | 'FREE';
 
 /** The next nights of every room in one branch. */
@@ -99,11 +121,7 @@ export interface Occupancy {
 }
 
 /** How many units of one room are taken tonight. */
-export interface Tonight {
-  booked: number;
-  /** Booking requests the provider hasn't answered yet. */
-  newRequests: number;
-}
+export type Tonight = TakenUnits;
 
 /** One archived room, read-only. GET /api/v1/rooms/archived/{roomId} */
 export interface ArchivedRoomDetail {

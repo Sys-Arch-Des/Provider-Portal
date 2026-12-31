@@ -9,9 +9,11 @@ describe('PasswordRule', () => {
       <TextField label="Password" type="password" description={<PasswordRule password="Ab1!" />} />,
     );
     const input = screen.getByLabelText('Password');
-    const list = screen.getByRole('list', { name: 'Password requirements' });
+    const list = screen.getByRole('list');
     const rules = within(list).getAllByRole('listitem');
     expect(document.getElementById(input.getAttribute('aria-describedby')!)?.contains(list)).toBe(true);
+    // Chrome reads an aria-label in a description instead of the text under it.
+    expect(list.closest('[aria-label]')).toBeNull();
     expect(rules.map((rule) => rule.textContent)).toEqual([
       expect.stringContaining('8 characters or more (not met)'),
       expect.stringContaining('One capital letter (met)'),

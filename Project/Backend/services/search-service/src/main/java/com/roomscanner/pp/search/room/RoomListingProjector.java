@@ -2,6 +2,7 @@ package com.roomscanner.pp.search.room;
 
 import java.util.UUID;
 
+import com.roomscanner.pp.search.profile.ProviderProfileProjector;
 import com.roomscanner.pp.search.shard.SearchDatabases;
 import com.roomscanner.pp.search.shard.SearchShardRouter;
 import org.slf4j.Logger;
@@ -41,7 +42,8 @@ class RoomListingProjector {
         }
         if (room.active()) {
             upsertListing(country, room);
-            copyProviderProfile(country, room);
+            // A room event has no provider name. If the profile came first, the listing takes it from there (M2-67).
+            ProviderProfileProjector.fillListings(country, room.providerId());
         } else {
             country.update("DELETE FROM search_listing WHERE room_id = ? AND source_version < ?", room.roomId(),
                     room.sourceVersion());
@@ -82,18 +84,6 @@ class RoomListingProjector {
                 room.pricePerNight().currency(), room.quantity(), room.capacity(), room.bookable(),
                 room.availableFrom(), room.availableUntil(), room.imageUrls(), room.description(),
                 room.branchAddress(), room.sourceVersion());
-    }
-
-    /** A room event has no provider name, so a new room takes the profile from another room of its provider. */
-    private static void copyProviderProfile(JdbcTemplate country, RoomUpserted room) {
-        country.update("""
-                UPDATE search_listing
-                SET provider_name = profile.provider_name, provider_category = profile.provider_category,
-                    logo_url = profile.logo_url
-                FROM (SELECT provider_name, provider_category, logo_url FROM search_listing
-                      WHERE provider_id = ? AND provider_name IS NOT NULL LIMIT 1) profile
-                WHERE room_id = ? AND search_listing.provider_name IS NULL
-                """, room.providerId(), room.roomId());
     }
 
     private void upsertRoute(RoomUpserted room) {

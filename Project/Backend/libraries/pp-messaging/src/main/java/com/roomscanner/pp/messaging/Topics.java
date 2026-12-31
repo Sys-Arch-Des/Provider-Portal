@@ -39,4 +39,6 @@ public final class Topics {
 
     // Internal PP events
     public static final String ROOM_EVENTS = "pp.room.events";
+    public static final String RATING_EVENTS = "pp.rating.events";
+    public static final String PROFILE_EVENTS = "pp.profile.events";
 }

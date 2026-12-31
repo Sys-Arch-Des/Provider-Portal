@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryRouter } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HttpError } from '../../services/http/httpClient';
 import { RoomServiceProvider, createMockRoomService } from '../rooms';
 import { GuestRoomPage, SearchServiceProvider, createMockSearchService, type SearchService } from '.';
@@ -24,6 +24,8 @@ function renderRoom(roomId: string, query = STAY, service: SearchService = creat
 }
 
 describe('Room as guests see it', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it('shows the room for the searched dates and guests', async () => {
     const service = createMockSearchService(0);
     const getRoom = vi.spyOn(service, 'getRoom');
@@ -38,11 +40,34 @@ describe('Room as guests see it', () => {
       'Private bathroom',
       'Air conditioning',
     ]);
-    expect(screen.getByRole('list', { name: 'Photos' }).tabIndex).toBe(0); // the row scrolls sideways on phones
     expect(screen.getAllByRole('img').map((i) => i.getAttribute('alt'))).toEqual([1, 2, 3].map((n) => `Deluxe Double, photo ${n} of 3`));
     for (const text of ['₫1,200,000', '18–21 Jan · 3 nights', '2 rooms · 3 adults, 1 child', '4 rooms left on these dates']) {
       expect(screen.getByText(text)).toBeTruthy();
     }
+  });
+
+  it('lets the keyboard reach the photos only on phones, where the row scrolls', async () => {
+    let phone = false;
+    let resized = () => {};
+    const addEventListener = vi.fn((_: string, changed: () => void) => {
+      resized = changed;
+    });
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      get matches() {
+        return query === '(max-width: 767px)' && phone;
+      },
+      addEventListener,
+      removeEventListener: () => {},
+    }));
+    renderRoom(LOTUS);
+
+    const photos = await screen.findByRole('list', { name: 'Photos' });
+    expect(photos.hasAttribute('tabindex')).toBe(false);
+    // The page can show the photos a moment before it listens for a new size.
+    await waitFor(() => expect(addEventListener).toHaveBeenCalled());
+    phone = true;
+    act(() => resized());
+    expect(photos.tabIndex).toBe(0);
   });
 
   it('is a preview: nothing on it books', async () => {
@@ -66,6 +91,14 @@ describe('Room as guests see it', () => {
     expect(screen.getByText(/No reviews yet/)).toBeTruthy();
     expect(screen.getByText('No rooms left on these dates')).toBeTruthy();
     expect(screen.queryByRole('list')).toBeNull();
+  });
+
+  it('opens a room whose property has no published name or address yet', async () => {
+    const mock = createMockSearchService(0);
+    renderRoom(LOTUS, STAY, { ...mock, getRoom: async (...args) => ({ ...(await mock.getRoom(...args)), providerName: null, branchAddress: null }) });
+
+    expect(await screen.findByRole('heading', { name: 'Deluxe Double' })).toBeTruthy();
+    expect(document.querySelector('.gr-meta')?.textContent).toBe('Double bed · up to 2 guests · 4.6 from 212 reviews');
   });
 
   it('says when the room does not exist and leads to Guest view', async () => {

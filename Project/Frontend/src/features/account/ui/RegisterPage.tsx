@@ -14,7 +14,9 @@ import { AccountScreen } from './AccountScreen';
 import { GoogleButton } from './GoogleButton';
 
 export function RegisterPage() {
-  const { values, errors, error, busy, submitted, rejections, change, submit, goBack } = useRegisterForm();
+  const {
+    values, errors, error, busy, submitted, earlier, rejections, change, submit, goBack, openEarlier,
+  } = useRegisterForm();
   const formRef = useRef<HTMLFormElement>(null);
   const [cameBack, setCameBack] = useState(false);
 
@@ -54,10 +56,16 @@ export function RegisterPage() {
           <SelectField {...field('countryOfResidence')} label="Country of residence" options={residenceCountries}
             placeholder="Select a country" />
           <TextField {...field('address')} label="Address" autoComplete="street-address" />
-          <TextField {...field('password')} label="Password" type="password" autoComplete="new-password" />
+          <TextField {...field('password')} label="Password" type="password" autoComplete="new-password"
+            describedBy="register-password-rules" />
           <TextField {...field('confirmPassword')} label="Repeat password" type="password" autoComplete="new-password" />
         </div>
-        <PasswordRule password={values.password} />
+        <PasswordRule id="register-password-rules" password={values.password} />
+        {earlier && (
+          <p className="account-text">
+            No activation email? <Button variant="link" onClick={openEarlier}>Back to “Turn on your account”</Button>
+          </p>
+        )}
         <div className="account-actions account-actions--row">
           {/* aria-disabled instead of Button's busy (which sets disabled), so focus stays on the button while sending. */}
           <Button type="submit" variant="primary" aria-busy={busy || undefined} aria-disabled={busy || undefined}>

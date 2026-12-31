@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { RoomServiceProvider } from '../services/RoomServiceContext';
 import type { RoomService } from '../services/roomService';
 import { createMockRoomService } from '../services/roomService.mock';
@@ -67,5 +67,24 @@ describe('useRooms', () => {
     act(() => result.current.reload());
     expect(result.current.status).toBe('loading');
     await ready(result);
+  });
+
+  it('shows the rooms without the nights when Booking Service never answers', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+      const ctrl = new AbortController();
+      setTimeout(() => ctrl.abort(), 20);
+      return ctrl.signal;
+    });
+    // Like fetch: no answer, until the signal ends the call.
+    const getOccupancy: RoomService['getOccupancy'] = (_, signal) =>
+      new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(new Error('aborted'))));
+    const result = renderRooms({ getOccupancy });
+
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    if (result.current.status !== 'ready') throw new Error('not ready');
+    expect(timeout).toHaveBeenCalledWith(5000);
+    expect(result.current.properties[0].rooms).toHaveLength(3);
+    expect(result.current.properties[0].occupancy).toBeNull();
+    timeout.mockRestore();
   });
 });
