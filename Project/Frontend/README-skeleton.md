@@ -37,8 +37,9 @@ Set these in `.env.local` for `npm run dev`, or as Docker build args. They are r
 Every portal page needs a sign-in. The session is only kept in memory, so reloading the page signs you out.
 
 - **Sample data** (default): press "Fill in the demo account" on `/sign-in`.
-- **Real services** (`VITE_USE_MOCK_API=false`): set `ACCOUNT_ACCESS_TOKEN_KEY` and `ACCOUNT_REFRESH_TOKEN_KEY` in
-  `Project/Infra/.env`, then register and activate an account. While a key is blank, sign-in answers `503`.
+- **Real services** (`VITE_USE_MOCK_API=false`): set `ACCOUNT_REGISTRATION_KEY`, `ACCOUNT_ACCESS_TOKEN_KEY` and
+  `ACCOUNT_REFRESH_TOKEN_KEY` in `Project/Infra/.env`, then register and activate an account. Registration answers `503`
+  while the first is blank, and sign-in while one of the other two is.
 - **Development Gateway** (`docker-compose.dev.yml`): the web app still asks for a sign-in, but the Gateway checks no token.
   The pages show the data of `DEV_PROVIDER_ID`, not of the account that signed in.
 
