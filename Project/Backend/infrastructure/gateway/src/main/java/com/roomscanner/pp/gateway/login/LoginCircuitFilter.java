@@ -1,7 +1,9 @@
 package com.roomscanner.pp.gateway.login;
 
-import static com.roomscanner.pp.gateway.login.AccountServiceCopies.neverConnected;
+import static com.roomscanner.pp.gateway.copies.ServiceCopies.choose;
+import static com.roomscanner.pp.gateway.copies.ServiceCopies.neverConnected;
 
+import com.roomscanner.pp.gateway.copies.ServiceCopies;
 import com.roomscanner.pp.gateway.error.ErrorResponses;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.io.IOException;
@@ -13,7 +15,6 @@ import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cloud.client.ServiceInstance;
-import org.springframework.cloud.client.loadbalancer.LoadBalancerUriTools;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.cloud.gateway.filter.ReactiveLoadBalancerClientFilter;
@@ -57,15 +58,17 @@ class LoginCircuitFilter implements GlobalFilter, Ordered {
 
     private final LoginCircuits circuits;
     private final AccountServiceCopies copies;
+    private final ServiceCopies serviceCopies;
     private final ErrorResponses errors;
     private final Duration responseTimeout;
     private final Duration googleResponseTimeout;
     private final Duration openFor;
 
-    LoginCircuitFilter(LoginCircuits circuits, AccountServiceCopies copies, ErrorResponses errors,
-                       LoginCircuitProperties properties) {
+    LoginCircuitFilter(LoginCircuits circuits, AccountServiceCopies copies, ServiceCopies serviceCopies,
+                       ErrorResponses errors, LoginCircuitProperties properties) {
         this.circuits = circuits;
         this.copies = copies;
+        this.serviceCopies = serviceCopies;
         this.errors = errors;
         this.responseTimeout = properties.responseTimeout();
         this.googleResponseTimeout = properties.googleResponseTimeout();
@@ -81,7 +84,7 @@ class LoginCircuitFilter implements GlobalFilter, Ordered {
         }
         boolean google = exchange.getRequest().getPath().value().startsWith(GOOGLE);
         if (!google && !isSignIn(exchange)) {
-            return copies.openCircuitsLast().flatMap(all -> sendUntilConnected(all.iterator(), exchange, chain));
+            return copies.openCircuitsLast().flatMap(all -> serviceCopies.sendUntilConnected(all.iterator(), exchange, chain));
         }
         return withWholeBody(exchange).flatMap(ready -> google
                         ? copies.openCircuitsLast().flatMap(all -> sendGoogleToNext(all.iterator(), ready, chain))
@@ -162,26 +165,6 @@ class LoginCircuitFilter implements GlobalFilter, Ordered {
             ServerWebExchangeUtils.reset(exchange);
             return neverConnected(error) ? sendGoogleToNext(copies, exchange, chain) : unavailable(exchange);
         });
-    }
-
-    /** The body is sent only once a connection is open, so a refused one leaves it unread for the next copy. */
-    private Mono<Void> sendUntilConnected(Iterator<ServiceInstance> copies, ServerWebExchange exchange,
-                                          GatewayFilterChain chain) {
-        if (!copies.hasNext()) {
-            return errors.unavailable(exchange);
-        }
-        ServiceInstance copy = copies.next();
-        choose(copy, exchange);
-        return chain.filter(exchange).onErrorResume(AccountServiceCopies::neverConnected, error -> {
-            log.warn("Account Service at {}:{} could not be reached: {}", copy.getHost(), copy.getPort(), error.toString());
-            ServerWebExchangeUtils.reset(exchange);
-            return sendUntilConnected(copies, exchange, chain);
-        });
-    }
-
-    private static void choose(ServiceInstance copy, ServerWebExchange exchange) {
-        exchange.getAttributes().put(ServerWebExchangeUtils.GATEWAY_REQUEST_URL_ATTR,
-                LoadBalancerUriTools.reconstructURI(copy, exchange.getRequest().getURI()));
     }
 
     private static boolean isNoAnswer(Throwable error) {

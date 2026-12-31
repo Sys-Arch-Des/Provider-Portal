@@ -337,6 +337,40 @@ CP sends `booking.quote.release.request` when the customer abandons a quote or C
 
 Shown by `HoldReleaseTest` (every state, the races) and `QuoteKafkaTest` (a payment after a release, 20 payments and releases at the same time).
 
+## Two copies of the service (PP-BOOK-U01, #281)
+
+Both copies use the same databases and the same Kafka group `rs.pp.booking`, so each request goes to one of them.
+
+- **Partitions decide who gets what.** Kafka gives each partition of `rs.pp.booking.request` to one copy. With 1 partition the second copy only waits, so the topic needs 3. Partitions can be added later, but never removed.
+- **A copy that crashed** says nothing to Kafka. After 10 s of silence (`session.timeout.ms`) Kafka gives its partitions to the other copy, which took about 12 s in the test. CP makes four attempts of 5 s, so its third attempt gets the answer. With Kafka's default of 45 s it took 48 s, and CP had given up.
+- **An order in progress** is booked once. If it was not written yet, the database rolls it back and the resend books it. If it was written but not answered, the resend gets the stored decision.
+- **Each copy needs its own reply group.** Leave `INSTANCE` empty, or give each copy a different one.
+
+Compose starts both copies. `Project/Infra/scripts/check-booking-failover.mjs` takes one away on a running disposable stack and brings it back. Measured on 31 December 2026 on one Mac:
+
+| What | Time |
+|---|---|
+| CP's quote or order when a copy crashes (`docker kill`), with its resends | 10.0 to 13.1 s (6 runs) |
+| The same while a copy is stopping (`docker stop`) | 0.0 to 5.1 s (4 runs): at most one resend |
+| A page or an approval through the gateway, when a copy is gone | at most 2.2 s |
+| How long Eureka still lists a crashed copy. Until then some pages take these 2 s longer | 123 s (1 run) |
+| The copy is in Eureka again, after it is started | 2.3 s |
+| It reads requests from Kafka again | 2.6 to 4.8 s |
+
+A normal stop takes about 4 s, and up to 40 s while quotes are running (`stop_grace_period` in Compose). With Docker's own limit a copy can be killed before it leaves Eureka.
+
+A copy whose process dies is started again by Docker. One that was killed or stopped with a `docker` command stays down until someone starts it.
+
+`TwoCopiesTest` runs the copies as two processes on real Kafka and PostgreSQL, and kills one with SIGKILL while an order is in progress.
+
+**A Kafka volume from before this change** keeps its topics with 1 partition. Raise the request topic once, from `Project/Infra`:
+
+```sh
+docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --alter --topic rs.pp.booking.request --partitions 3
+```
+
+**On Machine 4** `rs.pp.booking.request` has 1 partition (checked on 31 December 2026). Until it has 3, one copy reads all requests there and the other one only takes over.
+
 ## Run and test
 
 ```bash

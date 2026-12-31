@@ -43,6 +43,8 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      # Topics are created at first use. With the default of 1 partition, a second copy of a service gets no requests.
+      KAFKA_NUM_PARTITIONS: 3
     ports:
       - "127.0.0.1:29092:29092"
     volumes:
@@ -57,7 +59,7 @@ services:
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
-    # The services keep up to 110 connections open, and each extra copy of Account Service 30 more. The default limit is
+    # The services keep up to 135 connections open, and each extra copy of Account Service 30 more. The default limit is
     # 100, so a second copy could not start (#294). See "Database connections" in Project/Backend/README.md.
     command: ["postgres", "-c", "max_connections=200"]
     environment:
@@ -270,6 +272,11 @@ services:
     <<: *pp-service
     build: { <<: *backend, dockerfile: services/booking-service/Dockerfile }
     image: provider-portal/booking-service
+    # Two copies, so one takes over when the other stops (PP-BOOK-U01). Check it with scripts/check-booking-failover.mjs.
+    deploy: { replicas: 2 }
+    # A copy that stops first finishes its running quotes (at most 30 s) and then leaves Eureka. Docker kills it after
+    # this time; its own default is too short.
+    stop_grace_period: 40s
     environment:
       EUREKA_URL: *eureka-url
       LOGGING_LEVEL_COM_NETFLIX_DISCOVERY_SHARED_TRANSPORT_DECORATOR: WARN # this block replaces the shared environment

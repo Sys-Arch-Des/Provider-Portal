@@ -44,6 +44,12 @@ public abstract class BookingDatabasesTestSupport {
 
     /** The whole Booking service on these databases and the given Kafka, on a free HTTP port. */
     protected static ConfigurableApplicationContext startService(String kafka, String... settings) {
+        return new SpringApplicationBuilder(BookingServiceApplication.class)
+                .run(serviceArguments(kafka, settings).toArray(String[]::new));
+    }
+
+    /** The command line of a service on these databases and the given Kafka, on a free HTTP port. */
+    protected static List<String> serviceArguments(String kafka, String... settings) {
         BookingDatabaseProperties databases = properties();
         var args = new ArrayList<>(List.of("--server.port=0", "--eureka.client.enabled=false",
                 "--spring.kafka.bootstrap-servers=" + kafka,
@@ -57,7 +63,7 @@ public abstract class BookingDatabasesTestSupport {
                     name + "username=" + shard.username(), name + "password=" + shard.password()));
         }
         args.addAll(List.of(settings));
-        return new SpringApplicationBuilder(BookingServiceApplication.class).run(args.toArray(String[]::new));
+        return args;
     }
 
     protected static void emptyAllTables() {

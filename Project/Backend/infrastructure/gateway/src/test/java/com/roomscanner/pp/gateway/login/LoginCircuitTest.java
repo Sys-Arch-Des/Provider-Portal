@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.roomscanner.pp.gateway.copies.ServiceCopies;
 import io.netty.channel.ConnectTimeoutException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -496,11 +497,11 @@ class LoginCircuitTest {
     /** A container that was killed refuses nothing: connecting to its address ends in one of the other two. */
     @Test
     void onlyASignInThatNeverConnectedMayGoToAnotherCopy(@Autowired HttpClientProperties http) {
-        assertThat(AccountServiceCopies.neverConnected(new ConnectException("refused"))).isTrue();
-        assertThat(AccountServiceCopies.neverConnected(new ConnectTimeoutException("timed out"))).isTrue();
-        assertThat(AccountServiceCopies.neverConnected(new NoRouteToHostException("gone"))).isTrue();
-        assertThat(AccountServiceCopies.neverConnected(new TimeoutException("no answer"))).isFalse();
-        assertThat(AccountServiceCopies.neverConnected(new IOException("connection reset"))).isFalse();
+        assertThat(ServiceCopies.neverConnected(new ConnectException("refused"))).isTrue();
+        assertThat(ServiceCopies.neverConnected(new ConnectTimeoutException("timed out"))).isTrue();
+        assertThat(ServiceCopies.neverConnected(new NoRouteToHostException("gone"))).isTrue();
+        assertThat(ServiceCopies.neverConnected(new TimeoutException("no answer"))).isFalse();
+        assertThat(ServiceCopies.neverConnected(new IOException("connection reset"))).isFalse();
         // has to end well before the 5 seconds for an answer, or a dead address looks like a slow copy
         assertThat(http.getConnectTimeout()).isEqualTo(2_000);
     }
