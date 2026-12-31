@@ -13,7 +13,7 @@ import java.util.UUID;
  */
 record PagePosition(float relevance, float similarity, BigDecimal rating, UUID providerId) {
 
-    private static final String RATING = "-1|[0-5](\\.\\d)?";
+    private static final String RATING = "-1|[0-5](\\.\\d{1,2})?";
 
     /** The opaque cursor of the contract. It is valid only for the search it was made for. */
     String toCursor(SearchCriteria criteria) {

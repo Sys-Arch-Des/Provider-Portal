@@ -118,6 +118,17 @@ class SearchResponderTest extends SearchDatabasesTestSupport {
     }
 
     @Test
+    void theSecondDecimalDecidesWhichProvidersAreTheTopTwo() {
+        List<UUID> byId = Stream.generate(UUID::randomUUID).limit(3).sorted(Comparator.comparing(UUID::toString)).toList();
+        byId.forEach(this::addRoomOf);
+        rate(byId.get(0), "4.55");
+        rate(byId.get(1), "4.60");
+        rate(byId.get(2), "4.64");
+
+        assertThat(topProviders()).containsExactly(byId.get(2), byId.get(1));
+    }
+
+    @Test
     void aProviderWithoutARatingComesAfterTheRatedOnesWithTheRatingNull() {
         UUID rated = UUID.randomUUID();
         addRoomOf(rated);

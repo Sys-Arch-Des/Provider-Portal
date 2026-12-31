@@ -45,7 +45,7 @@ class ProviderRatingProjectorTest extends SearchDatabasesTestSupport {
         projector.apply(rating("4.6", 10, MORNING));
 
         for (String country : List.of("VN", "US")) {
-            assertThat(stored(country)).as(country).containsExactly(new BigDecimal("4.6"), 10);
+            assertThat(stored(country)).as(country).containsExactly(new BigDecimal("4.60"), 10);
         }
     }
 
@@ -54,13 +54,13 @@ class ProviderRatingProjectorTest extends SearchDatabasesTestSupport {
         projector.apply(rating("4.6", 10, MORNING));
         projector.apply(rating("4.6", 10, MORNING));
         projector.apply(rating("3.0", 2, MORNING.minus(Duration.ofHours(1)))); // a late older answer
-        assertThat(stored("VN")).containsExactly(new BigDecimal("4.6"), 10);
+        assertThat(stored("VN")).containsExactly(new BigDecimal("4.60"), 10);
         assertThat(refreshedAt("VN")).isEqualTo(MORNING);
 
         projector.apply(rating("4.7", 11, MORNING.plus(Duration.ofMinutes(10))));
 
         for (String country : List.of("VN", "US")) {
-            assertThat(stored(country)).as(country).containsExactly(new BigDecimal("4.7"), 11);
+            assertThat(stored(country)).as(country).containsExactly(new BigDecimal("4.70"), 11);
         }
     }
 
@@ -96,10 +96,12 @@ class ProviderRatingProjectorTest extends SearchDatabasesTestSupport {
     }
 
     @Test
-    void theAverageIsKeptWithOneDecimalAsSearchShowsIt() {
-        projector.apply(rating("4.25", 12, MORNING));
+    void theAverageKeepsTheTwoDecimalsOfTheRatingService() {
+        projector.apply(rating("4.64", 12, MORNING));
 
-        assertThat(stored("VN")).containsExactly(new BigDecimal("4.3"), 12);
+        for (String country : List.of("VN", "US")) {
+            assertThat(stored(country)).as(country).containsExactly(new BigDecimal("4.64"), 12);
+        }
     }
 
     @Test
@@ -116,12 +118,12 @@ class ProviderRatingProjectorTest extends SearchDatabasesTestSupport {
 
         assertThatThrownBy(() -> usDown.apply(rating("4.6", 10, MORNING)))
                 .isInstanceOf(SearchDatabaseUnavailableException.class); // the error handler tries again
-        assertThat(stored("VN")).containsExactly(new BigDecimal("4.6"), 10); // US comes first, VN is written anyway
+        assertThat(stored("VN")).containsExactly(new BigDecimal("4.60"), 10); // US comes first, VN is written anyway
         assertThat(stored("US")).isEmpty();
 
         projector.apply(rating("4.6", 10, MORNING)); // the retry once US is back
-        assertThat(stored("US")).containsExactly(new BigDecimal("4.6"), 10);
-        assertThat(stored("VN")).containsExactly(new BigDecimal("4.6"), 10);
+        assertThat(stored("US")).containsExactly(new BigDecimal("4.60"), 10);
+        assertThat(stored("VN")).containsExactly(new BigDecimal("4.60"), 10);
     }
 
     @Test

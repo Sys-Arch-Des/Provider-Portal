@@ -96,6 +96,7 @@ docker run -d --rm --name pp-web --network provider-portal_default -p 127.0.0.1:
 
 - **Do not forget the build argument.** The image uses sample data without it, and the check would then say nothing about the services.
 - The web app is not in `docker-compose.yml`. Its Nginx sends `/api` to `http://gateway:8080`, so the container must be in the Compose network. If the Gateway runs somewhere else, add `-e API_UPSTREAM=http://<host>:8080`.
+- The Gateway counts everyone behind this Nginx as one address, with 20 sign-ins and registrations a minute together. That is enough for one person. On a shared machine, name the Nginx in `GATEWAY_TRUSTED_PROXIES` ("Rate limits" in `Project/Backend/README.md`).
 - Open `http://localhost:3000`. Emails are at `http://localhost:8025`. If a page answers `503` in the first minute, the services are still registering: wait and try again.
 
 **2. Prepare the data.** Register and activate a provider in the browser, and sign in. Reloading the page signs you out, because the session is only kept in memory: sign in again. Choose a "Type of property" on the profile (W3). Then add a property and a room. The room ID is in the address of "Edit a room". For the empty pages, use a second account with nothing in it.

@@ -2,6 +2,8 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
+import { createMockAccountService } from '../features/account';
+import { withService } from '../features/account/testing';
 import { ProfileApiProvider, createMockProfileApi, type MockProfileApi } from '../features/profile';
 import { ProfilePage } from './ProfilePage';
 
@@ -11,6 +13,7 @@ function renderPage(api: MockProfileApi = createMockProfileApi(0)) {
     <ProfileApiProvider api={api}>
       <RouterProvider router={router} />
     </ProfileApiProvider>,
+    { wrapper: withService(createMockAccountService()) },
   );
   return api;
 }
