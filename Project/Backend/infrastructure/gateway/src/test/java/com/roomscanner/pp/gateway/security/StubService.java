@@ -9,9 +9,9 @@ import reactor.netty.DisposableServer;
 import reactor.netty.http.server.HttpServer;
 
 /** Stands in for a service behind the gateway: records what reaches it and gives every request the same answer. */
-final class StubService {
+public final class StubService {
 
-    record Received(String path, HttpHeaders headers, int bodyLength) {
+    public record Received(String path, HttpHeaders headers, int bodyLength) {
     }
 
     private record Answer(Duration delay, int status, String body) {
@@ -28,25 +28,25 @@ final class StubService {
                         .header("Content-Type", "application/json").sendString(Mono.just(now.body())).then());
             })).bindNow();
 
-    String uri() {
+    public String uri() {
         return "http://127.0.0.1:" + server.port();
     }
 
-    List<Received> received() {
+    public List<Received> received() {
         return received;
     }
 
     /** Sets the answer for the requests that follow and forgets the ones received so far. */
-    void answer(int status, String body) {
+    public void answer(int status, String body) {
         answerAfter(Duration.ZERO, status, body);
     }
 
-    void answerAfter(Duration delay, int status, String body) {
+    public void answerAfter(Duration delay, int status, String body) {
         received.clear();
         answer = new Answer(delay, status, body);
     }
 
-    void stop() {
+    public void stop() {
         server.disposeNow();
     }
 }

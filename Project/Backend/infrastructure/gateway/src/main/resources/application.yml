@@ -1,7 +1,11 @@
 # gateway: the web app's single entry point. Routes /api/v1/** to the services registered in discovery.
-# Every route needs a usable access token (BE-U04) unless its metadata says public: true. Rate limits come later.
+# Every route needs a usable access token (BE-U04) unless its metadata says public: true. Every request to a
+# service is counted for the caller's rate limit.
 server:
   port: ${PORT:8080}
+  # Never take the caller's address from its own headers. On some platforms Spring Boot does so by default.
+  # Proxies in front of the gateway are named in pp.gateway.rate-limit.trusted-proxies instead.
+  forward-headers-strategy: none
 
 spring:
   application:
@@ -13,13 +17,23 @@ spring:
           httpclient:
             connect-timeout: 2000  # ms, for every route: a stopped container accepts nothing and refuses nothing
           routes:
-            # Registration, activation, sign-in and the country list. /api/v1/auth/session checks the token itself.
+            # Activation, what follows a sign-in, and the country list. /api/v1/auth/session checks the token itself.
             - id: account-public
               uri: lb://account-service
               predicates:
-                - Path=/api/account/**,/api/v1/auth/**,/api/v1/reference/countries
+                - Path=/api/account/activate,/api/v1/auth/refresh,/api/v1/auth/logout,/api/v1/auth/session,/api/v1/auth/google/callback,/api/v1/auth/google/session,/api/v1/reference/countries
               metadata:
                 public: true
+            # Everything else under these two paths: sign-in, registration and the activation email, with the stricter
+            # limit (M2-68). It takes every path not named above, because Account Service accepts other spellings of
+            # the sign-in address, such as /api/v1/auth//login.
+            - id: account-sign-in
+              uri: lb://account-service
+              predicates:
+                - Path=/api/account/**,/api/v1/auth/**
+              metadata:
+                public: true
+                rate-limit: sign-in
             # A stored logo, which listings show without a token (M2-28d). Uploading one is still protected.
             - id: account-logo
               uri: lb://account-service
@@ -72,6 +86,21 @@ pp:
     # as coming from dev-provider-id. Either one alone changes nothing.
     dev-identity-enabled: ${DEV_IDENTITY_ENABLED:false}
     dev-provider-id: ${DEV_PROVIDER_ID:}
+    # Requests one caller may send in one window, in all copies of the gateway (BE-U04, M2-68).
+    rate-limit:
+      window: ${GATEWAY_RATE_LIMIT_WINDOW:60s}
+      provider: ${GATEWAY_RATE_LIMIT_PROVIDER:600}  # each signed-in provider
+      address: ${GATEWAY_RATE_LIMIT_ADDRESS:300}  # each address, for requests without a sign-in
+      sign-in: ${GATEWAY_RATE_LIMIT_SIGN_IN:20}  # each address, for the route account-sign-in
+      # Proxies in front of the gateway, as addresses or subnets with commas between them. Without the web app's Nginx
+      # in this list, everyone who uses the web app counts as one address.
+      trusted-proxies: ${GATEWAY_TRUSTED_PROXIES:}
+      # The shared cache Redis. While it is down, requests are not limited.
+      redis:
+        host: ${GATEWAY_REDIS_HOST:localhost}
+        port: ${GATEWAY_REDIS_PORT:6379}
+        password: ${GATEWAY_REDIS_PASSWORD:}
+        timeout: 250ms  # how long a request may wait for it
     # One circuit for each copy of Account Service, for sign-in only (PP-LOGIN-U06, BE-U08).
     login-circuit:
       failures: 3  # sign-ins in a row that a copy does not answer before it is skipped

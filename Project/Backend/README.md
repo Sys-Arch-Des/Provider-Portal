@@ -39,6 +39,31 @@ A new route is protected by default. To open one, set `metadata: { public: true 
 
 For local development the gateway can skip the token check and treat every request as coming from `DEV_PROVIDER_ID`. That needs both the `dev` profile and `DEV_IDENTITY_ENABLED=true`; with only one of them, tokens are checked as usual. `docker-compose.dev.yml` sets both and `docker-compose.yml` sets neither, so never use the dev file on staging, Machine 4 or another shared machine. After a deployment, `curl -s -o /dev/null -w '%{http_code}' <gateway>/api/v1/branches` without a token must print `401`; `200` means the test provider is on.
 
+### Rate limits
+
+The gateway counts the requests of each caller (BE-U04, M2-68). The counts are in the shared Redis, so all copies of the gateway count together.
+
+| Caller | Requests | Limit in 60 seconds | Setting |
+|---|---|---|---|
+| Signed-in provider | Every request with a usable token | 600 | `GATEWAY_RATE_LIMIT_PROVIDER` |
+| Address | Public routes that need no password: activation, refresh, logout, session check, the return from Google, the country list and logos | 300 | `GATEWAY_RATE_LIMIT_ADDRESS` |
+| Address | Everything else under `/api/v1/auth/` and `/api/account/`: sign-in, the start of Google sign-in, registration and the activation email, together | 20 | `GATEWAY_RATE_LIMIT_SIGN_IN` |
+| Address | Requests with no token or a refused one, to a route that needs one | 300 | `GATEWAY_RATE_LIMIT_ADDRESS` |
+
+`GATEWAY_RATE_LIMIT_WINDOW` changes the 60 seconds. The numbers are a first choice, not measured. The Rooms page sends one request and three more for each property, so 600 lets a provider with 50 properties open it about four times a minute. A provider with 200 properties or more needs a higher limit. Each row has its own count, so a provider at the limit does not stop another one, also at the same address. The lockout after wrong passwords is separate and stays in Account Service.
+
+- **Over the limit** the answer is `429 TOO_MANY_REQUESTS` with `retryable: true` and `Retry-After`, the seconds until the window ends. The request reaches no service. Requests over the limit do not make the window longer.
+- **A new public address** under `/api/v1/auth/` or `/api/account/` gets the stricter limit until it is added to the route `account-public` in the gateway's `application.yml`.
+- **The window** starts with a caller's first request. Around the end of one window, a caller can send up to twice the limit in a short time.
+- **Refused tokens.** Each one costs a session check in Account Service. After 300 of them, every request from that address to a route that needs a token gets `429` before the check, also one with a good token. So somebody who sends made-up tokens can stop others at the same address until the window ends.
+- **Redis is down: nothing is limited and every request goes on.** The limits protect the portal from too many requests, and a Redis outage must not close it. Tokens are still checked, and wrong passwords still lock an account. A request waits for Redis at most 250 ms each time it asks. After three failures in a row the gateway leaves Redis alone for 5 seconds, then one request tries it again. The log says `Could not count a request in Redis` meanwhile.
+
+**The address** is the other end of the connection. The gateway ignores `X-Forwarded-For` and similar headers, because a caller can write anything there. An IPv6 `/64` network counts as one address. Behind a proxy, such as the web app's Nginx, the other end is the proxy, so everyone would share one count. Name the proxy in `GATEWAY_TRUSTED_PROXIES` (addresses or subnets, with commas between them). Then the gateway takes the last address in `X-Forwarded-For`, which that proxy added itself.
+
+- With several proxies in a row, name all of them, and each must add the address it sees to `X-Forwarded-For`, as the web app's Nginx does.
+- Name the proxy's own address, not the whole Docker network. Requests that enter through a published port can come from an address of that network too (Docker Desktop, or `localhost` on Linux), and such a caller could then choose its own address.
+- Find the address with `docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' pp-web`. It can change when the container is created again, so give the container a fixed one (`--ip`) on a shared machine.
+
 ### When a service does not answer
 
 A service has 35 seconds to answer once it has the whole request (`pp.gateway.response-timeout`). The time a browser needs to send a large photo does not count. A service that stops reading a large photo has the same 35 seconds for each part of it. Then the caller gets `504 GATEWAY_TIMEOUT`. The service may have done what it was asked, so `retryable` is `true` only for a `GET`, a `HEAD` or a request with an `Idempotency-Key`. Only Account Service reads that header, so do not send it to another service until that service does too. The limit has to stay longer than the longest wait of any service, which is 30 seconds in Rating Service. The session check and sign-in have shorter limits of their own.

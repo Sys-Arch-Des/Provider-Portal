@@ -22,6 +22,8 @@ public class ErrorResponses {
     private static final String TIMED_OUT_MESSAGE = "The service took too long to answer. Try again.";
     private static final String MAYBE_DONE_MESSAGE =
             "The service took too long to answer. Your change may have been saved, so check before you try again.";
+    private static final String TOO_MANY = "TOO_MANY_REQUESTS";
+    private static final String TOO_MANY_MESSAGE = "Too many requests. Wait a moment and try again.";
     private static final String BODY_TOO_LARGE_MESSAGE = "The request is too large.";
     // The same code and message as Account Service, so the web app handles an ended session in one way.
     private static final String INVALID_SESSION = "INVALID_SESSION";
@@ -62,6 +64,13 @@ public class ErrorResponses {
                 || request.getHeaders().containsKey("Idempotency-Key");
         return write(exchange, HttpStatus.GATEWAY_TIMEOUT,
                 new ErrorBody(TIMED_OUT, repeatable ? TIMED_OUT_MESSAGE : MAYBE_DONE_MESSAGE, repeatable));
+    }
+
+    /** {@code 429 TOO_MANY_REQUESTS} with {@code Retry-After}: the request reached no service. */
+    public Mono<Void> tooManyRequests(ServerWebExchange exchange, Duration retryAfter) {
+        long seconds = Math.max(1, retryAfter.plusMillis(999).toSeconds()); // rounded up, or a retry could be too early
+        exchange.getResponse().getHeaders().set(HttpHeaders.RETRY_AFTER, String.valueOf(seconds));
+        return write(exchange, HttpStatus.TOO_MANY_REQUESTS, new ErrorBody(TOO_MANY, TOO_MANY_MESSAGE, true));
     }
 
     /** {@code 413 VALIDATION_ERROR}: the body is larger than the gateway reads. */

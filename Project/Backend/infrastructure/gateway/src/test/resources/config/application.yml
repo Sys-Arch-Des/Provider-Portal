@@ -1,0 +1,7 @@
+# Added to the main application.yml. Port 1 is closed, so a test counts requests only when it starts its own Redis and
+# never in one that a developer runs on localhost.
+pp:
+  gateway:
+    rate-limit:
+      redis:
+        port: 1
