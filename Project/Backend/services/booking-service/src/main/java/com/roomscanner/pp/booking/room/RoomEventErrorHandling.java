@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.Map;
 
 import com.roomscanner.pp.booking.shard.BookingDatabases;
+import com.roomscanner.pp.booking.shard.ShardUnavailableException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -24,6 +25,8 @@ class RoomEventErrorHandling {
      *   <li>Retry database availability failures indefinitely with exponential backoff. An uncategorized SQL
      *       exception is retried only when its SQL state is temporary (the listeners convert it, see
      *       TemporarySqlStates); a deterministic SQL error is set aside like any other failure.</li>
+     *   <li>Retry a message for a shard this copy does not know in the same way. The copy still runs with the settings
+     *       from before the shard was added, and the message is applied after a restart with the new ones (M2-74).</li>
      *   <li>Set other failures aside in room_event_failure so a constraint violation or a projector bug
      *       does not block subsequent events.</li>
      * </ul>
@@ -39,7 +42,8 @@ class RoomEventErrorHandling {
                 TransientDataAccessException.class, true,
                 RecoverableDataAccessException.class, true,
                 DataAccessResourceFailureException.class, true,
-                TransactionException.class, true), false); // could not start or commit
+                TransactionException.class, true, // could not start or commit
+                ShardUnavailableException.class, true), false);
         return handler;
     }
 }

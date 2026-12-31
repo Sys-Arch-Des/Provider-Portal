@@ -5,11 +5,13 @@ import static org.awaitility.Awaitility.await;
 
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import com.roomscanner.pp.booking.BookingDatabasesTestSupport;
 import com.roomscanner.pp.booking.shard.BookingDatabaseProperties;
@@ -17,6 +19,8 @@ import com.roomscanner.pp.booking.shard.BookingDatabases;
 import com.roomscanner.pp.booking.shard.ShardRouter;
 import com.roomscanner.pp.messaging.EnvelopeCodec;
 import com.roomscanner.pp.messaging.MessageEnvelope;
+import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -34,15 +38,17 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.jdbc.UncategorizedSQLException;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.testcontainers.kafka.KafkaContainer;
 
 /**
- * What happens to a room event when the projector fails: a database error is tried again until it works, and data the
- * database refuses, or that hits a bug, is set aside in room_event_failure so the events behind it are still handled. The projector is replaced by one that fails
- * on purpose; everything else (Kafka, listener, error handler, databases) is real.
+ * What happens to a room event when the projector fails: a database error or a shard this copy does not know is tried
+ * again until it works, and data the database refuses, or that hits a bug, is set aside in room_event_failure so the
+ * events behind it are still handled. The projector is replaced by one that fails on purpose; everything else (Kafka,
+ * listener, error handler, databases) is real.
  */
 @SpringBootTest(properties = {"eureka.client.enabled=false", "booking.room-events.retry.initial=20ms",
         "booking.room-events.retry.max=100ms"})
@@ -52,6 +58,11 @@ class RoomEventsRedeliveryTest extends BookingDatabasesTestSupport {
 
     static {
         KAFKA.start();
+        try (Admin admin = Admin.create(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()))) {
+            admin.createTopics(List.of(new NewTopic("pp.room.events", 3, (short) 1))).all().get();
+        } catch (Exception e) {
+            throw new IllegalStateException("could not create pp.room.events", e);
+        }
     }
 
     private static final Map<String, AtomicInteger> ATTEMPTS = new ConcurrentHashMap<>();
@@ -95,6 +106,9 @@ class RoomEventsRedeliveryTest extends BookingDatabasesTestSupport {
 
     @Autowired
     private ShardRouter router;
+
+    @Autowired
+    private KafkaListenerEndpointRegistry listeners;
 
     private final EnvelopeCodec codec = new EnvelopeCodec();
 
@@ -152,6 +166,55 @@ class RoomEventsRedeliveryTest extends BookingDatabasesTestSupport {
         assertThat(failures()).isEmpty();
     }
 
+    // M2-74: another copy has placed the branch on a shard that was added after this one started.
+    @Test
+    void anEventForAShardThisCopyDoesNotKnowWaitsAndIsAppliedAfterARestartThatKnowsIt() {
+        UUID room = UUID.randomUUID();
+        UUID branch = UUID.randomUUID();
+        databases.directory().update("INSERT INTO branch_shard_map (branch_id, shard_id) VALUES (?, 99)", branch);
+
+        publish(room, branch, "on a new shard");
+        publish(room, branch, "a later event");
+
+        await().atMost(Duration.ofSeconds(30)).until(() -> ATTEMPTS.containsKey("on a new shard")
+                && ATTEMPTS.get("on a new shard").get() >= 3);
+        assertThat(failures()).isEmpty();
+        assertThat(ATTEMPTS).doesNotContainKey("a later event"); // the same room, so the same partition
+
+        listeners.stop();
+        // Stands in for the new settings: from here on, the branch's shard is one this copy has.
+        databases.directory().update("UPDATE branch_shard_map SET shard_id = 1 WHERE branch_id = ?", branch);
+        listeners.start();
+
+        await().atMost(Duration.ofSeconds(30)).until(() -> stored(room) && ATTEMPTS.containsKey("a later event"));
+        assertThat(failures()).isEmpty();
+    }
+
+    // One reader for all partitions would put these events back at every failed try of the blocked one.
+    @Test
+    void anEventForAnUnknownShardHoldsBackOnlyItsOwnPartition() {
+        UUID blocked = UUID.randomUUID();
+        UUID branch = UUID.randomUUID();
+        databases.directory().update("INSERT INTO branch_shard_map (branch_id, shard_id) VALUES (?, 99)", branch);
+        List<UUID> healthy = Stream.generate(UUID::randomUUID).limit(40).toList();
+
+        listeners.stop(); // so the first read finds all events
+        publish(0, blocked, branch, "blocked");
+        for (int i = 0; i < healthy.size(); i++) {
+            publish(1 + i % 2, healthy.get(i), UUID.randomUUID(), "healthy " + i);
+        }
+        listeners.start();
+
+        await().atMost(Duration.ofSeconds(30)).until(() -> healthy.stream().allMatch(this::stored));
+        assertThat(healthy).allSatisfy(room -> assertThat(ATTEMPTS.get("healthy " + healthy.indexOf(room))).hasValue(1));
+        await().atMost(Duration.ofSeconds(30)).until(() -> ATTEMPTS.get("blocked").get() >= 3); // still waiting
+        assertThat(failures()).isEmpty();
+
+        // Let the event through, so it does not wait into the next test.
+        databases.directory().update("UPDATE branch_shard_map SET shard_id = 1 WHERE branch_id = ?", branch);
+        await().atMost(Duration.ofSeconds(30)).until(() -> stored(blocked));
+    }
+
     @Test
     void anEventTheDatabaseRefusesIsSetAsideWithItsPayloadAndTheNextOneIsHandled() {
         UUID refused = UUID.randomUUID();
@@ -201,7 +264,7 @@ class RoomEventsRedeliveryTest extends BookingDatabasesTestSupport {
         });
     }
 
-    private java.util.List<Map<String, Object>> failures() {
+    private List<Map<String, Object>> failures() {
         return databases.directory().queryForList("SELECT topic, record_key, payload, error FROM room_event_failure");
     }
 
@@ -215,7 +278,15 @@ class RoomEventsRedeliveryTest extends BookingDatabasesTestSupport {
     }
 
     private void publish(UUID room, String name) {
-        UUID branch = UUID.randomUUID();
+        publish(room, UUID.randomUUID(), name);
+    }
+
+    /** On partition 0, so that the events of one test wait behind each other. */
+    private void publish(UUID room, UUID branch, String name) {
+        publish(0, room, branch, name);
+    }
+
+    private void publish(int partition, UUID room, UUID branch, String name) {
         Map<String, Object> payload = Map.ofEntries(
                 Map.entry("roomId", room), Map.entry("branchId", branch), Map.entry("providerId", UUID.randomUUID()),
                 Map.entry("timezone", "Asia/Ho_Chi_Minh"), Map.entry("name", name), Map.entry("status", "ACTIVE"),
@@ -228,7 +299,7 @@ class RoomEventsRedeliveryTest extends BookingDatabasesTestSupport {
         config.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class.getName());
         config.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class.getName());
         try (KafkaProducer<String, String> producer = new KafkaProducer<>(config)) {
-            producer.send(new ProducerRecord<>("pp.room.events", room.toString(), json));
+            producer.send(new ProducerRecord<>("pp.room.events", partition, room.toString(), json));
             producer.flush();
         }
     }

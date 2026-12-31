@@ -28,7 +28,8 @@ class RoomEventListener {
         this.codec = codec;
     }
 
-    @KafkaListener(topics = "${booking.room-events.topic}", groupId = "${booking.room-events.group}")
+    @KafkaListener(topics = "${booking.room-events.topic}", groupId = "${booking.room-events.group}",
+            concurrency = "${booking.room-events.readers}")
     void onMessage(String message) {
         MessageEnvelope<JsonNode> envelope;
         RoomUpserted room;
