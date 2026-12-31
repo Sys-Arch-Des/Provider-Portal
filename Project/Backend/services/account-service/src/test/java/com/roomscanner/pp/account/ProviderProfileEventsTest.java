@@ -7,12 +7,14 @@ import static org.mockito.Mockito.verify;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import javax.imageio.ImageIO;
 
@@ -311,10 +313,7 @@ class ProviderProfileEventsTest {
     void aMoveThatIsFinishedAgainPublishesNothingMore() {
         Account account = accounts.activeAccount(1);
         patch(account, 1, UUID.randomUUID(), TO_US);
-        AccountMover.Move move = accounts.directory.queryForObject(
-                "SELECT move_id, generation FROM account_move WHERE account_id = ?",
-                (rs, row) -> new AccountMover.Move(rs.getObject("move_id", UUID.class), account.id(),
-                        rs.getLong("generation"), "shard-1", "shard-2"), account.id());
+        AccountMover.Move move = moveToUs(account);
 
         mover.finish(move);
         // The same, but the job finishes the move and the next one starts just after this request read SWITCHED.
@@ -325,6 +324,39 @@ class ProviderProfileEventsTest {
 
         assertThat(published(accounts.shard2, account.id()))
                 .containsExactly(profile(account.id(), "Fixture Lodge", null, null, 1));
+    }
+
+    /**
+     * The next move locks the account and reads its event version. If the last step did not wait for that lock, it would
+     * still see its own move in the guard and use up the version of the next move's event, which Search then ignores.
+     */
+    @Test
+    void theLastStepWaitsForAMoveThatHasJustStarted() throws Exception {
+        Account account = accounts.activeAccount(1);
+        accounts.shard1.execute("ALTER TABLE shard_account_guard ADD CONSTRAINT refuse_for_test CHECK (mode <> 'MOVED') "
+                + "NOT VALID");
+        try {
+            patch(account, 1, UUID.randomUUID(), TO_US);
+        } finally {
+            accounts.shard1.execute("ALTER TABLE shard_account_guard DROP CONSTRAINT refuse_for_test");
+        }
+        AccountMover.Move move = moveToUs(account);
+
+        CompletableFuture<Void> finish;
+        try (Connection oldShard = lockAccount(accounts.shard1, account)) {
+            finish = CompletableFuture.runAsync(() -> mover.finish(move));
+            awaitLockWait(accounts.shard1); // the new shard serves the account; the clean-up of the old one waits
+            try (Connection nextMove = lockAccount(accounts.shard2, account)) {
+                nextMove.createStatement().execute("UPDATE shard_account_guard SET mode = 'FENCED', move_id = '"
+                        + UUID.randomUUID() + "' WHERE account_id = '" + account.id() + "'");
+                oldShard.commit();
+                awaitLockWait(accounts.shard2);
+                nextMove.commit();
+            }
+        }
+        finish.get(30, TimeUnit.SECONDS);
+
+        assertThat(published(accounts.shard2, account.id())).isEmpty();
     }
 
     @Test
@@ -421,6 +453,32 @@ class ProviderProfileEventsTest {
         assertThat(message.toString()).doesNotContain(account.email(), account.phone(), "9 Private Road", "password");
         assertThat(account.shard().queryForObject("SELECT count(*) FROM outbox_event WHERE published_at IS NULL",
                 Integer.class)).isZero();
+    }
+
+    /** The only move of an account that started on shard 1. */
+    private AccountMover.Move moveToUs(Account account) {
+        return accounts.directory.queryForObject("SELECT move_id, generation FROM account_move WHERE account_id = ?",
+                (rs, row) -> new AccountMover.Move(rs.getObject("move_id", UUID.class), account.id(),
+                        rs.getLong("generation"), "shard-1", "shard-2"), account.id());
+    }
+
+    /** A transaction that holds the account's row until it commits. */
+    private static Connection lockAccount(JdbcTemplate shard, Account account) throws SQLException {
+        Connection connection = shard.getDataSource().getConnection();
+        connection.setAutoCommit(false);
+        connection.createStatement().execute("SELECT 1 FROM provider_account WHERE account_id = '" + account.id()
+                + "' FOR UPDATE");
+        return connection;
+    }
+
+    /** Waits until a session on this shard waits for a row lock. */
+    private static void awaitLockWait(JdbcTemplate shard) throws InterruptedException {
+        for (int i = 0; i < 200; i++) {
+            if (shard.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                    + "AND wait_event_type = 'Lock'", Integer.class) > 0) return;
+            Thread.sleep(50);
+        }
+        throw new AssertionError("Nothing waited for a lock");
     }
 
     /** The recovery job takes a move whose last step is more than a minute old. */

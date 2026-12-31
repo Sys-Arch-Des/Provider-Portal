@@ -51,7 +51,7 @@ const apiError = (
 /** seed overrides the starting account, e.g. { authType: 'SSO', ssoProvider: 'GOOGLE' } for an SSO account. */
 export function createMockProfileApi(
   latencyMs = 400,
-  seed: Partial<Pick<ProfileView, 'authType' | 'ssoProvider'>> = {},
+  seed: Partial<ProfileView> = {},
 ): MockProfileApi {
   let profile: ProfileView = {
     accountId: 'acc_7f3c',

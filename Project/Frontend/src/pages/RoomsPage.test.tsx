@@ -1,15 +1,19 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryRouter } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { createMockAccountService } from '../features/account';
+import { withService } from '../features/account/testing';
 import { ProfileApiProvider, createMockProfileApi, type ProfileApi } from '../features/profile';
 import { RoomServiceProvider, createMockRoomService, type RoomService } from '../features/rooms';
+import { ProfilePage } from './ProfilePage';
 import { RoomsPage } from './RoomsPage';
 
 function renderPage(overrides: Partial<RoomService> = {}, profileApi: ProfileApi = createMockProfileApi(0)) {
   const router = createMemoryRouter(
     [
       { path: '/rooms', element: <RoomsPage /> },
+      { path: '/profile', element: <ProfilePage /> },
       { path: '*', element: <p>other page</p> },
     ],
     { initialEntries: ['/rooms'] },
@@ -20,6 +24,7 @@ function renderPage(overrides: Partial<RoomService> = {}, profileApi: ProfileApi
         <RouterProvider router={router} />
       </RoomServiceProvider>
     </ProfileApiProvider>,
+    { wrapper: withService(createMockAccountService()) }, // "Sign out" on the profile needs a session
   );
   return router;
 }
@@ -137,17 +142,31 @@ describe('RoomsPage', () => {
   });
 
   // Search hides the rooms of a provider without a type of property (#290).
-  it('asks a provider without a type of property to choose one on the profile', async () => {
+  it('asks a provider without a type of property to choose one on the profile, until one is saved', async () => {
     const user = userEvent.setup();
-    const api = createMockProfileApi(0);
-    const profile = { ...(await api.getProfile()), category: null };
-    const router = renderPage({}, { ...api, getProfile: () => Promise.resolve(profile) });
+    const api = createMockProfileApi(0, {
+      category: null, companyName: 'Sunrise Company', phoneNumber: '905123456', addressLine: '1 Bach Dang', city: 'Da Nang',
+    });
+    const getProfile = vi.spyOn(api, 'getProfile');
+    const router = renderPage({}, api);
 
     const reminder = await screen.findByText(/so that guests can find you/);
     expect(reminder.textContent).toBe('Choose your type of property on the profile, so that guests can find you.');
 
     await user.click(within(reminder).getByRole('link', { name: 'Choose your type of property' }));
     expect(router.state.location.pathname).toBe('/profile');
+
+    await user.click(await screen.findByRole('radio', { name: 'Hotel' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save changes' })).toHaveProperty('disabled', true));
+
+    getProfile.mockClear();
+    await router.navigate('/rooms');
+    expect(await screen.findByRole('link', { name: /Deluxe Double.*sleeps/ })).toBeTruthy();
+    // There is no reminder while the profile loads either, so wait for the answer first.
+    expect(getProfile).toHaveBeenCalled();
+    await act(async () => { await getProfile.mock.results.at(-1)?.value; });
+    expect(screen.queryByText(/so that guests can find you/)).toBeNull();
   });
 
   it.each([
