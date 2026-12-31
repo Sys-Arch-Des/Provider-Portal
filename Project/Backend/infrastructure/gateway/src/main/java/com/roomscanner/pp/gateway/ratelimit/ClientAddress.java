@@ -9,6 +9,9 @@ import java.net.InetSocketAddress;
 import java.net.UnknownHostException;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.stereotype.Component;
 
@@ -20,10 +23,13 @@ import org.springframework.stereotype.Component;
 @Component
 class ClientAddress {
 
+    private static final Logger log = LoggerFactory.getLogger(ClientAddress.class);
+
     private static final String FORWARDED_FOR = "X-Forwarded-For";
     private static final int IPV6_NETWORK_BYTES = 8;
 
     private final List<IpSubnetFilterRule> trustedProxies;
+    private final AtomicBoolean warned = new AtomicBoolean();
 
     ClientAddress(RateLimitProperties properties) {
         this.trustedProxies = properties.trustedProxies().stream().map(ClientAddress::subnet).toList();
@@ -38,6 +44,11 @@ class ClientAddress {
         InetAddress caller = plain(remote.getAddress().getAddress());
         List<String> forwarded = request.getHeaders().getOrEmpty(FORWARDED_FOR).stream()
                 .flatMap(line -> Arrays.stream(line.split(","))).map(String::trim).toList();
+        if (!forwarded.isEmpty() && !isTrusted(caller) && warned.compareAndSet(false, true)) {
+            log.warn("{} sent X-Forwarded-For but is not in GATEWAY_TRUSTED_PROXIES, so the header is ignored. If it is a "
+                    + "proxy, everyone behind it shares one rate limit until it is named there. Logged only once.",
+                    caller.getHostAddress());
+        }
         for (int i = forwarded.size() - 1; i >= 0 && isTrusted(caller); i--) {
             byte[] address = NetUtil.createByteArrayFromIpAddressString(forwarded.get(i));
             if (address == null) {
