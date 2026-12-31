@@ -53,13 +53,13 @@ Each page was opened at both widths with data, with an empty account, and with i
 | Cancel another one | Pass: one declined, one cancelled after confirming. The money return was requested over Kafka | Pass: declined |
 | Sign out | Fail (W1) | Pass |
 
-So the full path does not work on `staging` yet. It works once #230 is merged. That build changes only the web app.
+So the full path did not work on this build of `staging`. It works with #230, merged on 31 December 2026, which changes only the web app.
 
 ## Problems
 
 | ID | Problem | Issue | Owner |
 |---|---|---|---|
-| W1 | "Sign in" is always disabled, "Sign out" does nothing, and a signed-out visitor sees "We could not load…" on most pages | #163, in review in #230 | khuuthienquang123 |
+| W1 | "Sign in" is always disabled, "Sign out" does nothing, and a signed-out visitor sees "We could not load…" on most pages | #163, merged in #230 after this build | khuuthienquang123 |
 | W2 | Events is a placeholder. #176 and #177 build the page on sample data only. The Event Service has no HTTP endpoint yet, so the page has no real data after both are done | #176, #177 for the page. #359 for the real data | Tkphuc |
 | W3 | Guest view finds no property, also with free rooms. Search has no provider names or categories yet, and it hides a room when either is missing. #290 publishes both, but registration does not ask for the category: a provider is not found until they choose "Type of property" on the profile. The page says "No places match these dates" | #290 | khuuthienquang123 |
 | W4 | A room photo can't be saved: `503`. Compose has no storage for photos and does not pass its settings to Room Service | #346 | MilkySin |
@@ -79,7 +79,7 @@ On a busy Mac, the Gateway sometimes answered `503` because its check of the ses
 
 ## Run it again
 
-You need Docker, Node 20 or newer, and `Project/Infra/.env` filled in from `.env.example`. **The build must contain #230.** Without it, "Sign in" is disabled (W1) and no portal page can be used by clicking. If #230 is not merged yet, merge its branch into your local copy of `staging` first.
+You need Docker, Node 20 or newer, and `Project/Infra/.env` filled in from `.env.example`. **The build must contain #230**, which is on `staging` since 31 December 2026 (`ff51729`). Without it, "Sign in" is disabled (W1) and no portal page can be used by clicking.
 
 For this check, look at these two in `.env`:
 
