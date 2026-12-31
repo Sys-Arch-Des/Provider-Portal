@@ -57,6 +57,8 @@ describe('useCreateRoom', () => {
     [new HttpError(400, null), 'Some details are not valid. Check the fields and try again.'],
     [new HttpError(503, null), 'The room may have been saved. Check the rooms of this property before you try again.'],
     [new HttpError(504, null), 'The room may have been saved. Check the rooms of this property before you try again.'],
+    // The session could not be renewed, so the room was never sent.
+    [new HttpError(401, { code: 'SESSION_NOT_RENEWED', message: 'Nothing was sent.', retryable: true }), 'The room could not be saved. Try again.'],
     [new Error('network'), 'The room could not be saved. Try again.'],
   ])('turns %s into a message and returns null', async (error, message) => {
     const { result } = renderHook(() => useCreateRoom(), {

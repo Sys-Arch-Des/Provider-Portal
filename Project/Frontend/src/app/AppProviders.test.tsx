@@ -142,8 +142,9 @@ describe('sign-in against a mocked backend', () => {
     let accepted = 'access-1';
     const refresh = vi.fn<() => Response>()
       .mockImplementationOnce(() => Response.json({
-        error: { code: 'TEMPORARILY_UNAVAILABLE', message: 'Try again shortly.', retryable: true, fieldErrors: [] },
-      }, { status: 503 }))
+        // The Gateway's own words when a service does not answer in time. Here they would be wrong: only the refresh was sent.
+        error: { code: 'GATEWAY_TIMEOUT', message: 'Your change may have been saved.', retryable: false, fieldErrors: [] },
+      }, { status: 504 }))
       .mockImplementationOnce(() => { throw new TypeError('Failed to fetch'); })
       .mockImplementation(() => pair(2));
     const { router, calls } = await openPortal('/profile', () => accepted, refresh, (path, init) => {
@@ -161,13 +162,13 @@ describe('sign-in against a mocked backend', () => {
     accepted = 'access-2'; // The access token expires while the provider types.
 
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('Try again shortly.');
+    expect((await screen.findByRole('alert')).textContent).toContain('nothing was sent');
     expect(router.state.location.pathname).toBe('/profile');
     expect(company.isConnected).toBe(true);
     expect(company.value).toBe('Lake Hotel');
 
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('Could not reach the server.');
+    expect((await screen.findByRole('alert')).textContent).toContain('nothing was sent');
     expect(company.value).toBe('Lake Hotel');
     expect(refresh).toHaveBeenCalledTimes(2);
 

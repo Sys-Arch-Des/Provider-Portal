@@ -85,12 +85,21 @@ describe('HttpClient session refresh', () => {
   it.each([
     ['answers 503', new ApiError(503, { code: 'TEMPORARILY_UNAVAILABLE', message: 'Try again shortly.', retryable: true })],
     ['gets no response', new TypeError('Failed to fetch')],
-  ])('keeps the session and fails the request with the same error when refresh %s', async (_name, failure) => {
+  ])('keeps the session and says that nothing was sent when refresh %s', async (_name, failure) => {
     const { client, sessionStore, refreshAccessToken, onSessionExpired } = setupSession();
     fetchMock.mockResolvedValue(unauthorized());
     refreshAccessToken.mockRejectedValue(failure);
 
-    await expect(client.get('/profile')).rejects.toBe(failure);
+    // Not the status of the refresh: pages read a 503 or 504 as "the change may have been saved".
+    const error: unknown = await client.patch('/profile', { body: {} }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      status: 401,
+      code: 'SESSION_NOT_RENEWED',
+      message: 'Your session could not be renewed, so nothing was sent. Try again in a moment.',
+      retryable: true,
+      cause: failure,
+    });
 
     // One attempt: neither the request nor the refresh is repeated by itself.
     expect(fetchMock).toHaveBeenCalledOnce();
@@ -112,7 +121,7 @@ describe('HttpClient session refresh', () => {
     const concurrent = Promise.allSettled([client.get('/profile'), client.get('/promotions')]);
     await vi.waitFor(() => expect(refreshAccessToken).toHaveBeenCalledOnce());
     failRefresh(unavailable);
-    expect(await concurrent).toEqual(Array(2).fill({ status: 'rejected', reason: unavailable }));
+    expect(await concurrent).toMatchObject(Array(2).fill({ status: 'rejected', reason: { code: 'SESSION_NOT_RENEWED', cause: unavailable } }));
     expect(refreshAccessToken).toHaveBeenCalledOnce();
 
     await expect(client.get('/profile')).resolves.toEqual({ ok: true });

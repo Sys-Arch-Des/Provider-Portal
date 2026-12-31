@@ -312,6 +312,7 @@ describe('RoomEditPage', () => {
     [409, 'VERSION_CONFLICT', /someone changed it at the same moment/],
     [503, 'TEMPORARILY_UNAVAILABLE', /its bookings can’t be checked right now/],
     [504, 'GATEWAY_TIMEOUT', /We don’t know if the room was archived/],
+    [401, 'SESSION_NOT_RENEWED', /This room was not archived: your session could not be renewed/],
   ])('stays on the page and says why when archiving answers %i %s', async (status, code, text) => {
     const user = userEvent.setup();
     const archiveRoom = vi.fn().mockRejectedValue(new HttpError(status, { code, message: 'no', retryable: false }));
