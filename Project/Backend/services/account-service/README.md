@@ -64,6 +64,22 @@ The email is sent with no database transaction open, so a slow mail server does 
 
 If SMTP fails, the API returns a retryable `503`. Retrying the same request reuses the queued challenge. The recovery task also processes pending initial emails for placed accounts while the link remains valid, up to three total send attempts. An ambiguous SMTP result can deliver the same link twice. The link requires confirmation, expires after 24 hours, and activates the account once.
 
+### Real email
+
+MailHog keeps every email on the machine. To send real email through a provider that asks for a sign-in, set these in `Project/Infra/.env` on that machine, then run `docker compose up -d account-service` from `Project/Infra`. The password is a secret: keep it only in `.env`, which Git ignores.
+
+| Setting | Value | Example for Resend |
+| --- | --- | --- |
+| `ACCOUNT_SMTP_HOST` | The provider's SMTP server | `smtp.resend.com` |
+| `ACCOUNT_SMTP_PORT` | A STARTTLS port. Port 465 (encrypted from the first byte) does not work. | `587`, or `2587` where the host blocks 587 |
+| `ACCOUNT_SMTP_USERNAME` | The SMTP user name | `resend` |
+| `ACCOUNT_SMTP_PASSWORD` | The SMTP password | The Resend API key |
+| `ACCOUNT_SMTP_STARTTLS` | `true`. Nothing is sent, the password included, unless the connection is encrypted first. The service does not start with a user name or password and any other value here. | `true` |
+| `ACCOUNT_MAIL_FROM` | A sender address on a domain that the provider has verified | |
+| `ACCOUNT_ACTIVATION_BASE_URL` | The web portal's public HTTPS address. With the default, the link in the email opens `localhost`. | |
+
+From then on every registration emails a real person, so register only addresses you own when testing. If the email does not arrive, look in the `account-service` log for `Activation email for account ... was not sent`. `MailAuthenticationException` means that the user name or password was refused. `MailSendException` means that the server could not be reached, the encryption failed, or the server refused the sender or recipient. The root cause after it tells these apart, for example `ConnectException` or `SocketTimeoutException` for a blocked port and `SMTPSendFailedException` when the server answered but refused the email.
+
 ## Profile, logo and countries (M2-28a, M2-28b, M2-28c, M2-28d)
 
 Send requests to the Gateway. The account comes from the `X-Provider-Id` header that the Gateway sets from the access token. For local development it can be `DEV_PROVIDER_ID` instead, which needs both the `dev` profile and `DEV_IDENTITY_ENABLED=true`. The service never reads it from the path or body. The one exception is the public logo image, which listings load with a plain `<img>`.
