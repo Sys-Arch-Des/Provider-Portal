@@ -7,6 +7,7 @@ import static org.mockito.Mockito.doThrow;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.roomscanner.pp.room.RoomServiceTestSupport;
+import com.roomscanner.pp.room.image.CraftedJpegs;
 import com.roomscanner.pp.room.image.ImageProcessingBusyException;
 import com.roomscanner.pp.room.image.ImageProcessor;
 import com.roomscanner.pp.room.image.InMemoryImageStorage;
@@ -14,9 +15,11 @@ import com.roomscanner.pp.room.outbox.RoomEventOutbox;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -145,6 +148,26 @@ class RoomImagesApiTest extends RoomServiceTestSupport {
         assertThat(errorCode(response)).isEqualTo("VALIDATION_ERROR");
         assertThat(storage.files).isEmpty();
         assertThat(count("VN", "room_image")).isZero();
+    }
+
+    @Test
+    void aJpegThatIsSlowToDecodeIsRefusedAndNothingIsSaved() throws IOException {
+        String room = createRoom();
+        byte[] jpeg = CraftedJpegs.progressive(ImageIO.read(new ByteArrayInputStream(jpeg(600, 400))));
+
+        for (byte[] slow : List.of(CraftedJpegs.repeatLastScan(jpeg, 20),
+                CraftedJpegs.withEmptySegments(jpeg, 0xE2, 1_001))) {
+            assertThat(ImageIO.read(new ByteArrayInputStream(slow))).isNotNull();
+
+            ResponseEntity<JsonNode> response = upload(alice, room, slow, "slow.jpg");
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(errorCode(response)).isEqualTo("VALIDATION_ERROR");
+            assertThat(response.getBody().at("/error/message").asText()).startsWith("The image could not be read");
+        }
+        assertThat(storage.files).isEmpty();
+        assertThat(count("VN", "room_image")).isZero();
+        assertThat(get(alice, "/api/v1/rooms/" + room).getBody().get("version").asLong()).isEqualTo(1);
     }
 
     @Test
