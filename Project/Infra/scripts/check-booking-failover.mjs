@@ -2,7 +2,7 @@
 // Evidence for #281 (PP-BOOK-U01): quotes, paid orders and approvals while one of two Booking copies crashes, stops and
 // comes back, and how long each takes.
 //
-// It kills and stops Booking copies and makes three bookings, so use a DISPOSABLE LOCAL STACK only. It plays the
+// It kills and stops Booking copies and makes four bookings, so use a DISPOSABLE LOCAL STACK only. It plays the
 // Customer Portal: nothing else may answer rs.cp.customer.request meanwhile. From Project/Infra, with a test room:
 //
 //   docker compose up -d
@@ -10,7 +10,7 @@
 //   npm install --no-save --prefix /tmp/pp-check kafkajs
 //   node /tmp/pp-check/check-booking-failover.mjs --stop-booking-service --room <roomId> --check-in 2027-03-01
 //
-// The room needs one free unit for the six nights from --check-in. PP_ACCESS_TOKEN is the token of the provider who owns
+// The room needs one free unit for the eight nights from --check-in. PP_ACCESS_TOKEN is the token of the provider who owns
 // it; the dev Gateway needs none. It reads GATEWAY_PORT, DISCOVERY_PORT and the Eureka login from .env (or the
 // environment). Exit code 0 means that every check passed. A copy that it stopped is started again when it ends, also
 // after a failure or Ctrl+C. After kill -9, run: docker compose up -d booking-service
@@ -59,11 +59,16 @@ function docker(...args) {
   return done.stdout.trim();
 }
 
-// Every way out ends here, except kill -9. The start runs in its own session, so a Ctrl+C in the terminal does not reach
-// it, and Node takes a second signal only when the start is done.
+// Every way out ends here, except kill -9. Docker does nothing for a start while the copy is still stopping, so the stop
+// is waited for first. Both run in their own session, so a Ctrl+C in the terminal does not reach them, and Node takes a
+// second signal only when they are done.
 process.on('exit', () => {
-  if (stoppedCopies.size) spawnSync('docker', ['start', ...stoppedCopies], { detached: true });
+  if (!stoppedCopies.size) return;
+  console.error('Starting the stopped copy again. This can take 40 s.');
+  for (const command of ['stop', 'start']) spawnSync('docker', [command, ...stoppedCopies], { detached: true });
 });
+process.stdout.on('error', () => {}); // a closed terminal must not end the script in the middle of the lines above
+process.stderr.on('error', () => {});
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(2));
 
 if (!options['stop-booking-service']) {
@@ -123,7 +128,7 @@ async function ask(partition, key, type, correlationId, payload) {
   return { data: answer.data, took };
 }
 
-/** PP-08 for one unit and two nights. Each of the three bookings has nights of its own. */
+/** PP-08 for one unit and two nights. Each of the four bookings has nights of its own. */
 async function quote(partition, number) {
   const id = randomUUID().slice(0, 8);
   const day = (offset) => new Date(Date.parse(options['check-in']) + offset * 86_400_000).toISOString().slice(0, 10);
@@ -225,14 +230,13 @@ async function book(partition, number) {
   return order.data.bookingId;
 }
 
-/** Takes a copy away and at once sends the requests that this copy would have read. Returns the new booking. */
-async function withoutOneCopy(command, copy, number, toApprove) {
-  const partition = (await partitions()).get(addressOf(copy))[0];
-  stoppedCopies.add(copy);
-  const [booking] = await Promise.all([
-    book(partition, number), checkGateway(toApprove), promisify(execFile)('docker', [command, copy])]);
+/** Books on a partition that the given copy read, and uses the Gateway meanwhile. Returns the new booking. */
+async function use(partition, number, toApprove) {
+  const [booking] = await Promise.all([book(partition, number), checkGateway(toApprove)]);
   return booking;
 }
+
+const partitionOf = async (copy) => (await partitions()).get(addressOf(copy))[0];
 
 async function main() {
   const copies = docker('compose', 'ps', '-q', '--status', 'running', SERVICE).split('\n').filter(Boolean);
@@ -253,11 +257,20 @@ async function main() {
   if (failures) giveUp('nothing was stopped, because the checks before the outage failed.');
 
   console.log('== One copy crashes ==');
-  const second = await withoutOneCopy('kill', copies[0], 1, first);
+  const ofFirstCopy = await partitionOf(copies[0]);
+  stoppedCopies.add(copies[0]);
+  docker('kill', copies[0]);
+  const second = await use(ofFirstCopy, 1, first);
   await awaitBothCopies(copies, copies[0]);
 
-  console.log('== The other copy is stopped normally ==');
-  await withoutOneCopy('stop', copies[1], 2, second);
+  console.log('== The other copy is stopping ==');
+  const ofSecondCopy = await partitionOf(copies[1]);
+  stoppedCopies.add(copies[1]);
+  const stopping = promisify(execFile)('docker', ['stop', copies[1]]);
+  const third = await use(ofSecondCopy, 2, second);
+  await stopping;
+  console.log('== It has stopped ==');
+  await use(ofSecondCopy, 3, third);
   await awaitBothCopies(copies, copies[1]);
 
   console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');

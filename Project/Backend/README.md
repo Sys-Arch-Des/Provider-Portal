@@ -110,9 +110,10 @@ All services share one PostgreSQL in Compose, and each keeps its connections ope
 | `booking-service` | 3 | 15 (Compose runs two copies: 30) |
 | `rating-service` | 1 | 10 |
 | `discount-service` | 1 | 10 |
-| **Total in Compose** | | **125** |
+| `event-service` | 1 | 10 |
+| **Total in Compose** | | **135** |
 
-A second copy of `account-service` makes it 155. Migrations at startup need no more than this. `account-service` opens its connections when it first uses them, about a minute after it starts if no request comes, so count them after that. Two copies of every service would need 220, so before you add a database, a larger pool or more copies, add it up again. On another PostgreSQL, set its own limit in the same way.
+A second copy of `account-service` makes it 165. Migrations at startup need no more than this. `account-service` opens its connections when it first uses them, about a minute after it starts if no request comes, so count them after that. Two copies of every service would need 240, so before you add a database, a larger pool or more copies, add it up again. On another PostgreSQL, set its own limit in the same way.
 
 ## Sign-in when a copy of Account Service is down
 

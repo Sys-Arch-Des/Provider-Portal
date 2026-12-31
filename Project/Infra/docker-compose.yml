@@ -59,7 +59,7 @@ services:
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
-    # The services keep up to 125 connections open, and each extra copy of Account Service 30 more. The default limit is
+    # The services keep up to 135 connections open, and each extra copy of Account Service 30 more. The default limit is
     # 100, so a second copy could not start (#294). See "Database connections" in Project/Backend/README.md.
     command: ["postgres", "-c", "max_connections=200"]
     environment:

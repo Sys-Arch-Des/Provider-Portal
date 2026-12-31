@@ -58,17 +58,17 @@ class LoginCircuitFilter implements GlobalFilter, Ordered {
 
     private final LoginCircuits circuits;
     private final AccountServiceCopies copies;
-    private final ServiceCopies sender;
+    private final ServiceCopies serviceCopies;
     private final ErrorResponses errors;
     private final Duration responseTimeout;
     private final Duration googleResponseTimeout;
     private final Duration openFor;
 
-    LoginCircuitFilter(LoginCircuits circuits, AccountServiceCopies copies, ServiceCopies sender,
+    LoginCircuitFilter(LoginCircuits circuits, AccountServiceCopies copies, ServiceCopies serviceCopies,
                        ErrorResponses errors, LoginCircuitProperties properties) {
         this.circuits = circuits;
         this.copies = copies;
-        this.sender = sender;
+        this.serviceCopies = serviceCopies;
         this.errors = errors;
         this.responseTimeout = properties.responseTimeout();
         this.googleResponseTimeout = properties.googleResponseTimeout();
@@ -84,7 +84,7 @@ class LoginCircuitFilter implements GlobalFilter, Ordered {
         }
         boolean google = exchange.getRequest().getPath().value().startsWith(GOOGLE);
         if (!google && !isSignIn(exchange)) {
-            return copies.openCircuitsLast().flatMap(all -> sender.sendUntilConnected(all.iterator(), exchange, chain));
+            return copies.openCircuitsLast().flatMap(all -> serviceCopies.sendUntilConnected(all.iterator(), exchange, chain));
         }
         return withWholeBody(exchange).flatMap(ready -> google
                         ? copies.openCircuitsLast().flatMap(all -> sendGoogleToNext(all.iterator(), ready, chain))

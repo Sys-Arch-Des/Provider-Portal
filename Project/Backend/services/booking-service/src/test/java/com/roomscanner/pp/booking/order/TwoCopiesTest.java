@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -67,7 +68,7 @@ class TwoCopiesTest extends BookingDatabasesTestSupport {
     private static Admin admin;
     private static KafkaProducer<String, String> producer;
     private static KafkaConsumer<String, String> consumer;
-    private static final Map<String, Process> COPIES = new HashMap<>();
+    private static final Map<String, Process> COPIES = new ConcurrentHashMap<>();
 
     private final JdbcTemplate shard = DATABASES_UNDER_TEST.shard(SHARD_2);
     private final Map<String, JsonNode> replies = new HashMap<>();
@@ -87,12 +88,13 @@ class TwoCopiesTest extends BookingDatabasesTestSupport {
         consumer = new KafkaConsumer<>(Map.of("bootstrap.servers", KAFKA.getBootstrapServers(),
                 "auto.offset.reset", "earliest"), new StringDeserializer(), new StringDeserializer());
         consumer.assign(IntStream.range(0, PARTITIONS).mapToObj(n -> new TopicPartition(REPLIES, n)).toList());
+        Runtime.getRuntime().addShutdownHook(new Thread(TwoCopiesTest::killAll)); // also when the test run is cut off
         startCopy("copy-b");
     }
 
     @AfterAll
     static void stop() {
-        COPIES.values().forEach(Process::destroyForcibly);
+        killAll();
         consumer.close();
         producer.close();
         admin.close();
@@ -283,6 +285,10 @@ class TwoCopiesTest extends BookingDatabasesTestSupport {
     private static void kill(String name) {
         Process copy = COPIES.remove(name);
         if (copy != null) copy.destroyForcibly().onExit().join();
+    }
+
+    private static void killAll() {
+        COPIES.values().forEach(Process::destroyForcibly);
     }
 
     private static void awaitBothCopies() {
