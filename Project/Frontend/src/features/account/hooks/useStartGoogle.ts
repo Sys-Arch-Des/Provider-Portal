@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useToast } from '../../../components/common/Toast';
 import { openAddress } from '../../../services/http/openAddress';
 import { useAccountService } from '../services/AccountServiceContext';
+import { useOnPage } from './useOnPage';
 
 // Going to Google unloads the app, so the page to come back to waits in this tab's storage. Tokens never go there.
 const RETURN_TO = 'pp.google.returnTo';
@@ -23,12 +24,7 @@ export function useStartGoogle(returnTo: string) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
-  const onPage = useRef(false);
-
-  useEffect(() => {
-    onPage.current = true;
-    return () => { onPage.current = false; };
-  }, []);
+  const onPage = useOnPage();
 
   function release() {
     inFlight.current = false;

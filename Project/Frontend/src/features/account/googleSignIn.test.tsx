@@ -7,20 +7,27 @@ import { openAddress } from '../../services/http/openAddress';
 import { GoogleSignInPage, RegisterPage, RequireSession, SignInPage } from './index';
 import { AccountError, type AccountService, type SessionTokens } from './services/accountService';
 import { createMockAccountService } from './services/accountService.mock';
+import { useProviderSession } from './services/ProviderSessionContext';
 import { stubService, validDetails, withService } from './testing';
 
 vi.mock('../../services/http/openAddress');
 
 const TOKENS: SessionTokens = { accessToken: 'access', refreshToken: 'refresh' };
+const OTHER_TOKENS: SessionTokens = { accessToken: 'other-access', refreshToken: 'other-refresh' };
 const GOOGLE = 'https://accounts.example/sign-in';
 const NEW_USER = { registrationToken: 'token-1', email: 'first.last+hotel@example.com' };
+
+function Portal() {
+  const session = useProviderSession();
+  return <><h1>Portal</h1><button onClick={() => void session.signOut()}>Sign out</button></>;
+}
 
 function renderAt(path: string, service: AccountService) {
   const router = createMemoryRouter([
     { path: '/sign-in', element: <SignInPage /> },
     { path: '/register', element: <RegisterPage /> },
     { path: '/sign-in/google', element: <GoogleSignInPage /> },
-    { element: <RequireSession />, children: [{ path: '*', element: <h1>Portal</h1> }] },
+    { element: <RequireSession />, children: [{ path: '*', element: <Portal /> }] },
   ], { initialEntries: [path] });
   // As in main.tsx, around everything: further in, React does not run the first effects twice.
   render(<RouterProvider router={router} />, { wrapper: withService(service), reactStrictMode: true });
@@ -246,6 +253,22 @@ describe('returning from Google', () => {
     await heading('Portal');
     expect(service.exchangeGoogleCode.mock.calls).toEqual([['code-1'], ['code-1'], ['code-1']]);
   });
+
+  it('keeps the password session when the answer comes after the provider left the page', async () => {
+    const service = stubService();
+    let finish!: (tokens: SessionTokens) => void;
+    service.exchangeGoogleCode.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    service.signIn.mockResolvedValue(TOKENS);
+    const router = renderAt('/sign-in/google#code=code-1', service);
+    await heading('Signing you in…');
+
+    await act(() => router.navigate('/sign-in')); // As with the Back button of the browser.
+    await signInWithPassword();
+    await act(async () => finish(OTHER_TOKENS));
+
+    await click('Sign out');
+    expect(service.signOut).toHaveBeenCalledExactlyOnceWith(TOKENS.refreshToken);
+  });
 });
 
 describe('registering with Google', () => {
@@ -269,6 +292,23 @@ describe('registering with Google', () => {
 
     await heading('Portal');
     expect(service.registerWithGoogle).toHaveBeenCalledExactlyOnceWith('token-1', validDetails);
+  });
+
+  it('keeps the password session when the registration answers after the provider left the form', async () => {
+    const service = stubService();
+    let finish!: (tokens: SessionTokens) => void;
+    service.registerWithGoogle.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    service.signIn.mockResolvedValue(TOKENS);
+    await openForm(service);
+    await fillDetails();
+    await click('Create account');
+
+    await userEvent.click(screen.getByRole('link', { name: 'Sign in' }));
+    await signInWithPassword();
+    await act(async () => finish(OTHER_TOKENS));
+
+    await click('Sign out');
+    expect(service.signOut).toHaveBeenCalledExactlyOnceWith(TOKENS.refreshToken);
   });
 
   it('opens the page first asked for when the provider signs in with a password instead', async () => {

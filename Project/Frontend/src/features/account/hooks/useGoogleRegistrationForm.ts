@@ -4,6 +4,7 @@ import { emptyDetails, isDetailField, normalizePhone, validateDetails, type Busi
 import { useAccountService } from '../services/AccountServiceContext';
 import { useProviderSession } from '../services/ProviderSessionContext';
 import { AccountError } from '../services/accountService';
+import { useOnPage } from './useOnPage';
 
 export function useGoogleRegistrationForm(registrationToken: string, onStop: (stop: GoogleStop) => void) {
   const service = useAccountService();
@@ -15,6 +16,7 @@ export function useGoogleRegistrationForm(registrationToken: string, onStop: (st
   /** Goes up each time a submit is turned down because of a field, so the page can move focus to it. */
   const [rejections, setRejections] = useState(0);
   const inFlight = useRef(false);
+  const onPage = useOnPage();
 
   function change(field: keyof BusinessDetails, value: string) {
     if (inFlight.current) return;
@@ -45,7 +47,9 @@ export function useGoogleRegistrationForm(registrationToken: string, onStop: (st
     try {
       // The same token on a retry makes the server finish the first submission instead of starting a second one.
       const phone = normalizePhone(values.phone, values.countryOfResidence);
-      session.start(await service.registerWithGoogle(registrationToken, { ...values, phone }));
+      const tokens = await service.registerWithGoogle(registrationToken, { ...values, phone });
+      // Someone who has moved on may have signed in to another account meanwhile.
+      if (onPage.current) session.start(tokens);
     } catch (failure) {
       const stop = stopForFailure(failure);
       if (stop) {
