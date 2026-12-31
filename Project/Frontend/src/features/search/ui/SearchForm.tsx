@@ -1,54 +1,33 @@
-// The search card and the filters of Guest view. The stay is a draft until Search is pressed; a filter works at once.
-import { useId, useState } from 'react';
+// The search card and the filters of Guest view. The stay is a draft until Search is pressed or a filter changes: a
+// filter works at once, with the values in the form.
+import { useId } from 'react';
 import { Button } from '../../../components/common/Button';
 import { Chip } from '../../../components/common/Chip';
 import { TextField } from '../../../components/common/TextField';
 import { PROVIDER_CATEGORIES } from '../../profile';
 import { AMENITIES, type CityView } from '../../rooms';
-import { MAX_GUESTS, MAX_KEYWORD, addDays, checkStay, defaultStay, withGuests } from '../criteria';
+import { MAX_GUESTS, MAX_KEYWORD, addDays, withGuests } from '../criteria';
+import type { StayDraft } from '../hooks/useStayDraft';
 import type { Filters, Stay } from '../types';
 import { CriterionMenu } from './CriterionMenu';
 import { datesText, guestsText } from './searchText';
 
 export interface SearchFormProps {
-  /** The stay in the URL, or null before the first search. */
-  stay: Stay | null;
+  draft: StayDraft;
   cities: readonly CityView[];
   filters: Filters;
-  today: string;
   onSearch: (stay: Stay) => void;
   onFilters: (filters: Filters) => void;
 }
 
-/** What the provider typed, and the stay in the URL it started from. */
-interface Draft {
-  from: string;
-  stay: Stay;
-  /** Errors show after the first Search, or at once for a link whose dates have passed. */
-  checked: boolean;
-}
-
-export function SearchForm({ stay: searched, cities, filters, today, onSearch, onFilters }: SearchFormProps) {
+export function SearchForm({ draft, cities, filters, onSearch, onFilters }: SearchFormProps) {
   const cityId = useId();
   const keywordId = useId();
-  const from = JSON.stringify(searched);
-  const [draft, setDraft] = useState<Draft | null>(null);
-  // A draft counts only for the search it started from. Once the URL has another search it is thrown away for good, so
-  // Back and Forward always show the stay in the URL.
-  if (draft && draft.from !== from) setDraft(null);
-  const fresh: Draft = { from, stay: searched ?? defaultStay(today), checked: searched !== null };
-  const { stay, checked } = draft?.from === from ? draft : fresh;
-  const edit = (change: (d: Draft) => Partial<Draft>) =>
-    setDraft((d) => {
-      const base = d?.from === from ? d : fresh;
-      return { ...base, ...change(base) };
-    });
-  const setStay = (change: (s: Stay) => Stay) => edit((d) => ({ stay: change(d.stay) }));
-  const errors = checked ? checkStay(stay, today) : {};
+  const { stay, errors, setStay } = draft;
 
   const submit = () => {
-    edit(() => ({ checked: true }));
-    if (Object.keys(checkStay(stay, today)).length === 0) onSearch({ ...stay, q: stay.q.trim() });
+    draft.showErrors();
+    if (draft.ready) onSearch(draft.ready);
   };
 
   // A check-out that no longer fits moves to the day after check-in.
