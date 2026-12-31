@@ -37,6 +37,8 @@ function messageFor(error: unknown): string {
         return 'This room was not archived: a guest is booking it right now. Try again in about ten minutes.';
       case 'ARCHIVE_IN_PROGRESS':
         return 'This room is already being archived. Check your room list in a minute.';
+      case 'SESSION_NOT_RENEWED':
+        return 'This room was not archived: your session could not be renewed. Try again in a moment.';
       case 'VERSION_CONFLICT':
         return 'This room was not archived: someone changed it at the same moment. Try again.';
     }

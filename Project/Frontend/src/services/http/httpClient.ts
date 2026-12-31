@@ -17,8 +17,8 @@ export class ApiError extends Error {
   readonly httpStatus: number;
   readonly fieldErrors?: HttpErrorBody['fieldErrors'];
 
-  constructor(status: number, body: HttpErrorBody | null) {
-    super(body?.message ?? `HTTP ${status}`);
+  constructor(status: number, body: HttpErrorBody | null, options?: ErrorOptions) {
+    super(body?.message ?? `HTTP ${status}`, options);
     this.name = 'ApiError';
     this.status = status;
     this.body = body;
@@ -36,6 +36,16 @@ export { ApiError as HttpError };
 export const isNotFound = (e: unknown) =>
   e instanceof ApiError && (e.status === 404 || (e.status === 400 && e.code === 'VALIDATION_ERROR'));
 
+/**
+ * The request itself was refused with a 401, so nothing was saved. The refresh's own 503 or 504 would tell a page that
+ * its change may have been saved.
+ */
+const sessionNotRenewed = (cause: unknown) => new ApiError(401, {
+  code: 'SESSION_NOT_RENEWED',
+  message: 'Your session could not be renewed, so nothing was sent. Try again in a moment.',
+  retryable: true,
+}, { cause });
+
 export interface HttpClientConfig {
   baseUrl: string;
   /** Returns the current access token (JWE). The gateway decrypts it. */
@@ -44,7 +54,7 @@ export interface HttpClientConfig {
   /**
    * Renews the active session. The exchange itself must use skipAuth or a separate transport.
    * Resolve to null when renewal is refused: the session ends. Reject when it is unavailable for now: the session stays
-   * and the request fails with that error.
+   * and the request fails with SESSION_NOT_RENEWED.
    */
   refreshAccessToken?: () => Promise<string | null>;
   /** The app uses this callback to navigate to sign-in when the session expires. */
@@ -110,6 +120,7 @@ export class HttpClient {
     if (res.status === 401 && sessionStore && session && token && refreshAccessToken) {
       opts.signal?.throwIfAborted();
       const renewed = await sessionStore.refresh(session, token, refreshAccessToken, onSessionExpired)
+        .catch((cause: unknown) => { throw sessionNotRenewed(cause); })
         .finally(() => opts.signal?.throwIfAborted());
 
       if (renewed && sessionStore.getSession() === session) {
