@@ -49,17 +49,22 @@ describe('Room as guests see it', () => {
   it('lets the keyboard reach the photos only on phones, where the row scrolls', async () => {
     let phone = false;
     let resized = () => {};
+    const addEventListener = vi.fn((_: string, changed: () => void) => {
+      resized = changed;
+    });
     vi.stubGlobal('matchMedia', (query: string) => ({
       get matches() {
         return query === '(max-width: 767px)' && phone;
       },
-      addEventListener: (_: string, changed: () => void) => (resized = changed),
+      addEventListener,
       removeEventListener: () => {},
     }));
     renderRoom(LOTUS);
 
     const photos = await screen.findByRole('list', { name: 'Photos' });
     expect(photos.hasAttribute('tabindex')).toBe(false);
+    // The page can show the photos a moment before it listens for a new size.
+    await waitFor(() => expect(addEventListener).toHaveBeenCalled());
     phone = true;
     act(() => resized());
     expect(photos.tabIndex).toBe(0);
