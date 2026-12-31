@@ -1,8 +1,5 @@
-package com.roomscanner.pp.search.room;
+package com.roomscanner.pp.search.shard;
 
-import com.roomscanner.pp.search.shard.SearchDatabaseUnavailableException;
-import com.roomscanner.pp.search.shard.SearchDatabases;
-import com.roomscanner.pp.search.shard.SearchShardRouter;
 import java.util.TreeSet;
 import java.util.function.Consumer;
 import org.springframework.dao.DataAccessResourceFailureException;

@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.roomscanner.pp.messaging.EnvelopeCodec;
 import com.roomscanner.pp.messaging.EnvelopeCodec.InvalidEnvelopeException;
 import com.roomscanner.pp.messaging.MessageEnvelope;
-import com.roomscanner.pp.search.room.TemporarySqlStates;
+import com.roomscanner.pp.search.shard.TemporarySqlStates;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.TransientDataAccessResourceException;

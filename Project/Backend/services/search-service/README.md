@@ -101,7 +101,7 @@ Providers are ordered by text relevance, name similarity, rating (unrated last) 
 
 - **Older or repeated events change nothing:** only a higher `version` replaces the stored profile, and a listing remembers the version it shows (`profile_version`).
 - **Room and profile events can arrive in either order.** The profile is saved before the listings are filled, and a room's listing is saved before it takes the profile, each as its own step. Whichever side comes last sees the other, also when both are handled at the same moment.
-- **From the earliest offset:** the topic is compacted by `providerId`, so a new Search group reads the newest profile of every provider. A database emptied under an existing group is not filled again by itself. Stop Search, then set the group back with `kafka-consumer-groups.sh --group rs.pp.search.profile-events --topic pp.profile.events --reset-offsets --to-earliest --execute`; reading a profile again is safe.
+- **From the earliest offset:** the topic is compacted by `providerId`, so a new Search group reads the newest profile of every provider (the Account Service README names two rare exceptions after a change of country). A database emptied under an existing group is not filled again by itself. Stop Search, then set the group back with `kafka-consumer-groups.sh --group rs.pp.search.profile-events --topic pp.profile.events --reset-offsets --to-earliest --execute`; reading a profile again is safe.
 - **An invalid event** (no provider ID, name or version) is logged and dropped.
 - **A database is down, or the topic is not granted yet:** as for rating events above.
 
