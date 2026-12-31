@@ -274,6 +274,9 @@ services:
     image: provider-portal/booking-service
     # Two copies, so one takes over when the other stops (PP-BOOK-U01). Check it with scripts/check-booking-failover.mjs.
     deploy: { replicas: 2 }
+    # A copy that stops first finishes its running quotes (at most 30 s) and then leaves Eureka. Docker kills it after
+    # this time; its own default is too short.
+    stop_grace_period: 40s
     environment:
       EUREKA_URL: *eureka-url
       LOGGING_LEVEL_COM_NETFLIX_DISCOVERY_SHARED_TRANSPORT_DECORATOR: WARN # this block replaces the shared environment

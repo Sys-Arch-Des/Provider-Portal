@@ -14,10 +14,10 @@
 // it; the dev Gateway needs none. It reads GATEWAY_PORT, DISCOVERY_PORT and the Eureka login from .env (or the
 // environment). Exit code 0 means that every check passed. A copy that it stopped is started again when it ends, also
 // after a failure or Ctrl+C. After kill -9, run: docker compose up -d booking-service
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { parseArgs } from 'node:util';
+import { parseArgs, promisify } from 'node:util';
 import kafkajs from 'kafkajs';
 
 if (existsSync('.env')) process.loadEnvFile('.env'); // the environment wins
@@ -112,7 +112,7 @@ async function onMessage({ topic, message }) {
 async function ask(partition, key, type, correlationId, payload) {
   const started = Date.now();
   let answer;
-  waiting.set(correlationId, (value) => { answer ??= value; });
+  waiting.set(correlationId, (value) => { if (!value.error?.retryable) answer ??= value; }); // CP asks again after such an error
   for (let attempt = 1; attempt <= CP_ATTEMPTS && !answer; attempt++) {
     await send(REQUESTS, key, partition, type, correlationId, payload, attempt);
     while (!answer && Date.now() - started < attempt * CP_WAIT) await sleep(20);
@@ -229,8 +229,8 @@ async function book(partition, number) {
 async function withoutOneCopy(command, copy, number, toApprove) {
   const partition = (await partitions()).get(addressOf(copy))[0];
   stoppedCopies.add(copy);
-  docker(command, copy);
-  const [booking] = await Promise.all([book(partition, number), checkGateway(toApprove)]);
+  const [booking] = await Promise.all([
+    book(partition, number), checkGateway(toApprove), promisify(execFile)('docker', [command, copy])]);
   return booking;
 }
 
