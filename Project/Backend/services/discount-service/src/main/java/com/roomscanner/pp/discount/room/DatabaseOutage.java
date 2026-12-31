@@ -15,7 +15,7 @@ import org.springframework.transaction.CannotCreateTransactionException;
 
 /**
  * Whether a failure means the database is temporarily unavailable, so the same room event is worth trying again
- * (#106 review). The whole cause chain is read, including suppressed exceptions, because Spring does not always put
+ * (#106 review), and a REST request gets a retryable 503 (#313). The whole cause chain is read, including suppressed exceptions, because Spring does not always put
  * the outage on top: a connection lost in the middle of a transaction surfaces as {@code JpaSystemException}
  * ("Application exception overridden by rollback exception") with Hibernate's {@code TransactionException} or the
  * driver's SQL state underneath.
@@ -24,11 +24,11 @@ import org.springframework.transaction.CannotCreateTransactionException;
  * (shutdown or cancel), plus 25006 (read-only during failover), 40001, 40P01 and 55P03. Any other failure (a bad
  * statement, a constraint, a bug) is deterministic and is not retried.
  */
-final class DatabaseOutage {
+public final class DatabaseOutage {
 
     private DatabaseOutage() {}
 
-    static boolean isOutage(Throwable failure) {
+    public static boolean isOutage(Throwable failure) {
         Deque<Throwable> pending = new ArrayDeque<>();
         Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         if (failure != null) {

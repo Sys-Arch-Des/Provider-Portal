@@ -34,6 +34,10 @@ function messageFor(error: unknown): string {
   if (error instanceof HttpError) {
     if (error.status === 404 || error.status === 403) return 'This property is no longer yours or no longer exists.';
     if (error.status === 400) return 'Some details are not valid. Check the fields and try again.';
+    // No answer in time: the room may still have been saved, and saving again would add it twice.
+    if (error.status === 503 || error.status === 504) {
+      return 'The room may have been saved. Check the rooms of this property before you try again.';
+    }
   }
   return 'The room could not be saved. Try again.';
 }

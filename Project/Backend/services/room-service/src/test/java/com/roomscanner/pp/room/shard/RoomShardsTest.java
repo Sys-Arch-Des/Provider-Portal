@@ -27,7 +27,7 @@ class RoomShardsTest extends RoomServiceTestSupport {
         assertThat(shard(country).queryForList(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'", String.class))
                 .containsExactlyInAnyOrder("flyway_schema_history", "flyway_schema_history_pp_messaging", "branch", "room", "room_image", "amenity",
-                        "room_amenity", "branch_archive", "room_archive", "provider_snapshot", "service_city",
+                        "room_amenity", "branch_archive", "room_archive", "room_archive_request", "provider_snapshot", "service_city",
                         "outbox_event", "inbox_message");
         assertThat(count(country, "amenity")).isEqualTo(7);
         assertThat(count(country, "service_city")).isEqualTo(7);

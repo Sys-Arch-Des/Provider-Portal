@@ -49,6 +49,33 @@ describe('createHttpRoomService', () => {
     expect(JSON.parse(init.body as string)).toMatchObject({ name: 'Garden Double', pricePerNightMinor: 900000 });
   });
 
+  it('updates a room with PUT and the edited version as If-Match', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const service = createHttpRoomService(new HttpClient({ baseUrl: '' }));
+
+    await service.updateRoom('r 1', 7, {
+      name: 'Garden Double', roomType: 'DOUBLE_BED', maxGuests: 2, quantity: 4, pricePerNightMinor: 900000,
+      bookable: false, amenities: [],
+    });
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/v1/rooms/r%201');
+    expect(init.method).toBe('PUT');
+    expect((init.headers as Record<string, string>)['If-Match']).toBe('7');
+    expect(JSON.parse(init.body as string)).toMatchObject({ bookable: false, amenities: [] });
+  });
+
+  it('archives a room with POST', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await createHttpRoomService(new HttpClient({ baseUrl: '' })).archiveRoom('r 1');
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect([init.method, url]).toEqual(['POST', '/api/v1/rooms/r%201/archive']);
+  });
+
   it('reads archived rooms', async () => {
     const fetchMock = vi.fn(async () => new Response('[]', { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
@@ -60,6 +87,29 @@ describe('createHttpRoomService', () => {
       '/api/v1/branches/b-1/rooms/archived',
       '/api/v1/rooms/archived/r-1',
     ]);
+  });
+
+  it('reads the next nights from Booking Service', async () => {
+    const free = { booked: 0, newRequests: 0 };
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      from: '2027-01-10',
+      rooms: [{ roomId: 'r-1', nights: [{ booked: 2, newRequests: 1 }, { booked: 0, newRequests: 1 }, free] }],
+    }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const occupancy = await createHttpRoomService(new HttpClient({ baseUrl: '' })).getOccupancy('b 1');
+
+    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('/api/v1/bookings/nights?branchId=b%201');
+    expect(occupancy).toEqual({
+      from: '2027-01-10',
+      nightsByRoom: { 'r-1': ['BOOKED', 'NEW_REQUEST', 'FREE'] },
+      tonightByRoom: { 'r-1': { booked: 2, newRequests: 1 } },
+    });
+  });
+
+  it('has no nights for a branch that Booking Service does not know', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"from":null,"rooms":[]}', { status: 200 })));
+    expect(await createHttpRoomService(new HttpClient({ baseUrl: '' })).getOccupancy('b-1')).toBeNull();
   });
 
   it('uploads a photo as multipart and removes one with DELETE', async () => {

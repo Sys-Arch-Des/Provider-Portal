@@ -30,11 +30,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.testcontainers.kafka.KafkaContainer;
 
 /**
@@ -70,6 +72,12 @@ class RoomEventsRedeliveryTest extends BookingDatabasesTestSupport {
                 }
                 if (attempt == 1 && room.name().matches("25006|53100|08006|57P01")) {
                     throw new UncategorizedSQLException("project room", null, new SQLException("write failed", room.name()));
+                }
+                if (attempt == 1 && room.name().equals("no transaction")) {
+                    throw new CannotCreateTransactionException("no connection");
+                }
+                if (attempt == 1 && room.name().equals("connection lost")) {
+                    throw new DataAccessResourceFailureException("connection lost");
                 }
                 if (room.name().equals("refused by a constraint")) {
                     throw new DataIntegrityViolationException("violates a constraint");
@@ -132,6 +140,16 @@ class RoomEventsRedeliveryTest extends BookingDatabasesTestSupport {
         assertThat(failures()).isEmpty();
         assertThat(ATTEMPTS.get(sqlState).get()).isEqualTo(2);
         assertThat(stored(room)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"no transaction", "connection lost"}) // the connection fails at the start, or during a read
+    void aLostConnectionIsTriedAgain(String failure) {
+        UUID room = UUID.randomUUID();
+        publish(room, failure);
+
+        await().atMost(Duration.ofSeconds(30)).until(() -> stored(room) || !failures().isEmpty());
+        assertThat(failures()).isEmpty();
     }
 
     @Test

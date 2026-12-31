@@ -12,10 +12,34 @@ export interface SearchService {
   getRoom(roomId: string, dates: Pick<Stay, 'checkIn' | 'checkOut'>, signal?: AbortSignal): Promise<GuestRoom>;
 }
 
-// The client is accepted so the wiring stays the same when the endpoints exist; nothing uses it yet.
+const SEARCH = '/api/v1/search';
+
+/** The criteria as query parameters. A filter with several values is written `a,b`; an empty one is left out. */
+function toQuery(c: SearchCriteria): URLSearchParams {
+  const query = new URLSearchParams({
+    country: c.country, city: c.city, checkIn: c.checkIn, checkOut: c.checkOut,
+    adults: String(c.adults), children: String(c.children), rooms: String(c.rooms),
+  });
+  if (c.q) query.set('q', c.q);
+  if (c.categories.length > 0) query.set('categories', c.categories.join(','));
+  if (c.amenities.length > 0) query.set('amenities', c.amenities.join(','));
+  return query;
+}
+
 export function createHttpSearchService(http: HttpClient): SearchService {
-  void http;
-  // The Search Service has no endpoints yet (Sprint 3). Failing shows "Search isn't answering", never an empty result.
-  const missing = () => Promise.reject(new Error('The search API does not exist yet'));
-  return { searchProviders: missing, listRooms: missing, getRoom: missing };
+  return {
+    searchProviders(criteria, cursor, signal) {
+      const query = toQuery(criteria);
+      if (cursor !== undefined) query.set('cursor', cursor);
+      return http.get<ProviderPage>(`${SEARCH}/providers?${query}`, { signal });
+    },
+    async listRooms(providerId, criteria, signal) {
+      const path = `${SEARCH}/providers/${encodeURIComponent(providerId)}/rooms?${toQuery(criteria)}`;
+      return (await http.get<{ rooms: RoomListing[] }>(path, { signal })).rooms;
+    },
+    getRoom(roomId, { checkIn, checkOut }, signal) {
+      const query = new URLSearchParams({ checkIn, checkOut });
+      return http.get<GuestRoom>(`${SEARCH}/rooms/${encodeURIComponent(roomId)}?${query}`, { signal });
+    },
+  };
 }

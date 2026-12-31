@@ -1,6 +1,7 @@
 package com.roomscanner.pp.room.shard;
 
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -26,10 +27,35 @@ public class Shards {
     }
 
     public <T> T read(String country, Supplier<T> work) {
-        return ShardContext.on(country, () -> readOnly.execute(status -> work.get()));
+        return ShardContext.on(country, () -> run(readOnly, work));
     }
 
     public <T> T write(String country, Supplier<T> work) {
-        return ShardContext.on(country, () -> readWrite.execute(status -> work.get()));
+        return ShardContext.on(country, () -> run(readWrite, work));
+    }
+
+    /**
+     * Throws what went wrong in the work itself. When a shard stops answering, the rollback fails too, and Spring would
+     * throw that error instead, which no longer says that the database is unavailable.
+     */
+    private static <T> T run(TransactionTemplate transaction, Supplier<T> work) {
+        var failure = new AtomicReference<RuntimeException>();
+        try {
+            return transaction.execute(status -> {
+                try {
+                    return work.get();
+                } catch (RuntimeException e) {
+                    failure.set(e);
+                    throw e;
+                }
+            });
+        } catch (RuntimeException e) {
+            RuntimeException first = failure.get();
+            if (first == null || first == e) {
+                throw e;
+            }
+            first.addSuppressed(e);
+            throw first;
+        }
     }
 }

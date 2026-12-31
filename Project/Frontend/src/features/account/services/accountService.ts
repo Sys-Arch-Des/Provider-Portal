@@ -49,6 +49,7 @@ export interface AccountService {
   /** Ends the session that the refresh token belongs to. Safe to repeat. Fails with ApiError. */
   signOut(refreshToken: string): Promise<void>;
   signIn(credentials: Credentials): Promise<SessionTokens>;
+  /** Fails with ApiError, not AccountError: the portal request that needed the new token reports it. */
   refreshSession(refreshToken: string): Promise<SessionTokens>;
   /** Address of Google's sign-in page. The server ties the attempt to this browser with a cookie. */
   startGoogle(): Promise<string>;
@@ -105,7 +106,7 @@ export function createHttpAccountService(http: HttpClient): AccountService {
     startGoogle: async () => (await post<{ authorizationUrl: string }>(`${AUTH}/google/start`, undefined)).authorizationUrl,
     exchangeGoogleCode: (code) => post(`${AUTH}/google/session`, { code }),
     registerWithGoogle: (registrationToken, details) => post(`${AUTH}/google/registration`, { registrationToken, ...details }),
-    refreshSession: (refreshToken) => post(`${AUTH}/refresh`, { refreshToken }),
+    refreshSession: (refreshToken) => http.post(`${AUTH}/refresh`, { body: { refreshToken }, skipAuth: true }),
   };
 }
 

@@ -1,15 +1,20 @@
 package com.roomscanner.pp.account;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
 import javax.sql.DataSource;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.mail.MailException;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -19,6 +24,8 @@ import com.roomscanner.pp.account.RegistrationService.ActivationLink;
 import com.roomscanner.pp.account.RegistrationService.ActivationResult;
 
 final class AccountShard {
+    private static final Logger log = LoggerFactory.getLogger(AccountShard.class);
+
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
     private final TransactionTemplate recoveryTx;
@@ -26,9 +33,10 @@ final class AccountShard {
     private final JavaMailSender smtp;
     private final URI activationBaseUrl;
     private final String mailFrom;
+    private final ProviderProfileEvents profileEvents;
 
     AccountShard(DataSource source, RegistrationSecrets secrets, JavaMailSender smtp, URI activationBaseUrl,
-                 String mailFrom) {
+                 String mailFrom, ProviderProfileEvents profileEvents) {
         jdbc = new JdbcTemplate(source);
         var transactions = new JdbcTransactionManager(source);
         tx = new TransactionTemplate(transactions);
@@ -38,21 +46,12 @@ final class AccountShard {
         this.smtp = smtp;
         this.activationBaseUrl = activationBaseUrl;
         this.mailFrom = mailFrom;
+        this.profileEvents = profileEvents;
     }
 
     void create(UUID attemptId, UUID accountId, RegistrationForm form) {
         tx.executeWithoutResult(transaction -> {
-            int inserted = jdbc.update("""
-                    INSERT INTO shard_registration_outcome (attempt_id, account_id, outcome)
-                    VALUES (?, ?, 'CREATED') ON CONFLICT (attempt_id) DO NOTHING
-                    """, attemptId, accountId);
-            if (inserted == 0) {
-                if (registrationOutcome(attemptId, accountId) == RegistrationOutcome.CANCELLED) {
-                    throw RegistrationFailure.expiredAttempt();
-                }
-                return;
-            }
-
+            if (!recordCreated(attemptId, accountId)) return;
             jdbc.update("""
                     INSERT INTO provider_account (account_id, company_name, address, country_of_residence, email,
                                                   phone, auth_method, password_hash, account_status)
@@ -63,6 +62,33 @@ final class AccountShard {
             createChallenge(accountId, 1);
             queue(accountId, 1, attemptId);
         });
+    }
+
+    /** Google already confirmed the email, so the account is active at once. It has no password and gets no email. */
+    void createExternal(UUID attemptId, UUID accountId, String email, GoogleRegistrationForm.Details details) {
+        tx.executeWithoutResult(transaction -> {
+            if (!recordCreated(attemptId, accountId)) return;
+            jdbc.update("""
+                    INSERT INTO provider_account (account_id, company_name, address, country_of_residence, email,
+                                                  phone, auth_method, account_status)
+                    VALUES (?, ?, ?, ?, ?, ?, 'SSO', 'ACTIVE')
+                    """, accountId, details.companyName(), details.address(), details.countryOfResidence(), email,
+                    details.phone());
+            jdbc.update("INSERT INTO shard_account_guard (account_id, mode) VALUES (?, 'SERVING')", accountId);
+            profileEvents.publish(jdbc, accountId);
+        });
+    }
+
+    /** False if an earlier try already created the account. */
+    private boolean recordCreated(UUID attemptId, UUID accountId) {
+        int inserted = jdbc.update("""
+                INSERT INTO shard_registration_outcome (attempt_id, account_id, outcome)
+                VALUES (?, ?, 'CREATED') ON CONFLICT (attempt_id) DO NOTHING
+                """, attemptId, accountId);
+        if (inserted == 0 && registrationOutcome(attemptId, accountId) == RegistrationOutcome.CANCELLED) {
+            throw RegistrationFailure.expiredAttempt();
+        }
+        return inserted == 1;
     }
 
     RegistrationOutcome reconcileRegistration(UUID attemptId, UUID accountId) {
@@ -95,6 +121,7 @@ final class AccountShard {
                  WHERE o.outcome = 'CREATED' AND s.state IN ('QUEUED', 'UNCERTAIN')
                    AND s.attempt_count < 3 AND s.created_at <= now() - interval '1 minute'
                    AND c.state = 'CURRENT' AND c.expires_at > now()
+                   AND (s.sending_until IS NULL OR s.sending_until <= now())
                    AND (CAST(? AS uuid) IS NULL OR s.send_id > ?)
                  ORDER BY s.send_id LIMIT ?
                 """, (rs, row) -> new PendingActivation(rs.getObject("account_id", UUID.class),
@@ -117,6 +144,7 @@ final class AccountShard {
             jdbc.update("UPDATE provider_account SET account_status = 'ACTIVE', version = version + 1 WHERE account_id = ?",
                     link.accountId());
             retire(link.accountId(), link.version(), "USED");
+            profileEvents.publish(jdbc, link.accountId());
             return ActivationResult.ACTIVE;
         });
     }
@@ -170,41 +198,95 @@ final class AccountShard {
         deliver(pending.accountId(), pending.attemptId(), true);
     }
 
+    /**
+     * Sends the email with no transaction open, so a slow mail server holds no database connection and no lock.
+     * {@code sending_until} keeps others from sending the same email meanwhile.
+     */
     private String deliver(UUID accountId, UUID sendId, boolean background) {
-        Delivery delivery = tx.execute(transaction -> {
+        // A request whose email another request is sending waits for the result. It holds no connection meanwhile.
+        long giveUp = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        Claim claim = claim(accountId, sendId, background);
+        while (claim.result() == ClaimResult.TAKEN && !background && System.nanoTime() < giveUp) {
+            pause();
+            claim = claim(accountId, sendId, false);
+        }
+        return switch (claim.result()) {
+            case NOTHING_TO_SEND -> claim.account().status();
+            case TAKEN -> throw RegistrationFailure.unavailable();
+            case CLAIMED -> {
+                boolean accepted = send(claim.account(), accountId, claim.send(), claim.token());
+                yield recordResult(sendId, claim.send().attemptCount(), accepted);
+            }
+        };
+    }
+
+    private Claim claim(UUID accountId, UUID sendId, boolean background) {
+        return tx.execute(transaction -> {
             Account account = lock(accountId);
             Send pending = jdbc.query("""
                     SELECT s.state, s.version, c.state AS challenge_state, c.expires_at <= now() AS expired,
-                           c.encrypted_message, s.attempt_count
+                           c.encrypted_message, s.attempt_count, coalesce(s.sending_until > now(), false) AS sending
                       FROM activation_send s
                       JOIN activation_challenge c ON (c.account_id, c.version) = (s.account_id, s.version)
                      WHERE s.account_id = ? AND s.send_id = ?
                     """, (rs, row) -> new Send(rs.getString("state"), rs.getInt("version"),
                     rs.getString("challenge_state"), rs.getBoolean("expired"), rs.getBytes("encrypted_message"),
-                    rs.getInt("attempt_count")),
+                    rs.getInt("attempt_count"), rs.getBoolean("sending")),
                     accountId, sendId).stream().findFirst().orElseThrow(RegistrationFailure::unavailable);
             if ("ACCEPTED".equals(pending.state()) || "RETIRED".equals(pending.state())) {
-                return new Delivery(account.status(), true);
+                return new Claim(ClaimResult.NOTHING_TO_SEND, account, pending, null);
             }
-            if (background && pending.attemptCount() >= 3) return new Delivery(account.status(), true);
+            if (pending.sending()) return new Claim(ClaimResult.TAKEN, account, pending, null);
+            if (background && pending.attemptCount() >= 3) {
+                return new Claim(ClaimResult.NOTHING_TO_SEND, account, pending, null);
+            }
             if (!"CURRENT".equals(pending.challengeState()) || pending.expired()) {
                 jdbc.update("UPDATE activation_send SET state = 'RETIRED' WHERE send_id = ?", sendId);
-                return new Delivery(account.status(), true);
+                return new Claim(ClaimResult.NOTHING_TO_SEND, account, pending, null);
             }
-            boolean delivered = send(account, accountId, pending);
+            // Before the attempt is counted: with a missing or changed key nothing can be sent.
+            String token = secrets.decrypt(accountId, pending.version(), pending.encryptedToken());
             jdbc.update("""
-                    UPDATE activation_send SET state = ?, attempt_count = attempt_count + 1,
-                        accepted_at = CASE WHEN ? THEN now() ELSE NULL END
+                    UPDATE activation_send SET attempt_count = attempt_count + 1,
+                        sending_until = now() + interval '1 minute'
                      WHERE send_id = ?
-                    """, delivered ? "ACCEPTED" : "UNCERTAIN", delivered, sendId);
-            return new Delivery(account.status(), delivered);
+                    """, sendId);
+            return new Claim(ClaimResult.CLAIMED, account, pending, token);
         });
-        if (!delivery.delivered()) throw RegistrationFailure.unavailable();
-        return delivery.accountStatus();
     }
 
-    private boolean send(Account account, UUID accountId, Send pending) {
-        String token = secrets.decrypt(accountId, pending.version(), pending.encryptedToken());
+    /** The account's status if the email was accepted or is no longer needed, otherwise a retryable failure. */
+    private String recordResult(UUID sendId, int earlierAttempts, boolean accepted) {
+        Outcome outcome = tx.execute(transaction -> {
+            // The account may have been activated meanwhile, or this attempt may have lost its claim to a newer one,
+            // which only an accepted email may end.
+            jdbc.update("""
+                    UPDATE activation_send SET state = ?, sending_until = NULL,
+                        accepted_at = CASE WHEN ? THEN now() ELSE NULL END
+                     WHERE send_id = ? AND state IN ('QUEUED', 'UNCERTAIN') AND (? OR attempt_count = ?)
+                    """, accepted ? "ACCEPTED" : "UNCERTAIN", accepted, sendId, accepted, earlierAttempts + 1);
+            // No row: the account was activated and has moved to another shard. The retry finds it there.
+            return jdbc.query("""
+                    SELECT a.account_status, s.state IN ('ACCEPTED', 'RETIRED') AS settled
+                      FROM activation_send s JOIN provider_account a ON a.account_id = s.account_id
+                     WHERE s.send_id = ?
+                    """, (rs, row) -> new Outcome(rs.getString("account_status"), rs.getBoolean("settled")), sendId)
+                    .stream().findFirst().orElseThrow(RegistrationFailure::unavailable);
+        });
+        if (!outcome.settled()) throw RegistrationFailure.unavailable();
+        return outcome.accountStatus();
+    }
+
+    private static void pause() {
+        try {
+            Thread.sleep(200);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw RegistrationFailure.unavailable();
+        }
+    }
+
+    private boolean send(Account account, UUID accountId, Send pending, String token) {
         String link = UriComponentsBuilder.fromUri(activationBaseUrl).path("/activate")
                 .queryParam("accountId", accountId).queryParam("version", pending.version()).queryParam("token", token)
                 .build().toUriString();
@@ -218,8 +300,19 @@ final class AccountShard {
             return true;
         } catch (MailException e) {
             // An SMTP failure can follow acceptance. A retry uses the same challenge.
+            // Only the types are logged, because the messages can hold the recipient's address.
+            log.warn("Activation email for account {} was not sent: {}", accountId, types(e));
             return false;
         }
+    }
+
+    /** The failure and its root cause, for example "MailSendException, SocketTimeoutException". */
+    private static String types(MailException failure) {
+        Throwable cause = failure instanceof MailSendException send && send.getMessageExceptions().length > 0
+                ? send.getMessageExceptions()[0] : failure;
+        String type = failure.getClass().getSimpleName();
+        String root = NestedExceptionUtils.getMostSpecificCause(cause).getClass().getSimpleName();
+        return type.equals(root) ? type : type + ", " + root;
     }
 
     private Account lock(UUID accountId) {
@@ -275,6 +368,8 @@ final class AccountShard {
     private record Account(String email, String status) {}
     private record Challenge(int version, String state, String hash, boolean expired, boolean cooldown) {}
     private record Send(String state, int version, String challengeState, boolean expired, byte[] encryptedToken,
-                        int attemptCount) {}
-    private record Delivery(String accountStatus, boolean delivered) {}
+                        int attemptCount, boolean sending) {}
+    private enum ClaimResult { CLAIMED, TAKEN, NOTHING_TO_SEND }
+    private record Claim(ClaimResult result, Account account, Send send, String token) {}
+    private record Outcome(String accountStatus, boolean settled) {}
 }

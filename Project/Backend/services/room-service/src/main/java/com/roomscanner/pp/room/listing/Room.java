@@ -107,18 +107,34 @@ public class Room extends AssignedIdEntity {
         this.roomId = roomId;
         this.branchId = branch.getBranchId();
         this.providerId = branch.getProviderId();
+        this.currency = currency;
+        this.bookable = request.bookable() == null || request.bookable();
+        this.amenities.addAll(amenities);
+        this.createdAt = now;
+        setDetails(request, now);
+    }
+
+    /**
+     * Replaces everything a provider can edit (PP-ROOM-S03). The branch, the owner and the currency never change.
+     * The request must have {@code bookable} and {@code amenities}.
+     */
+    void update(RoomRequest request, Instant now) {
+        this.bookable = request.bookable();
+        // Only the difference is written, so an amenity that stays keeps its assigned_at.
+        this.amenities.retainAll(request.amenities());
+        this.amenities.addAll(request.amenities());
+        setDetails(request, now);
+    }
+
+    private void setDetails(RoomRequest request, Instant now) {
         this.name = request.name().trim();
         this.description = request.description() == null ? "" : request.description().trim();
         this.roomType = request.roomType();
         this.maxGuests = request.maxGuests();
         this.quantity = request.quantity();
         this.pricePerNightMinor = request.pricePerNightMinor();
-        this.currency = currency;
         this.availableFrom = request.availableFrom();
         this.availableUntil = request.availableUntil();
-        this.bookable = request.bookable() == null || request.bookable();
-        this.amenities.addAll(amenities);
-        this.createdAt = now;
         this.updatedAt = now;
     }
 
@@ -127,8 +143,11 @@ public class Room extends AssignedIdEntity {
         return roomId;
     }
 
-    /** Its images were added, removed or moved: a new version, so readers of room.upserted see the change. */
-    void imagesChanged(Instant now) {
+    /**
+     * A new version without new details: its images changed, or Booking Service must take the room as open again.
+     * Readers of room.upserted then see it.
+     */
+    public void touch(Instant now) {
         this.updatedAt = now;
     }
 

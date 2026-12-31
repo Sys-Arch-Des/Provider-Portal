@@ -69,11 +69,10 @@ describe('HttpClient session refresh', () => {
     expect(onSessionExpired).toHaveBeenCalledOnce();
   });
 
-  it.each(['denied', 'unavailable'])('asks for sign-in when refresh is %s', async (result) => {
+  it('asks for sign-in when refresh is refused', async () => {
     const { client, sessionStore, refreshAccessToken, onSessionExpired } = setupSession();
     fetchMock.mockResolvedValue(unauthorized());
-    if (result === 'denied') refreshAccessToken.mockResolvedValue(null);
-    else refreshAccessToken.mockRejectedValue(new Error('transport error'));
+    refreshAccessToken.mockResolvedValue(null);
 
     await expect(client.get('/profile')).rejects.toMatchObject({ httpStatus: 401 });
 
@@ -81,6 +80,58 @@ describe('HttpClient session refresh', () => {
     expect(refreshAccessToken).toHaveBeenCalledOnce();
     expect(sessionStore.getSession()).toBeNull();
     expect(onSessionExpired).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['answers 503', new ApiError(503, { code: 'TEMPORARILY_UNAVAILABLE', message: 'Try again shortly.', retryable: true })],
+    ['gets no response', new TypeError('Failed to fetch')],
+  ])('keeps the session and fails the request with the same error when refresh %s', async (_name, failure) => {
+    const { client, sessionStore, refreshAccessToken, onSessionExpired } = setupSession();
+    fetchMock.mockResolvedValue(unauthorized());
+    refreshAccessToken.mockRejectedValue(failure);
+
+    await expect(client.get('/profile')).rejects.toBe(failure);
+
+    // One attempt: neither the request nor the refresh is repeated by itself.
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(refreshAccessToken).toHaveBeenCalledOnce();
+    expect(sessionStore.getSession()?.accessToken).toBe('old-token');
+    expect(sessionStore.getStatus()).toBe('active');
+    expect(onSessionExpired).not.toHaveBeenCalled();
+  });
+
+  it('shares one failed refresh across concurrent requests, then tries again on the next request', async () => {
+    const { client, refreshAccessToken } = setupSession();
+    const unavailable = new ApiError(503, null);
+    let failRefresh!: (error: Error) => void;
+    refreshAccessToken.mockReturnValueOnce(new Promise((_resolve, reject) => { failRefresh = reject; }));
+    fetchMock.mockImplementation(async (_url, init) => (
+      new Headers(init?.headers).get('Authorization') === 'Bearer new-token' ? success() : unauthorized()
+    ));
+
+    const concurrent = Promise.allSettled([client.get('/profile'), client.get('/promotions')]);
+    await vi.waitFor(() => expect(refreshAccessToken).toHaveBeenCalledOnce());
+    failRefresh(unavailable);
+    expect(await concurrent).toEqual(Array(2).fill({ status: 'rejected', reason: unavailable }));
+    expect(refreshAccessToken).toHaveBeenCalledOnce();
+
+    await expect(client.get('/profile')).resolves.toEqual({ ok: true });
+    expect(refreshAccessToken).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports an aborted request as aborted when the refresh fails', async () => {
+    const { client, refreshAccessToken } = setupSession();
+    const controller = new AbortController();
+    let failRefresh!: (error: Error) => void;
+    refreshAccessToken.mockReturnValue(new Promise((_resolve, reject) => { failRefresh = reject; }));
+    fetchMock.mockResolvedValue(unauthorized());
+
+    const request = client.get('/profile', { signal: controller.signal }).catch((error: unknown) => error);
+    await vi.waitFor(() => expect(refreshAccessToken).toHaveBeenCalledOnce());
+    controller.abort();
+    failRefresh(new ApiError(503, null));
+
+    expect(await request).toMatchObject({ name: 'AbortError' });
   });
 
   it('shares one refresh across concurrent requests and reuses the token for a late 401', async () => {
@@ -124,6 +175,22 @@ describe('HttpClient session refresh', () => {
     expect(await request).toMatchObject({ httpStatus: 401 });
 
     expect(fetchMock).toHaveBeenCalledOnce();
+    expect(sessionStore.getSession()?.accessToken).toBe('other-account-token');
+    expect(onSessionExpired).not.toHaveBeenCalled();
+  });
+
+  it('leaves a new session alone when the refresh of the previous one fails late', async () => {
+    const { client, sessionStore, refreshAccessToken, onSessionExpired } = setupSession();
+    let failRefresh!: (error: Error) => void;
+    refreshAccessToken.mockReturnValue(new Promise((_resolve, reject) => { failRefresh = reject; }));
+    fetchMock.mockResolvedValue(unauthorized());
+
+    const request = client.get('/promotions').catch((error: unknown) => error);
+    await vi.waitFor(() => expect(refreshAccessToken).toHaveBeenCalledOnce());
+    sessionStore.start('other-account-token');
+    failRefresh(new ApiError(503, null));
+
+    expect(await request).toMatchObject({ httpStatus: 401 });
     expect(sessionStore.getSession()?.accessToken).toBe('other-account-token');
     expect(onSessionExpired).not.toHaveBeenCalled();
   });

@@ -14,12 +14,13 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.springframework.stereotype.Service;
 
 /**
  * Adds and removes room images (PP-ROOM-S05). The files go to object storage first and the rows after, in one
- * shard transaction with the room's new version and its room.upserted event. If that transaction fails the
- * files are deleted again; a removed image's files are deleted after its row is gone.
+ * shard transaction with the room's new version and its room.upserted event. If that transaction fails before its
+ * commit the files are deleted again; a removed image's files are deleted after its row is gone.
  */
 @Service
 public class RoomImageService {
@@ -70,10 +71,13 @@ public class RoomImageService {
         UUID imageId = UUID.randomUUID();
         String key = "rooms/" + roomId + "/" + imageId + ".webp";
         String thumbKey = RoomImage.thumbKey(key);
+        var committing = new AtomicBoolean();
         storage.put(key, processed.image().bytes(), WEBP);
         try {
             storage.put(thumbKey, processed.thumb().bytes(), WEBP);
             return shards.write(route.countryCode(), () -> {
+                // First, so the count includes a change that was still being saved. Empty: archived during the upload.
+                rooms.lock(roomId).orElseThrow(RoomService::notFound);
                 int count = (int) images.countByRoomId(roomId);
                 if (count >= properties.maxPerRoom()) {
                     throw RoomServiceException.imageLimitReached(properties.maxPerRoom());
@@ -82,11 +86,16 @@ public class RoomImageService {
                 images.saveAndFlush(new RoomImage(imageId, roomId, key, storage.publicUrl(key),
                         storage.publicUrl(thumbKey), count, processed.image().width(), processed.image().height(),
                         processed.image().bytes().length, now));
-                return changed(roomId, now);
+                RoomView view = changed(roomId, now);
+                committing.set(true);
+                return view;
             });
         } catch (RuntimeException e) {
-            storage.delete(key);
-            storage.delete(thumbKey);
+            // A commit that got no answer may still have saved the row. An unused file does no harm, a missing one does.
+            if (!committing.get()) {
+                storage.delete(key);
+                storage.delete(thumbKey);
+            }
             throw e;
         }
     }
@@ -96,6 +105,8 @@ public class RoomImageService {
         Route route = roomService.requireOwned(providerId, roomId);
         RoomImage[] removed = new RoomImage[1];
         RoomView view = shards.write(route.countryCode(), () -> {
+            // The room before its images, the order in which archiving locks them. The other order can deadlock.
+            rooms.lock(roomId).orElseThrow(RoomService::notFound);
             List<RoomImage> current = images.findByRoomIdOrderBySortOrder(roomId);
             RoomImage image = current.stream().filter(i -> i.getImageId().equals(imageId)).findFirst()
                     .orElseThrow(() -> RoomServiceException.notFound("Image not found"));
@@ -118,7 +129,7 @@ public class RoomImageService {
     /** Loads the room after the image rows are flushed, so its images are read fresh, then publishes it. */
     private RoomView changed(UUID roomId, Instant now) {
         Room room = rooms.findById(roomId).orElseThrow(RoomService::notFound);
-        room.imagesChanged(now);
+        room.touch(now);
         rooms.saveAndFlush(room);
         Branch branch = branches.load(room.getBranchId());
         outbox.roomUpserted(room, branch, cities.require(branch.getCityCode()));

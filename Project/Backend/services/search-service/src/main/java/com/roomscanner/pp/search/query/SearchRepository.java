@@ -71,6 +71,9 @@ public class SearchRepository {
             row.getString("room_type"), row.getInt("capacity"), row.getInt("available"), price(row),
             texts(row, "images"), texts(row, "amenities"));
 
+    private static final RowMapper<RoomDetail> ROOM_DETAIL = (row, index) -> new RoomDetail(ROOM.mapRow(row, index),
+            row.getObject("provider_id", UUID.class), row.getString("description"), row.getString("branch_address"));
+
     private final SearchShardRouter router;
 
     public SearchRepository(SearchShardRouter router) {
@@ -120,11 +123,19 @@ public class SearchRepository {
     }
 
     Optional<RoomDetail> findRoom(UUID roomId, Stay stay) {
+        return findRoom("search_listing", roomId, stay, ROOM_DETAIL);
+    }
+
+    Optional<GuestRoom> findGuestRoom(UUID roomId, Stay stay) {
+        return findRoom("search_listing LEFT JOIN search_provider_rating USING (provider_id)", roomId, stay,
+                (row, index) -> new GuestRoom(ROOM_DETAIL.mapRow(row, index), row.getString("provider_name"),
+                        row.getBigDecimal("overall_rating"), row.getInt("rating_count"))); // no row: null and 0
+    }
+
+    private <T> Optional<T> findRoom(String tables, UUID roomId, Stay stay, RowMapper<T> mapper) {
         MapSqlParameterSource params = nights(stay).addValue("roomId", roomId);
-        return new NamedParameterJdbcTemplate(router.forRoom(roomId)).query(
-                "SELECT *, " + AVAILABLE + " AS available FROM search_listing WHERE room_id = :roomId", params,
-                (row, index) -> new RoomDetail(ROOM.mapRow(row, index), row.getObject("provider_id", UUID.class),
-                        row.getString("description"), row.getString("branch_address"))).stream().findFirst();
+        return new NamedParameterJdbcTemplate(router.forRoom(roomId)).query("SELECT *, " + AVAILABLE
+                + " AS available FROM " + tables + " WHERE room_id = :roomId", params, mapper).stream().findFirst();
     }
 
     /**

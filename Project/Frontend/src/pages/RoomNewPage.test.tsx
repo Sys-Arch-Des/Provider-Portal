@@ -68,6 +68,18 @@ describe('RoomNewPage', () => {
     expect(screen.getByText('$85.50 before any promotion.')).toBeTruthy();
   });
 
+  it('refuses a price above the limit of Room Service', async () => {
+    const user = userEvent.setup();
+    const createRoom = vi.fn();
+    renderPage({ createRoom });
+
+    await fillIn(user, '10000000001');
+    await user.click(screen.getByRole('button', { name: 'Save room' }));
+
+    expect(screen.getByText('Enter at most ₫10,000,000,000.')).toBeTruthy();
+    expect(createRoom).not.toHaveBeenCalled();
+  });
+
   it('says what is missing and sends nothing', async () => {
     const user = userEvent.setup();
     const createRoom = vi.fn();

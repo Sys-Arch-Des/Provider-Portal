@@ -30,7 +30,7 @@ class RoomEventDeadLetters implements ConsumerRecordRecoverer {
                 ON CONFLICT (topic, kafka_partition, kafka_offset) DO NOTHING
                 """, record.topic(), record.partition(), record.offset(), record.key(), String.valueOf(record.value()),
                 cause.getClass().getSimpleName() + ": " + cause.getMessage());
-        log.error("Set aside the room event at {}-{}@{} in room_event_failure: {}", record.topic(), record.partition(),
+        log.error("Set aside the message at {}-{}@{} in room_event_failure: {}", record.topic(), record.partition(),
                 record.offset(), cause.toString());
     }
 

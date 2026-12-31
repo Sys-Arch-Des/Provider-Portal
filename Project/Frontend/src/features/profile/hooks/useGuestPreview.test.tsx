@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ProfileApiProvider } from '../services/ProfileApiContext';
 import { createMockProfileApi } from '../services/profileApi.mock';
 import type { ProfileApi } from '../services/profileApi';
@@ -21,12 +21,14 @@ function renderPreview(overrides: Partial<ProfileApi> = {}, input: GuestPreviewI
 }
 
 describe('useGuestPreview', () => {
-  it('shows the profile values at once and adds the stats when they load', async () => {
+  it('shows the profile values at once and adds the reviews and prices when they load', async () => {
     const result = renderPreview();
-    expect(result.current?.statsState).toBe('loading');
+    expect(result.current?.reviewsState).toBe('loading');
+    expect(result.current?.roomsState).toBe('loading');
     expect(result.current?.meta).toEqual(['Hotel', 'Hai Chau, Da Nang']);
 
-    await waitFor(() => expect(result.current?.statsState).toBe('ready'));
+    await waitFor(() => expect(result.current?.reviewsState).toBe('ready'));
+    await waitFor(() => expect(result.current?.roomsState).toBe('ready'));
     expect(result.current?.meta).toEqual(['Hotel', 'Hai Chau, Da Nang', '212 reviews']);
     expect(result.current?.rating).toBe(4.6);
     expect(result.current?.priceText).toBeTruthy();
@@ -36,20 +38,20 @@ describe('useGuestPreview', () => {
     expect(renderPreview({}, null).current).toBeNull();
   });
 
-  it('reports the stats as unavailable on error, and loads them again on reloadStats', async () => {
+  it('keeps the prices when the reviews fail, and loads only the reviews again on reloadStats', async () => {
     const base = createMockProfileApi(0);
-    let fail = true;
-    const result = renderPreview({
-      getGuestPreview: (signal) => (fail ? Promise.reject(new TypeError('Failed to fetch')) : base.getGuestPreview(signal)),
-    });
-    await waitFor(() => expect(result.current?.statsState).toBe('error'));
-    expect(result.current?.statsUnavailable).toBe(true);
+    const getGuestPreviewReviews = vi.fn(base.getGuestPreviewReviews).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const getGuestPreviewRooms = vi.fn(base.getGuestPreviewRooms);
+    const result = renderPreview({ getGuestPreviewReviews, getGuestPreviewRooms });
+    await waitFor(() => expect(result.current?.reviewsState).toBe('error'));
+    await waitFor(() => expect(result.current?.roomsState).toBe('ready'));
     expect(result.current?.rating).toBeNull();
+    expect(result.current?.priceText).toBeTruthy();
 
-    fail = false;
     act(() => result.current?.reloadStats());
-    expect(result.current?.statsState).toBe('loading');
-    await waitFor(() => expect(result.current?.statsState).toBe('ready'));
-    expect(result.current?.statsUnavailable).toBe(false);
+    expect(result.current?.reviewsState).toBe('loading');
+    await waitFor(() => expect(result.current?.reviewsState).toBe('ready'));
+    expect(result.current?.rating).toBe(4.6);
+    expect(getGuestPreviewRooms).toHaveBeenCalledOnce();
   });
 });

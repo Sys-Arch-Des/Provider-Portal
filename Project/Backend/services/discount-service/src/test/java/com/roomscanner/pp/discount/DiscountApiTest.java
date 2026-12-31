@@ -11,6 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.roomscanner.pp.discount.repository.RoomPolicyRepository;
+import com.roomscanner.pp.discount.room.RoomOwners;
+import com.roomscanner.pp.discount.service.DiscountService;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -62,6 +64,12 @@ class DiscountApiTest {
 
     @Autowired
     RoomPolicyRepository policies;
+
+    @Autowired
+    RoomOwners owners;
+
+    @Autowired
+    DiscountService service;
 
     private final UUID providerA = UUID.randomUUID();
     private final UUID providerB = UUID.randomUUID();
@@ -244,6 +252,34 @@ class DiscountApiTest {
         assertThat(policies.findById(unknownRoom)).isEmpty();
     }
 
+    /** #201: an archived room loses its package, can't get a new one, and gets one again once it is restored. */
+    @Test
+    void anArchivedRoomHasNoPackageUntilItIsRestored() throws Exception {
+        String id = createPackage(providerA, "A", "10", false);
+        assign(providerA, room101, id).andExpect(status().isOk());
+
+        archive(room101, 2, true);
+
+        assertThat(policies.findById(room101)).isEmpty();
+        assign(providerA, room101, id)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("ROOM_ARCHIVED"));
+        assertThat(policies.findById(room101)).isEmpty();
+        assertThat(service.quoteDiscount(providerA, room101).discountPackageId()).isNull();
+
+        archive(room101, 3, false); // restored
+        assign(providerA, room101, id).andExpect(status().isOk());
+        assertThat(service.quoteDiscount(providerA, room101).discountPackageId()).isNotNull();
+    }
+
+    @Test
+    void anotherProvidersArchivedRoomIsStillForbidden() throws Exception {
+        String packageOfB = createPackage(providerB, "B", "20", false);
+        archive(room101, 2, true);
+
+        assign(providerB, room101, packageOfB).andExpect(status().isForbidden());
+    }
+
     @Test
     void missingProviderHeaderIsUnauthorized() throws Exception {
         mvc.perform(get(BASE + "/packages"))
@@ -397,6 +433,11 @@ class DiscountApiTest {
             throws Exception {
         return mvc.perform(as(provider, put(BASE + "/rooms/" + room + "/package"))
                 .content("{\"packageId\":\"" + packageId + "\"}"));
+    }
+
+    /** Plays a newer room.upserted of providerA for the room: archived or live again. */
+    private void archive(UUID room, long version, boolean archived) {
+        owners.apply(room, providerA, version, !archived);
     }
 
     private void ownRoom(UUID provider, UUID room) {

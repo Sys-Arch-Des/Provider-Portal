@@ -30,8 +30,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * Starts the app against a real PostgreSQL: Flyway runs V1, Hibernate validates the entities,
  * and the CHECK constraints from the ERD are exercised.
  */
-// No Kafka here: an empty reply-topic list keeps the CP reply listener off.
-@SpringBootTest(properties = {"eureka.client.enabled=false", "pp.messaging.reply-topics="})
+// No Kafka here: an empty reply-topic list keeps the CP reply listener off, and the outbox relay waits an hour.
+@SpringBootTest(properties = {"eureka.client.enabled=false", "pp.messaging.reply-topics=",
+        "pp.messaging.outbox.poll-interval=1h",
+        "rating.room-events.enabled=false"})
 @Testcontainers
 class RatingSchemaTest {
 

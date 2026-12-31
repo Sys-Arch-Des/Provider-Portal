@@ -47,6 +47,10 @@ booking:
     retry:  # wait between tries of an event that failed because a database is down
       initial: 1s
       max: 30s
+  room-check:
+    # Answers the Room Service before it archives a room. True only where pp may read pp.booking.check.request: a
+    # refused topic stops every request this service answers, CP's orders included.
+    enabled: ${BOOKING_ROOM_CHECK_ENABLED:false}
 
 eureka:
   client:

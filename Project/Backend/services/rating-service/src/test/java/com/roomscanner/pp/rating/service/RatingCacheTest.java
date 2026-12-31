@@ -10,7 +10,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.roomscanner.pp.messaging.outbox.OutboxWriter;
 import com.roomscanner.pp.messaging.ReplyError;
 import com.roomscanner.pp.rating.cp.RatingMetric;
 import com.roomscanner.pp.rating.cp.RatingStatistics;
@@ -52,6 +54,7 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -64,8 +67,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * RatingDatabaseDownTest (its own database, so its dead connections cannot reach these tests); CP over Kafka is
  * RatingStatsKafkaTest; D1 is RatingStatsD1Test.
  */
+// No Kafka: the relay never runs (1 h), so the events Search would get stay in outbox_event for the tests to read.
 @SpringBootTest(properties = {"eureka.client.enabled=false", "pp.messaging.reply-topics=", "rating.cache.ttl=10m",
-        "spring.datasource.hikari.connection-timeout=1000"})
+        "spring.datasource.hikari.connection-timeout=1000", "pp.messaging.outbox.poll-interval=1h",
+        "rating.room-events.enabled=false"})
 @Testcontainers
 class RatingCacheTest {
 
@@ -104,12 +109,19 @@ class RatingCacheTest {
     @Qualifier("ratingWorkers")
     ExecutorService workers;
 
+    @Autowired
+    PlatformTransactionManager transactions;
+
+    @Autowired
+    OutboxWriter outbox;
+
     private final UUID provider = UUID.randomUUID();
 
     @BeforeEach
     void clean() {
         jdbc.update("DELETE FROM provider_rating_cache");
         jdbc.update("DELETE FROM rating_request");
+        jdbc.update("DELETE FROM outbox_event");
         clock.now = Instant.parse("2026-12-22T09:00:00Z");
     }
 
@@ -248,7 +260,7 @@ class RatingCacheTest {
         clock.advance(Duration.ofSeconds(1));
         answer(new RatingStatsResult.Found("c-b", stats(provider, 20), 1));
         CachedRatingStats instanceB = new CachedRatingStats(cp, requestLog, jdbc, json, clock, workers,
-                Duration.ofMinutes(10));
+                Duration.ofMinutes(10), transactions, outbox);
         instanceB.fetch(provider).get(5, TimeUnit.SECONDS);
         awaitRecorded(1);
 
@@ -260,6 +272,8 @@ class RatingCacheTest {
 
         assertThat(jdbc.queryForObject("SELECT overall_count FROM provider_rating_cache WHERE provider_id = ?",
                 Integer.class, provider)).isEqualTo(20);
+        // M2-64: only B's answer went to Search; A's older one was not published.
+        assertThat(published()).extracting(event -> event.get("ratingCount").asInt()).containsExactly(20);
     }
 
     @Test
@@ -271,6 +285,7 @@ class RatingCacheTest {
         assertThat(ratings.fetch(provider).get(5, TimeUnit.SECONDS)).isInstanceOf(RatingStatsResult.Found.class);
         awaitRecorded(1);
         assertThat(cached()).isZero();
+        assertThat(published()).isEmpty(); // the refused row and its event roll back together
 
         jdbc.execute("ALTER TABLE rating_request RENAME TO rating_request_hidden");
         try {
@@ -348,6 +363,97 @@ class RatingCacheTest {
 
         assertThat(jdbc.queryForObject("SELECT count(*) FROM rating_request WHERE provider_id = ?", Integer.class,
                 provider)).isOne();
+    }
+
+    // ---- M2-64: ratings for Search ----
+
+    @Test
+    void aNewAnswerIsPublishedForSearchWithTheSameAverageAndCount() throws Exception {
+        answer(new RatingStatsResult.Found("c-1", stats(provider, 12), 1));
+
+        ratings.fetch(provider).get(5, TimeUnit.SECONDS);
+        awaitRecorded(1);
+
+        Map<String, Object> row = jdbc.queryForMap(
+                "SELECT topic, aggregate_id, event_type FROM outbox_event WHERE aggregate_id = ?", provider.toString());
+        assertThat(row).containsEntry("topic", "pp.rating.events").containsEntry("event_type", "provider.rating.updated");
+        JsonNode event = published().getFirst();
+        assertThat(event.get("providerId").asText()).isEqualTo(provider.toString());
+        assertThat(event.get("overallRating").decimalValue()).isEqualByComparingTo("4.25");
+        assertThat(event.get("ratingCount").asInt()).isEqualTo(12);
+        assertThat(Instant.parse(event.get("refreshedAt").asText())).isEqualTo(Instant.parse("2026-12-22T09:00:00Z"));
+    }
+
+    @Test
+    void aProviderWithoutReviewsIsPublishedAsNotRatedWithCountZero() throws Exception {
+        answer(new RatingStatsResult.Found("c-1", stats(provider, 0), 1));
+
+        ratings.fetch(provider).get(5, TimeUnit.SECONDS);
+        awaitRecorded(1);
+
+        JsonNode event = published().getFirst();
+        assertThat(event.get("overallRating").isNull()).isTrue(); // never 0 stars
+        assertThat(event.get("ratingCount").asInt()).isZero();
+    }
+
+    @Test
+    void aCachedAnswerIsNotPublishedAgainAndANewerOneIs() throws Exception {
+        answer(new RatingStatsResult.Found("c-1", stats(provider, 12), 1));
+        ratings.fetch(provider).get(5, TimeUnit.SECONDS);
+        awaitRecorded(1);
+        ratings.fetch(provider).get(5, TimeUnit.SECONDS); // from the cache
+
+        clock.advance(Duration.ofMinutes(10));
+        answer(new RatingStatsResult.Found("c-2", stats(provider, 20), 1));
+        ratings.fetch(provider).get(5, TimeUnit.SECONDS);
+        awaitRecorded(2);
+
+        assertThat(published()).extracting(event -> event.get("ratingCount").asInt()).containsExactly(12, 20);
+    }
+
+    @Test
+    void noReplyOrARefusalPublishesNothingSoSearchKeepsTheLastRating() throws Exception {
+        answer(new RatingStatsResult.Found("c-1", stats(provider, 12), 1));
+        ratings.fetch(provider).get(5, TimeUnit.SECONDS);
+        awaitRecorded(1);
+
+        clock.advance(Duration.ofMinutes(11));
+        answer(new RatingStatsResult.Unavailable("c-2", "CP did not reply after 4 attempts", 4));
+        ratings.fetch(provider).get(5, TimeUnit.SECONDS);
+        awaitRecorded(2);
+        answer(new RatingStatsResult.Refused("c-3", new ReplyError("FORBIDDEN", "not on this platform", false), 1));
+        ratings.fetch(provider).get(5, TimeUnit.SECONDS);
+        awaitRecorded(3);
+
+        assertThat(published()).extracting(event -> event.get("ratingCount").asInt()).containsExactly(12);
+    }
+
+    /**
+     * M2-64 review (Khoa): the cache row and its event are one transaction. An event that cannot be written leaves no
+     * cache row either, so Search never misses a rating the cache already has.
+     */
+    @Test
+    void anEventThatCannotBeWrittenLeavesNoCacheRow() throws Exception {
+        jdbc.execute("ALTER TABLE outbox_event RENAME TO outbox_event_hidden");
+        try {
+            answer(new RatingStatsResult.Found("c-1", stats(provider, 12), 1));
+            ratings.fetch(provider).get(5, TimeUnit.SECONDS);
+            awaitRecorded(1);
+            assertThat(cached()).isZero();
+        } finally {
+            jdbc.execute("ALTER TABLE outbox_event_hidden RENAME TO outbox_event");
+        }
+    }
+
+    /** The payloads of this provider's events in the outbox, oldest first. */
+    private List<JsonNode> published() throws Exception {
+        List<JsonNode> events = new java.util.ArrayList<>();
+        for (String envelope : jdbc.queryForList(
+                "SELECT payload::text FROM outbox_event WHERE aggregate_id = ? ORDER BY seq", String.class,
+                provider.toString())) {
+            events.add(json.readTree(envelope).get("payload"));
+        }
+        return events;
     }
 
     // ---- Helpers ----

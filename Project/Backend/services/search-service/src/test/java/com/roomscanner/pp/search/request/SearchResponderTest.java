@@ -2,9 +2,12 @@ package com.roomscanner.pp.search.request;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.Stream;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -31,6 +34,9 @@ class SearchResponderTest extends SearchDatabasesTestSupport {
     private static final String CRITERIA = """
             {"country":"VN","city":"da-nang","checkIn":"2027-01-10","checkOut":"2027-01-12","adults":2,"children":0,
              "rooms":1,"q":"garden","roomTypes":["SINGLE_TWIN_BED"],"amenities":["FREE_WIFI"]}""";
+
+    private static final String EVENT = """
+            {"country":"VN","city":"da-nang","date":"2027-01-10"}""";
 
     private final EnvelopeCodec codec = new EnvelopeCodec();
     private final JdbcTemplate vietnam = ROUTER.forCountry("VN");
@@ -86,6 +92,87 @@ class SearchResponderTest extends SearchDatabasesTestSupport {
     }
 
     @Test
+    void theTopProvidersHaveTheFieldsOfAnEventProvider() {
+        UUID cheaper = addRoomOf(provider);
+        vietnam.update("UPDATE search_listing SET price_amount = 30000000 WHERE room_id = ?", cheaper);
+        vietnam.update("UPDATE search_listing SET logo_url = 'https://img/logo.webp'");
+        rate(provider, "4.6");
+
+        assertThat(ask("provider.top.request", EVENT).path("data")).isEqualTo(json("""
+                {"providers":[{"providerId":"%s","name":"Lotus","category":"HOMESTAY","logoUrl":"https://img/logo.webp",
+                 "pricePerNight":{"amount":30000000,"currency":"VND"},"overallRating":4.6}]}""".formatted(provider)));
+    }
+
+    @Test
+    void theTopProvidersAreTheTwoBestRatedAndEqualRatingsGoByProviderId() {
+        List<UUID> equal = Stream.generate(UUID::randomUUID).limit(3).sorted(Comparator.comparing(UUID::toString)).toList();
+        equal.reversed().forEach(id -> {
+            addRoomOf(id);
+            rate(id, "4.0");
+        });
+        assertThat(topProviders()).containsExactlyElementsOf(equal.subList(0, 2));
+
+        rate(provider, "4.9");
+        addRoomOf(provider); // a second room does not make it appear twice
+        assertThat(topProviders()).containsExactly(provider, equal.getFirst());
+    }
+
+    @Test
+    void theSecondDecimalDecidesWhichProvidersAreTheTopTwo() {
+        List<UUID> byId = Stream.generate(UUID::randomUUID).limit(3).sorted(Comparator.comparing(UUID::toString)).toList();
+        byId.forEach(this::addRoomOf);
+        rate(byId.get(0), "4.55");
+        rate(byId.get(1), "4.60");
+        rate(byId.get(2), "4.64");
+
+        assertThat(topProviders()).containsExactly(byId.get(2), byId.get(1));
+    }
+
+    @Test
+    void aProviderWithoutARatingComesAfterTheRatedOnesWithTheRatingNull() {
+        UUID rated = UUID.randomUUID();
+        addRoomOf(rated);
+        rate(rated, "1.0");
+
+        assertThat(topProviders()).containsExactly(rated, provider);
+        assertThat(ask("provider.top.request", EVENT).at("/data/providers/1/overallRating").isNull()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UPDATE search_listing SET bookable = false", "DELETE FROM search_listing", // archived
+            "UPDATE search_listing SET available_from = '2027-01-11'", "UPDATE search_listing SET city_code = 'hcmc'",
+            "INSERT INTO search_availability SELECT room_id, '2027-01-10', 0 FROM search_listing"})
+    void aProviderNeedsAFreeRoomInTheCityOnTheDayOfTheEvent(String change) {
+        assertThat(topProviders()).containsExactly(provider);
+        vietnam.update(change);
+
+        assertThat(ask("provider.top.request", EVENT).path("data")).isEqualTo(json("{\"providers\":[]}"));
+    }
+
+    @Test
+    void onlyTheNightOfTheDayTheEventStartsCounts() {
+        vietnam.update("INSERT INTO search_availability SELECT room_id, '2027-01-11', 0 FROM search_listing");
+
+        assertThat(topProviders()).containsExactly(provider);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {"country|null", "city|null", "city|\" \"", "date|null",
+            "date|\"2027-01-10T01:00:00Z\"", "date|\"2027-01-10T23:00:00\""})
+    void theTopProvidersNeedACountryACityAndADate(String field, String value) {
+        ObjectNode request = json(EVENT);
+        request.set(field, json("{\"value\":" + value + "}").get("value"));
+
+        assertError(ask("provider.top.request", request.toString()), "VALIDATION_ERROR", false);
+    }
+
+    @Test
+    void anEventInACountryWithoutOurRoomsHasNoTopProviders() {
+        assertThat(ask("provider.top.request", json(EVENT).put("country", "TH").toString()).path("data"))
+                .isEqualTo(json("{\"providers\":[]}"));
+    }
+
+    @Test
     void onlyTheRequiredFieldsAreNeededAndTheCaseOfTheCodesDoesNotMatter() {
         assertThat(ask("provider.search.request", """
                 {"country":"vn","city":" Da-Nang","checkIn":"2027-01-10","checkOut":"2027-01-12","adults":1}""")
@@ -126,6 +213,7 @@ class SearchResponderTest extends SearchDatabasesTestSupport {
             var router = new SearchShardRouter(databases);
 
             assertError(ask(router, "provider.search.request", CRITERIA), "TEMPORARILY_UNAVAILABLE", true);
+            assertError(ask(router, "provider.top.request", EVENT), "TEMPORARILY_UNAVAILABLE", true);
             assertError(ask(router, "room.get.request", roomWith(room.toString())), "TEMPORARILY_UNAVAILABLE", true);
         }
 
@@ -137,6 +225,21 @@ class SearchResponderTest extends SearchDatabasesTestSupport {
         }
     }
 
+    private UUID addRoomOf(UUID owner) {
+        UUID added = addRoom(vietnam, "VN", "Lotus");
+        vietnam.update("UPDATE search_listing SET provider_id = ? WHERE room_id = ?", owner, added);
+        return added;
+    }
+
+    private void rate(UUID rated, String rating) {
+        vietnam.update("INSERT INTO search_provider_rating VALUES (?, ?::numeric, 3, now())", rated, rating);
+    }
+
+    private List<UUID> topProviders() {
+        return ask("provider.top.request", EVENT).at("/data/providers").findValuesAsText("providerId").stream()
+                .map(UUID::fromString).toList();
+    }
+
     private ObjectNode listing(JsonNode branchId) {
         return json("""
                 {"roomId":"%s","branchId":%s,"name":"Garden room","roomType":"SINGLE_TWIN_BED","capacity":2,
@@ -146,6 +249,15 @@ class SearchResponderTest extends SearchDatabasesTestSupport {
 
     private static String roomsOf(String providerId) {
         return "{\"providerId\":\"" + providerId + "\",\"criteria\":" + CRITERIA + "}";
+    }
+
+    @Test
+    void switchedOffTheTopicOfTheTopProvidersIsNotRead() {
+        var responder = new RequestResponder((topic, key, json) -> CompletableFuture.completedFuture(null), codec);
+
+        new SearchResponder(responder, codec, null, new ThreadPoolTaskExecutor(), false);
+
+        assertThat(responder.requestTopics()).containsExactlyInAnyOrder("rs.pp.search.request", "rs.pp.rooms.request");
     }
 
     private static String roomWith(String roomId) {
@@ -173,7 +285,7 @@ class SearchResponderTest extends SearchDatabasesTestSupport {
         ThreadPoolTaskExecutor pool = new SearchRequestConfiguration().searchPool();
         pool.initialize();
         try {
-            new SearchResponder(responder, codec, new SearchService(new SearchRepository(router)), pool);
+            new SearchResponder(responder, codec, new SearchService(new SearchRepository(router)), pool, true);
             responder.onRecord("key", """
                     {"messageId":"m-1","type":"%s","timestamp":"2026-12-26T14:00:00Z","correlationId":"c-1",
                      "attempt":1,"payload":%s}""".formatted(type, payload)).join();

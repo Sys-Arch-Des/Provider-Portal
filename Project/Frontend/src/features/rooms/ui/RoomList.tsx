@@ -10,7 +10,7 @@ const NIGHT_STATUSES = Object.keys(NIGHT_LABELS) as NightStatus[];
 const nightClass = (status: NightStatus) => `rm-night rm-night--${status.toLowerCase()}`;
 
 function Nights({ nights }: { nights: NightStatus[] | undefined }) {
-  if (!nights) return <span className="rm-row__no-nights">Bookings not available yet</span>;
+  if (!nights) return <span className="rm-row__no-nights">Not available right now</span>;
   const counts = NIGHT_STATUSES.map((s) => `${NIGHT_LABELS[s]}: ${nights.filter((n) => n === s).length}`).join(', ');
   return (
     <span className="rm-nights" role="img" aria-label={`Next ${nights.length} nights. ${counts}`}>
