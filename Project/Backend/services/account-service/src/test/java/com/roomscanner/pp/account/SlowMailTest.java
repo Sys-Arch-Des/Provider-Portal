@@ -1,6 +1,7 @@
 package com.roomscanner.pp.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
@@ -24,8 +25,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
@@ -37,6 +41,7 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -52,6 +57,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 })
 @Import(AccountFixtures.class)
 @Testcontainers
+@ExtendWith(OutputCaptureExtension.class)
 class SlowMailTest {
     private static final int MORE_THAN_THE_POOL = 15; // Hikari's default is 10 connections per database
 
@@ -62,6 +68,8 @@ class SlowMailTest {
     @Autowired TestRestTemplate rest;
     @Autowired AccountFixtures accounts;
     @Autowired RegistrationService registration;
+    @Autowired PasswordEncoder passwords;
+    @Autowired ProviderProfileEvents profileEvents;
     @MockitoBean JavaMailSender mail;
 
     private final BlockingQueue<Email> arriving = new LinkedBlockingQueue<>();
@@ -171,15 +179,21 @@ class SlowMailTest {
 
     /** The recovery job must leave an email alone that a request is sending, but not one whose sender stopped. */
     @Test
-    void recoverySendsOnlyWhenTheSenderStopped() throws Exception {
+    void recoverySendsOnlyWhenTheSenderStopped(CapturedOutput output) throws Exception {
         var form = form("sender-stopped", 204);
         var first = registerInBackground(UUID.randomUUID(), form);
         Email lost = nextEmail();
         accounts.shard1.update("UPDATE activation_send SET created_at = now() - interval '2 minutes'"
                 + " WHERE account_id = ?", lost.accountId());
 
+        assertThat(accounts.shard1.queryForObject("""
+                SELECT sending_until - now() BETWEEN interval '30 seconds' AND interval '1 minute'
+                  FROM activation_send WHERE account_id = ?
+                """, Boolean.class, lost.accountId())).as("the claim ends about a minute after it starts").isTrue();
+
         registration.recoverRegistrations();
         assertThat(arriving).isEmpty();
+        assertThat(output).doesNotContain("Activation delivery is pending");
 
         accounts.shard1.update("UPDATE activation_send SET sending_until = now() WHERE account_id = ?",
                 lost.accountId());
@@ -194,6 +208,33 @@ class SlowMailTest {
         lost.refuse();
         assertThat(first.get(15, TimeUnit.SECONDS).getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
         assertThat(send(form)).isEqualTo("ACCEPTED, 2 attempts");
+    }
+
+    /** Nothing was sent, so the attempts must be left for when the key is back. */
+    @Test
+    void anEmailThatCannotBeWrittenUsesNoAttempt() throws Exception {
+        UUID key = UUID.randomUUID();
+        var form = form("wrong-key", 208);
+        var first = registerInBackground(key, form);
+        Email refused = nextEmail();
+        refused.refuse();
+        assertThat(first.get(15, TimeUnit.SECONDS).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        UUID sendId = accounts.shard1.queryForObject("SELECT send_id FROM activation_send WHERE account_id = ?",
+                UUID.class, refused.accountId());
+
+        for (String wrong : List.of("", TestKeys.random())) {
+            var misconfigured = new AccountShard(accounts.shard1.getDataSource(), new RegistrationSecrets(wrong, passwords),
+                    mail, URI.create("http://localhost"), "demo@example.test", profileEvents);
+            assertThatThrownBy(() -> misconfigured.deliver(refused.accountId(), sendId))
+                    .isInstanceOf(RuntimeException.class);
+        }
+        assertThat(send(form)).isEqualTo("UNCERTAIN, 1 attempts");
+
+        var retry = registerInBackground(key, form);
+        Email again = nextEmail();
+        assertThat(again.link()).isEqualTo(refused.link());
+        again.accept();
+        assertThat(retry.get(15, TimeUnit.SECONDS).getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
     }
 
     @Test

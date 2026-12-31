@@ -115,6 +115,7 @@ final class AccountShard {
                  WHERE o.outcome = 'CREATED' AND s.state IN ('QUEUED', 'UNCERTAIN')
                    AND s.attempt_count < 3 AND s.created_at <= now() - interval '1 minute'
                    AND c.state = 'CURRENT' AND c.expires_at > now()
+                   AND (s.sending_until IS NULL OR s.sending_until <= now())
                    AND (CAST(? AS uuid) IS NULL OR s.send_id > ?)
                  ORDER BY s.send_id LIMIT ?
                 """, (rs, row) -> new PendingActivation(rs.getObject("account_id", UUID.class),
@@ -207,7 +208,7 @@ final class AccountShard {
             case NOTHING_TO_SEND -> claim.account().status();
             case TAKEN -> throw RegistrationFailure.unavailable();
             case CLAIMED -> {
-                boolean accepted = send(claim.account(), accountId, claim.send());
+                boolean accepted = send(claim.account(), accountId, claim.send(), claim.token());
                 yield recordResult(sendId, claim.send().attemptCount(), accepted);
             }
         };
@@ -227,22 +228,24 @@ final class AccountShard {
                     rs.getInt("attempt_count"), rs.getBoolean("sending")),
                     accountId, sendId).stream().findFirst().orElseThrow(RegistrationFailure::unavailable);
             if ("ACCEPTED".equals(pending.state()) || "RETIRED".equals(pending.state())) {
-                return new Claim(ClaimResult.NOTHING_TO_SEND, account, pending);
+                return new Claim(ClaimResult.NOTHING_TO_SEND, account, pending, null);
             }
-            if (pending.sending()) return new Claim(ClaimResult.TAKEN, account, pending);
+            if (pending.sending()) return new Claim(ClaimResult.TAKEN, account, pending, null);
             if (background && pending.attemptCount() >= 3) {
-                return new Claim(ClaimResult.NOTHING_TO_SEND, account, pending);
+                return new Claim(ClaimResult.NOTHING_TO_SEND, account, pending, null);
             }
             if (!"CURRENT".equals(pending.challengeState()) || pending.expired()) {
                 jdbc.update("UPDATE activation_send SET state = 'RETIRED' WHERE send_id = ?", sendId);
-                return new Claim(ClaimResult.NOTHING_TO_SEND, account, pending);
+                return new Claim(ClaimResult.NOTHING_TO_SEND, account, pending, null);
             }
+            // Before the attempt is counted: with a missing or changed key nothing can be sent.
+            String token = secrets.decrypt(accountId, pending.version(), pending.encryptedToken());
             jdbc.update("""
                     UPDATE activation_send SET attempt_count = attempt_count + 1,
                         sending_until = now() + interval '1 minute'
                      WHERE send_id = ?
                     """, sendId);
-            return new Claim(ClaimResult.CLAIMED, account, pending);
+            return new Claim(ClaimResult.CLAIMED, account, pending, token);
         });
     }
 
@@ -256,6 +259,7 @@ final class AccountShard {
                         accepted_at = CASE WHEN ? THEN now() ELSE NULL END
                      WHERE send_id = ? AND state IN ('QUEUED', 'UNCERTAIN') AND (? OR attempt_count = ?)
                     """, accepted ? "ACCEPTED" : "UNCERTAIN", accepted, sendId, accepted, earlierAttempts + 1);
+            // No row: the account was activated and has moved to another shard. The retry finds it there.
             return jdbc.query("""
                     SELECT a.account_status, s.state IN ('ACCEPTED', 'RETIRED') AS settled
                       FROM activation_send s JOIN provider_account a ON a.account_id = s.account_id
@@ -276,8 +280,7 @@ final class AccountShard {
         }
     }
 
-    private boolean send(Account account, UUID accountId, Send pending) {
-        String token = secrets.decrypt(accountId, pending.version(), pending.encryptedToken());
+    private boolean send(Account account, UUID accountId, Send pending, String token) {
         String link = UriComponentsBuilder.fromUri(activationBaseUrl).path("/activate")
                 .queryParam("accountId", accountId).queryParam("version", pending.version()).queryParam("token", token)
                 .build().toUriString();
@@ -350,6 +353,6 @@ final class AccountShard {
     private record Send(String state, int version, String challengeState, boolean expired, byte[] encryptedToken,
                         int attemptCount, boolean sending) {}
     private enum ClaimResult { CLAIMED, TAKEN, NOTHING_TO_SEND }
-    private record Claim(ClaimResult result, Account account, Send send) {}
+    private record Claim(ClaimResult result, Account account, Send send, String token) {}
     private record Outcome(String accountStatus, boolean settled) {}
 }
