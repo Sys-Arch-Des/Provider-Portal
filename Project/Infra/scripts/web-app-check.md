@@ -60,7 +60,7 @@ So the full path does not work on `staging` yet. It works once #230 is merged. T
 | ID | Problem | Issue | Owner |
 |---|---|---|---|
 | W1 | "Sign in" is always disabled, "Sign out" does nothing, and a signed-out visitor sees "We could not load…" on most pages | #163, in review in #230 | khuuthienquang123 |
-| W2 | Events is a placeholder. #176 and #177 build the page on sample data only. The Event Service has no HTTP endpoint yet, so the page has no real data after both are done | #176, #177 for the page. **No issue yet** for the real data | Tkphuc for the page |
+| W2 | Events is a placeholder. #176 and #177 build the page on sample data only. The Event Service has no HTTP endpoint yet, so the page has no real data after both are done | #176, #177 for the page. #359 for the real data | Tkphuc |
 | W3 | Guest view finds no property, also with free rooms. Search has no provider names or categories yet, and it hides a room when either is missing. #290 publishes both, but registration does not ask for the category: a provider is not found until they choose "Type of property" on the profile. The page says "No places match these dates" | #290 | khuuthienquang123 |
 | W4 | A room photo can't be saved: `503`. Compose has no storage for photos and does not pass its settings to Room Service | #346 | MilkySin |
 | W5 | "Archive room" only says that archiving is waiting for Booking Service | #288, merged in #333 after this build | MilkySin |
@@ -73,7 +73,7 @@ So the full path does not work on `staging` yet. It works once #230 is merged. T
 
 - The deployed web app (#282), Machine 4, and the real Customer Portal and PayPal.
 - Google sign-in.
-- The pages on `staging` after `f9ab5ca`. #338 changed Decline and Cancel: the request now needs `expectedStatus`, and Booking Service answers `400` without it. Repeat both steps, with the web app and Booking Service from the same build.
+- The pages on `staging` after `f9ab5ca`. #338 changed Decline and Cancel: the request now needs `expectedStatus`, and Booking Service answers `400` without it. Repeat both steps, with the web app and Booking Service from the same build. #343 changed Rating Service: it now also asks the Customer Portal in the background and sends the answer to Search, so Guest view can show a rating that this build could not show. Repeat the ratings check with it too.
 
 On a busy Mac, the Gateway sometimes answered `503` because its check of the session took longer than 2 seconds. The same calls worked when they were repeated.
 
@@ -108,7 +108,7 @@ npm install --no-save kafkajs
 node play-customer-portal.mjs --room <roomId> --check-in 2027-02-01 --check-out 2027-02-03 --name "Ana"
 ```
 
-It prints every message it receives, so a confirmed booking shows `rs.pp.booking.outcome … APPROVED`. Use `--reviews 0` for a provider without reviews.
+It prints every message it receives, so a confirmed booking shows `rs.pp.booking.outcome … APPROVED`. Use `--reviews 0` for a provider without reviews. If the script is not running yet, Rating Service asks again after about 5 minutes, and opening the Reviews page is faster. An answer is kept for 10 minutes, so after `--reviews 0` for the same provider the old numbers stay that long: use another provider or wait 10 minutes.
 
 **4. Archive a room** with "Archive room" on "Edit a room". The build of this check could not do that yet (W5), so the room was moved by hand with SQL, from `room` to `room_archive` in `room_us`. SQL is not needed any more.
 
