@@ -60,6 +60,8 @@ Validation returns `400` with `{ "error": { "code", "message", "retryable", "fie
 
 The directory commits the identifier reservations and shard placement first. The shard commits the pending account, the registration outcome, and the queued email together. A retry can finish the same placement if a write is interrupted. Every minute a recovery task checks reservations at least 15 minutes old. A committed shard account completes its directory placement. A cancellation recorded on the shard releases the email and phone and fences delayed creates. If a shard is unreachable, its reservations remain in place for a later run. A retry of a cancelled attempt returns `409 REGISTRATION_ATTEMPT_EXPIRED`. Use a new key to start again.
 
+The email is sent with no database transaction open, so a slow mail server does not use up the connections of a shard. While one request sends an email, `activation_send.sending_until` keeps the others from sending it too: the same request again waits up to 5 seconds for the result, then gets a retryable `503`. The claim ends after one minute if its sender stops.
+
 If SMTP fails, the API returns a retryable `503`. Retrying the same request reuses the queued challenge. The recovery task also processes pending initial emails for placed accounts while the link remains valid, up to three total send attempts. An ambiguous SMTP result can deliver the same link twice. The link requires confirmation, expires after 24 hours, and activates the account once.
 
 ## Profile, logo and countries (M2-28a, M2-28b, M2-28c, M2-28d)
