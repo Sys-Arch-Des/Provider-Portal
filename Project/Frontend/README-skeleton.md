@@ -45,7 +45,7 @@ Every portal page needs a sign-in. The session is only kept in memory, so reload
 
 ## Routes
 
-Every page except the signed-out ones (`/register`, `/activate`, `/sign-in`) renders inside `app/AppLayout.tsx`: the header (burger menu on phones), the page, and the phone
+Every page except the signed-out ones (`/register`, `/activate`, `/sign-in`, `/sign-in/google`) renders inside `app/AppLayout.tsx`: the header (burger menu on phones), the page, and the phone
 tab bar (Figma 63:149). Routes are in `app/routes.tsx`; the header and tab bar items are in `app/navigation.ts`.
 
 | Path | Page | Feature |
@@ -60,9 +60,13 @@ tab bar (Figma 63:149). Routes are in `app/routes.tsx`; the header and tab bar i
 | `/promotions` | `PromotionsPage` (placeholder) | 2.8 Discounts |
 | `/events` | `EventsPage` (placeholder) | 2.10 Regional events |
 | `/profile` | `ProfilePage` → `features/profile` | 2.3 Profile |
-| `/register`, `/activate`, `/sign-in` | `features/account`, in their own `AccountLayout` without the portal header | 2.1 Registration, 2.2 Sign in |
+| `/register`, `/activate`, `/sign-in`, `/sign-in/google` | `features/account`, in their own `AccountLayout` without the portal header | 2.1 Registration, 2.2 Sign in |
 | `/more` | `MorePage`: phone list of the pages not in the tab bar | |
 | anything else | `NotFoundPage` | |
+
+Account Service sends the browser to `/sign-in/google` after Google, with a one-time code or an error behind the `#`. With sample data, that
+page lists the possible answers instead of opening Google. To use the real one, set `VITE_USE_MOCK_API=false` and follow "Google sign-in" in
+the Account Service README. The callback address there must be on the address the web app is opened with.
 
 To build a feature page, replace its placeholder in `src/pages/` with the feature's page component
 (as `ProfilePage` does) and add child routes such as `bookings/:bookingId` in `app/routes.tsx`.

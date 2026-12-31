@@ -1,10 +1,18 @@
 import { Button } from '../../../components/common/Button';
-import { useToast } from '../../../components/common/Toast';
+import { useStartGoogle } from '../hooks/useStartGoogle';
 
-/** In the design, but there is no Google sign-in API yet, so it says so (as on the Password and sign-in page). */
-export function GoogleButton({ label }: { label: string }) {
-  const toast = useToast();
+export interface GoogleButtonProps {
+  label: string;
+  /** The portal page to open once signed in. */
+  returnTo?: string;
+  variant?: 'primary' | 'secondary';
+}
+
+export function GoogleButton({ label, returnTo = '/', variant }: GoogleButtonProps) {
+  const { busy, start } = useStartGoogle(returnTo);
   return (
-    <Button onClick={() => toast.show({ message: 'Google sign-in is not available yet.', tone: 'info' })}>{label}</Button>
+    <Button variant={variant} aria-busy={busy || undefined} aria-disabled={busy || undefined} onClick={() => void start()}>
+      {label}
+    </Button>
   );
 }

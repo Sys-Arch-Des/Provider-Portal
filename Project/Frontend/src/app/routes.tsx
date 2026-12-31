@@ -5,6 +5,7 @@ import { AccountLayout, RequireSession } from '../features/account';
 import { RegisterPage } from '../pages/RegisterPage';
 import { ActivationPage } from '../pages/ActivationPage';
 import { SignInPage } from '../pages/SignInPage';
+import { GoogleSignInPage } from '../pages/GoogleSignInPage';
 import { BookingsPage } from '../pages/BookingsPage';
 import { BookingDetailPage } from '../pages/BookingDetailPage';
 import { GuestViewPage } from '../pages/GuestViewPage';
@@ -30,6 +31,8 @@ export const routes: RouteObject[] = [
       { path: 'register', element: <RegisterPage /> },
       { path: 'activate', element: <ActivationPage /> },
       { path: 'sign-in', element: <SignInPage /> },
+      // Account Service sends the browser here after Google.
+      { path: 'sign-in/google', element: <GoogleSignInPage /> },
     ],
   },
   {

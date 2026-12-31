@@ -31,6 +31,17 @@ describe('provider session', () => {
     expect(service.refreshSession.mock.calls).toEqual([['refresh-1'], ['refresh-2']]);
   });
 
+  it('keeps tokens from Google like those from a password', async () => {
+    const { store, service, session } = setup();
+    service.refreshSession.mockResolvedValue(tokens('g2'));
+
+    session.start(tokens('g1'));
+
+    expect(store.getSession()?.accessToken).toBe('access-g1');
+    await expect(session.refreshAccessToken()).resolves.toBe('access-g2');
+    expect(service.refreshSession).toHaveBeenCalledWith('refresh-g1');
+  });
+
   it.each([
     ['a 503', new ApiError(503, { code: 'TEMPORARILY_UNAVAILABLE', message: 'Try again shortly.', retryable: true })],
     ['a proxy error page', new ApiError(502, null)],

@@ -50,7 +50,7 @@ export function SignInPage() {
       </form>
       <p className="account-or">or</p>
       <div className="account-actions">
-        <GoogleButton label="Continue with Google" />
+        <GoogleButton label="Continue with Google" returnTo={from} />
       </div>
       {fillDemoAccount && (
         <p className="account-text">
